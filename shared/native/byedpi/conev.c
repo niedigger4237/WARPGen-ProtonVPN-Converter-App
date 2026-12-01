@@ -5,6 +5,9 @@
 #include <limits.h>
 #include <assert.h>
 #include "error.h"
+#ifdef _WIN32
+void byedpi_windows_before_socket_close(warp_socket_t fd);
+#endif
 
 
 struct poolhd *init_pool(int count)
@@ -110,6 +113,9 @@ void del_event(struct poolhd *pool, struct eval *val)
         free(val->host);
         val->host = 0;
     }
+    #ifdef _WIN32
+    byedpi_windows_before_socket_close(val->fd);
+    #endif
     close(val->fd);
     val->fd = -1;
     val->mod_iter = pool->iters;

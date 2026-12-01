@@ -16,12 +16,24 @@ static volatile LONG owner;
 static volatile LONG trace_stage, trace_code;
 /* Counts encrypted stream bytes, not packet sizes or data delivered by the peer. */
 static volatile LONG64 local_rx, upstream_rx, local_tx, upstream_tx;
+/* Separate diagnostics survive a later generic EOF/timeout stage. */
+static volatile LONG fake_events[9], fake_error;
+static volatile LONG64 fake_completed_bytes;
+void win_dpi_fake_trace(int event, unsigned long code, unsigned long bytes) {
+    if (event < 1 || event > 8) return;
+    InterlockedIncrement(&fake_events[event]);
+    if (code) InterlockedExchange(&fake_error, (LONG)code);
+    if (event == 3) InterlockedAdd64(&fake_completed_bytes, (LONG64)bytes);
+}
 void win_dpi_count(int upstream, int sending, long long bytes) {
     if (bytes <= 0) return;
     volatile LONG64 *counter = upstream ? (sending ? &upstream_tx : &upstream_rx) : (sending ? &local_tx : &local_rx);
     InterlockedAdd64(counter, (LONG64)bytes);
 }
 static void reset_counts(void) {
+    for (int i = 0; i < 9; ++i) InterlockedExchange(&fake_events[i], 0);
+    InterlockedExchange(&fake_error, 0);
+    InterlockedExchange64(&fake_completed_bytes, 0);
     InterlockedExchange64(&local_rx, 0); InterlockedExchange64(&upstream_rx, 0);
     InterlockedExchange64(&local_tx, 0); InterlockedExchange64(&upstream_tx, 0);
 }
@@ -33,10 +45,15 @@ void win_dpi_status(char *out, size_t length) {
     static const char *names[] = {"idle", "prepare", "bridge", "dns", "dns-failed", "remote-socket-failed", "tcp-connect", "tcp-failed", "tcp-connected", "recv-ended", "send-failed", "dns-resolved"};
     LONG stage = InterlockedCompareExchange(&trace_stage, 0, 0);
     LONG code = InterlockedCompareExchange(&trace_code, 0, 0);
-    snprintf(out, length, "%s code=%ld local_rx=%lld upstream_tx=%lld upstream_rx=%lld local_tx=%lld",
+    snprintf(out, length, "%s code=%ld local_rx=%lld upstream_tx=%lld upstream_rx=%lld local_tx=%lld fake_sync=%ld fake_pending=%ld fake_completed=%ld fake_failed=%ld fake_unknown=%ld fake_wait_failed=%ld fake_busy=%ld fake_file_error=%ld fake_error=%lu fake_completed_bytes=%lld",
         stage >= 0 && stage < (LONG)(sizeof(names)/sizeof(*names)) ? names[stage] : "unknown", (long)code,
         (long long)InterlockedCompareExchange64(&local_rx, 0, 0), (long long)InterlockedCompareExchange64(&upstream_tx, 0, 0),
-        (long long)InterlockedCompareExchange64(&upstream_rx, 0, 0), (long long)InterlockedCompareExchange64(&local_tx, 0, 0));
+        (long long)InterlockedCompareExchange64(&upstream_rx, 0, 0), (long long)InterlockedCompareExchange64(&local_tx, 0, 0),
+        (long)InterlockedCompareExchange(&fake_events[1], 0, 0), (long)InterlockedCompareExchange(&fake_events[2], 0, 0),
+        (long)InterlockedCompareExchange(&fake_events[3], 0, 0), (long)InterlockedCompareExchange(&fake_events[4], 0, 0),
+        (long)InterlockedCompareExchange(&fake_events[5], 0, 0), (long)InterlockedCompareExchange(&fake_events[6], 0, 0),
+        (long)InterlockedCompareExchange(&fake_events[7], 0, 0), (long)InterlockedCompareExchange(&fake_events[8], 0, 0),
+        (unsigned long)InterlockedCompareExchange(&fake_error, 0, 0), (long long)InterlockedCompareExchange64(&fake_completed_bytes, 0, 0));
 }
 #ifdef WARP_DPI_SELFTEST
 static unsigned short test_port;

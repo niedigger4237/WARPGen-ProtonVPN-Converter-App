@@ -297,8 +297,16 @@ int on_private_connect(struct poolhd *pool, struct eval *val, int et)
 {
     int error = val->connect_error;
     socklen_t len = sizeof(error);
-    if (!error && getsockopt(val->fd, SOL_SOCKET, SO_ERROR, (char *)&error, &len))
-        return -1;
+    if (!error) {
+        if (getsockopt(val->fd, SOL_SOCKET, SO_ERROR, (char *)&error, &len)) {
+            WIN_TRACE(7, get_e());
+            return -1;
+        }
+        #ifdef _WIN32
+        /* SO_ERROR returns raw Winsock codes; connect_error is already normalized. */
+        if (error) error = unie(error);
+        #endif
+    }
     if (!error && (et & POLLERR))
         error = ECONNREFUSED;
     if (error == ECONNRESET || error == ECONNREFUSED || error == ETIMEDOUT) {

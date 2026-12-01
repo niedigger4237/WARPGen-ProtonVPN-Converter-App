@@ -247,14 +247,51 @@ static ssize_t send_fake(struct eval *val, const char *buffer,
 
 #ifdef _WIN32
 #define MAX_TF 2
+/* Diagnostic events: no payload, host, or file path is recorded. */
+void win_dpi_fake_trace(int event, unsigned long code, unsigned long bytes);
 
 struct tf_s {
     HANDLE tfile;
     OVERLAPPED ov;
+    SOCKET socket;
+    bool socket_open;
+    bool result_recorded;
 };
 
 static int tf_count = 0;
 static struct tf_s tf_exems[MAX_TF] = { 0 };
+
+/* Query completion only while the original socket is still valid.
+   A signaled event after close establishes completion, not success. */
+static void record_tf_result(struct tf_s *s)
+{
+    if (!s->socket_open || s->result_recorded || !s->ov.hEvent)
+        return;
+    DWORD bytes = 0, flags = 0;
+    if (WSAGetOverlappedResult(s->socket, &s->ov, &bytes, FALSE, &flags)) {
+        win_dpi_fake_trace(3, 0, bytes);
+        s->result_recorded = true;
+    } else {
+        int error = WSAGetLastError();
+        if (error != WSA_IO_INCOMPLETE) {
+            win_dpi_fake_trace(4, (unsigned long)error, bytes);
+            s->result_recorded = true;
+        }
+    }
+}
+
+void byedpi_windows_before_socket_close(warp_socket_t fd)
+{
+    int saved = WSAGetLastError();
+    for (int i = 0; i < MAX_TF; ++i) {
+        struct tf_s *s = &tf_exems[i];
+        if (s->socket_open && s->socket == (SOCKET)fd) {
+            record_tf_result(s);
+            s->socket_open = false;
+        }
+    }
+    WSASetLastError(saved);
+}
 
 /* Called only after all sockets of the private event loop have been closed. */
 void byedpi_windows_drain(void)
@@ -262,7 +299,10 @@ void byedpi_windows_drain(void)
     for (int i = 0; i < MAX_TF; ++i) {
         struct tf_s *s = &tf_exems[i];
         if (s->ov.hEvent) {
-            WaitForSingleObject(s->ov.hEvent, INFINITE);
+            DWORD wait = WaitForSingleObject(s->ov.hEvent, INFINITE);
+            if (!s->result_recorded)
+                win_dpi_fake_trace(wait == WAIT_OBJECT_0 ? 5 : 6,
+                    wait == WAIT_FAILED ? GetLastError() : 0, 0);
             CloseHandle(s->ov.hEvent);
         }
         if (s->tfile) CloseHandle(s->tfile);
@@ -287,6 +327,8 @@ static struct tf_s *getTFE(void)
 
         if (ret >= WAIT_OBJECT_0 && ret < WAIT_OBJECT_0 + MAX_TF) {
             s = &tf_exems[ret - WAIT_OBJECT_0];
+            record_tf_result(s);
+            if (!s->result_recorded) win_dpi_fake_trace(5, 0, 0);
             CloseHandle(s->ov.hEvent);
             CloseHandle(s->tfile);
         }
@@ -325,19 +367,25 @@ static ssize_t send_fake(struct eval *val, const char *buffer,
 {
     struct tf_s *s = getTFE();
     if (!s) {
+        win_dpi_fake_trace(7, 0, 0);
         return ERR_WAIT;
     }
     HANDLE hfile = openTempFile();
     if (!hfile) {
+        win_dpi_fake_trace(8, GetLastError(), 0);
         return -1;
     }
     s->tfile = hfile;
+    s->socket = (SOCKET)val->fd;
     ssize_t len = -1, ps = pkt.size - pkt.off;
     bool queued = false;
 
     while (1) {
         DWORD wrtcnt = 0;
-        if (!WriteFile(hfile, pkt.data + pkt.off, ps < pos ? ps : pos, &wrtcnt, 0)) {
+        DWORD expected = (DWORD)(ps < pos ? ps : pos);
+        BOOL wrote = WriteFile(hfile, pkt.data + pkt.off, expected, &wrtcnt, 0);
+        if (!wrote || wrtcnt != expected) {
+            win_dpi_fake_trace(8, wrote ? ERROR_WRITE_FAULT : GetLastError(), wrtcnt);
             uniperror("WriteFile");
             break;
         }
@@ -363,26 +411,34 @@ static ssize_t send_fake(struct eval *val, const char *buffer,
             uniperror("CreateEvent");
             break;
         }
-        if (!TransmitFile(val->fd, s->tfile, pos, pos, &s->ov,
-                NULL, TF_USE_KERNEL_APC | TF_WRITE_BEHIND)) {
-            if ((GetLastError() != ERROR_IO_PENDING)
-                        && (WSAGetLastError() != WSA_IO_PENDING)) {
+        BOOL immediate = TransmitFile(val->fd, s->tfile, pos, pos, &s->ov,
+                NULL, TF_USE_KERNEL_APC | TF_WRITE_BEHIND);
+        if (!immediate) {
+            int error = WSAGetLastError();
+            if (error != WSA_IO_PENDING) {
+                win_dpi_fake_trace(4, (unsigned long)error, 0);
+                WSASetLastError(error);
                 uniperror("TransmitFile");
                 break;
             }
         }
         queued = true;
+        s->socket_open = true;
+        win_dpi_fake_trace(immediate ? 1 : 2, 0, (unsigned long)pos);
         if (SetFilePointer(hfile, 0, 0, FILE_BEGIN) == INVALID_SET_FILE_POINTER) {
             uniperror("SetFilePointer");
             break;
         }
-        if (!WriteFile(hfile, buffer, pos, &wrtcnt, 0)) {
+        wrote = WriteFile(hfile, buffer, (DWORD)pos, &wrtcnt, 0);
+        if (!wrote || wrtcnt != (DWORD)pos) {
+            win_dpi_fake_trace(8, wrote ? ERROR_WRITE_FAULT : GetLastError(), wrtcnt);
             uniperror("WriteFile");
             break;
         }
         if (setttl(val->fd, params.def_ttl) < 0) {
             break;
         }
+        record_tf_result(s);
         len = pos;
         if (tf_count < MAX_TF) tf_count++;
         break;

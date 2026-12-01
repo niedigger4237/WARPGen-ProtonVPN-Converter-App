@@ -225,6 +225,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                 client.dispatcher.executorService.shutdown()
             } finally {
                 engine.close()
+                log.write("Session closed; native=${engine.status()}")
             }
         }
     }
