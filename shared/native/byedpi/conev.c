@@ -7,6 +7,7 @@
 #include "error.h"
 #ifdef _WIN32
 void byedpi_windows_before_socket_close(warp_socket_t fd);
+void win_dpi_poll_idle(int upstream_events, int local_events, long long upstream_pending, long long local_pending, long long upstream_available, long long local_available);
 #endif
 
 
@@ -205,7 +206,33 @@ struct eval *next_event(struct poolhd *pool, int *offs, int *typel, int ms)
     for (int i = *offs; ; i--) {
         assert(i >= -1 && i < pool->max);
         if (i < 0) {
+            #ifdef _WIN32
+            /* Observe stalled streams without waking Java or changing the
+               engine's explicit desync timers. Infinite waits remain infinite
+               semantically, but sample readiness and queued bytes once a second. */
+            int ret;
+            do {
+                ret = poll(pool->pevents, pool->count, ms < 0 ? 1000 : ms);
+                if (ret || ms >= 0) break;
+                int ue = -1, le = -1;
+                long long up = 0, lp = 0, ua = -1, la = -1;
+                for (int j = 0; j < pool->count; ++j) {
+                    struct eval *v = pool->links[j];
+                    if (!v->pair) continue;
+                    u_long available = 0;
+                    long long queued = v->buff ? v->buff->lock - v->buff->offset : 0;
+                    int ok = ioctlsocket(v->fd, FIONREAD, &available) == 0;
+                    if (v->flag == FLAG_CONN) {
+                        ue = pool->pevents[j].events; up = queued; ua = ok ? (long long)available : -1;
+                    } else {
+                        le = pool->pevents[j].events; lp = queued; la = ok ? (long long)available : -1;
+                    }
+                }
+                win_dpi_poll_idle(ue, le, up, lp, ua, la);
+            } while (1);
+            #else
             int ret = poll(pool->pevents, pool->count, ms);
+            #endif
             if (!ret) *typel = POLLTIMEOUT;
             if (ret <= 0) {
                 return 0;
@@ -233,6 +260,13 @@ struct eval *next_event(struct poolhd *pool, int *offs, int *typel, int ms)
 int mod_etype(struct poolhd *pool, struct eval *val, int type)
 {
    assert(val->index >= 0 && val->index < pool->count);
+   #ifdef _WIN32
+   /* A readiness result belongs to the mask used by that poll call.
+      Discard a cached result when another callback changes this socket's
+      interest; WSAPoll will report still-ready level events again. */
+   if (pool->pevents[val->index].events != (_POLLDEF | type))
+       pool->pevents[val->index].revents = 0;
+   #endif
    pool->pevents[val->index].events = _POLLDEF | type;
    return 0;
 }

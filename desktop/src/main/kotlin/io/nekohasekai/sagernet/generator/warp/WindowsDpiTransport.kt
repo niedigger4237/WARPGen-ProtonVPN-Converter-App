@@ -48,9 +48,10 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
         val settings = store.settings()
         val log = WindowsDpiDiagnostics(store.diagnosticPath)
         val candidates = store.available(settings)
-        log.write("Start: strategies=${candidates.size}, timeout=${settings.timeout}s, protocol=HTTP/1.1, complete-body-check=true")
+        val httpMode = store.httpMode()
+        log.write("Start: strategies=${candidates.size}, timeout=${settings.timeout}s, protocol=${httpMode.name}, complete-body-check=true")
         try {
-            val tls = WindowsDpiTls.select(store.tlsMode(), log::write)
+            val tls = WindowsDpiTls.select(store.tlsMode(), httpMode, log::write)
             val compatible = candidates.mapNotNull { original ->
                 calls.checkCancelled()
                 val strategy = WindowsDpiCompatibility.adapt(original)
@@ -75,7 +76,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                                 throw e
                             }
                             try {
-                                ApiSession(engine, calls, settings.timeout, log, tls)
+                                ApiSession(engine, calls, settings.timeout, log, tls, httpMode)
                             } catch (failure: Throwable) {
                                 engine.close()
                                 throw failure
@@ -126,7 +127,8 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
         private val calls: RegistrationCalls,
         private val probeTimeout: Int,
         private val log: WindowsDpiDiagnostics,
-        private val tls: WindowsDpiTls.Selected
+        private val tls: WindowsDpiTls.Selected,
+        private val httpMode: WindowsDpiTls.HttpMode
     ) : AutoCloseable {
         @Volatile var postStarted = false
             private set
@@ -134,7 +136,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
         val client: OkHttpClient = WarpApi.clientBuilder()
             .proxy(Proxy.NO_PROXY)
             .apply { tls.configure(this) }
-            .protocols(listOf(Protocol.HTTP_1_1))
+            .protocols(httpMode.protocols)
             .eventListener(object : okhttp3.EventListener() {
                 override fun secureConnectStart(call: Call) { log.write("TLS start: provider=${tls.label}") }
                 override fun secureConnectEnd(call: Call, handshake: okhttp3.Handshake?) {
@@ -155,6 +157,8 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                 override fun requestHeadersEnd(call: Call, request: okhttp3.Request) {
                     log.write("HTTP request headers sent; ${engine.status()}")
                 }
+                override fun responseBodyStart(call: Call) { log.write("HTTP response body start; ${engine.status()}") }
+                override fun responseBodyEnd(call: Call, byteCount: Long) { log.write("HTTP response body end: bytes=$byteCount; ${engine.status()}") }
                 override fun responseHeadersStart(call: Call) { log.write("Waiting for HTTP response headers") }
                 override fun responseHeadersEnd(call: Call, response: okhttp3.Response) { log.write("HTTP ${response.code}; ${engine.status()}") }
             })
@@ -174,7 +178,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
 
         private fun requestWithClose(method: String, endpoint: String, body: JSONObject?, token: String?) =
             WarpApi.buildRequest(method, endpoint, body, token).newBuilder()
-                .header("Connection", "close")
+                .apply { if (httpMode == WindowsDpiTls.HttpMode.HTTP_1_1) header("Connection", "close") }
                 .header("Accept-Encoding", "identity")
                 .build()
 
@@ -188,7 +192,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                     val call = client.newCall(requestWithClose(method, endpoint, body, token))
                     return calls.execute(call) { response ->
                         check(response.isSuccessful) { "Cloudflare API HTTP ${response.code}" }
-                        val data = WindowsDpiResponse.read(response, log::write)
+                        val data = WindowsDpiResponse.read(response) { log.write("$it; native=${engine.status()}") }
                         JSONObject(data.toString(Charsets.UTF_8))
                     }
                 } catch (e: IOException) {
@@ -215,7 +219,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                 val ok = calls.execute(call) { response ->
                     if (response.code !in 200..499 || response.code == 429) false
                     else {
-                        WindowsDpiResponse.read(response, log::write)
+                        WindowsDpiResponse.read(response) { log.write("$it; native=${engine.status()}") }
                         true
                     }
                 }

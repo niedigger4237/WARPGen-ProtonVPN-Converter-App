@@ -18,7 +18,9 @@
     #define close(fd) closesocket(fd)
     #define SHUT_RDWR SD_BOTH
     void win_dpi_trace(int stage, int code);
+    void win_dpi_partial(int upstream, long long pending);
     #define WIN_TRACE(stage, code) win_dpi_trace(stage, code)
+    #define WIN_PARTIAL(pair, pending) win_dpi_partial((pair)->flag == FLAG_CONN, pending)
 #else
     #include <errno.h>
     #include <unistd.h>
@@ -32,6 +34,7 @@
 #endif
 #ifndef _WIN32
 #define WIN_TRACE(stage, code) ((void)0)
+#define WIN_PARTIAL(pair, pending) ((void)0)
 #endif
 
 
@@ -228,6 +231,7 @@ int on_tunnel(struct poolhd *pool, struct eval *val, int etype)
         }
         if (sn < val->buff->lock - val->buff->offset || wait) {
             val->buff->offset += sn;
+            WIN_PARTIAL(pair, val->buff->lock - val->buff->offset);
             return mod_etype(pool, pair, wait ? 0 : POLLOUT);
         }
         buff_push(pool, val->buff);
@@ -272,6 +276,7 @@ int on_tunnel(struct poolhd *pool, struct eval *val, int etype)
 
             buff->lock = n;
             buff->offset = sn;
+            WIN_PARTIAL(pair, n - sn);
 
             if (mod_etype(pool, val, 0) ||
                     mod_etype(pool, pair, !wait ? POLLOUT : 0)) {

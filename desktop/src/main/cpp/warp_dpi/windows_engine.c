@@ -17,6 +17,17 @@ static volatile LONG owner;
 static volatile LONG trace_stage, trace_code, target_family, dns_ipv4, dns_ipv6;
 /* Counts encrypted stream bytes, not packet sizes or data delivered by the peer. */
 static volatile LONG64 local_rx, upstream_rx, local_tx, upstream_tx;
+static volatile LONG rx_calls[2], tx_calls[2], partial_calls[2], idle_polls, idle_events[2];
+static volatile LONG64 idle_pending[2], idle_available[2], last_rx_tick[2], last_tx_tick[2];
+void win_dpi_partial(int upstream, long long pending) {
+    if (pending > 0) InterlockedIncrement(&partial_calls[upstream != 0]);
+}
+void win_dpi_poll_idle(int ue, int le, long long up, long long lp, long long ua, long long la) {
+    InterlockedExchange(&idle_events[1], ue); InterlockedExchange(&idle_events[0], le);
+    InterlockedExchange64(&idle_pending[1], up); InterlockedExchange64(&idle_pending[0], lp);
+    InterlockedExchange64(&idle_available[1], ua); InterlockedExchange64(&idle_available[0], la);
+    InterlockedIncrement(&idle_polls);
+}
 /* Separate diagnostics survive a later generic EOF/timeout stage. */
 static volatile LONG fake_events[12], fake_error;
 static volatile LONG64 fake_completed_bytes;
@@ -30,8 +41,18 @@ void win_dpi_count(int upstream, int sending, long long bytes) {
     if (bytes <= 0) return;
     volatile LONG64 *counter = upstream ? (sending ? &upstream_tx : &upstream_rx) : (sending ? &local_tx : &local_rx);
     InterlockedAdd64(counter, (LONG64)bytes);
+    int i = upstream != 0;
+    InterlockedIncrement(sending ? &tx_calls[i] : &rx_calls[i]);
+    InterlockedExchange64(sending ? &last_tx_tick[i] : &last_rx_tick[i], (LONG64)GetTickCount64());
 }
 static void reset_counts(void) {
+    InterlockedExchange(&idle_polls, 0);
+    for (int i = 0; i < 2; ++i) {
+        InterlockedExchange(&rx_calls[i], 0); InterlockedExchange(&tx_calls[i], 0);
+        InterlockedExchange(&partial_calls[i], 0); InterlockedExchange(&idle_events[i], -1);
+        InterlockedExchange64(&idle_pending[i], 0); InterlockedExchange64(&idle_available[i], -1);
+        InterlockedExchange64(&last_rx_tick[i], 0); InterlockedExchange64(&last_tx_tick[i], 0);
+    }
     InterlockedExchange(&target_family, AF_UNSPEC);
     InterlockedExchange(&dns_ipv4, 0); InterlockedExchange(&dns_ipv6, 0);
     for (int i = 0; i < 12; ++i) InterlockedExchange(&fake_events[i], 0);
@@ -61,6 +82,19 @@ void win_dpi_status(char *out, size_t length) {
         (long)InterlockedCompareExchange(&fake_events[7], 0, 0), (long)InterlockedCompareExchange(&fake_events[8], 0, 0),
         (unsigned long)InterlockedCompareExchange(&fake_error, 0, 0), (long long)InterlockedCompareExchange64(&fake_completed_bytes, 0, 0),
         (long)InterlockedCompareExchange(&fake_events[9], 0, 0), (long)InterlockedCompareExchange(&fake_events[10], 0, 0), (long)InterlockedCompareExchange(&fake_events[11], 0, 0));
+    size_t used = strlen(out);
+    if (used < length) {
+        LONG64 tick = (LONG64)GetTickCount64();
+        LONG64 rx = InterlockedCompareExchange64(&last_rx_tick[1], 0, 0);
+        LONG64 tx = InterlockedCompareExchange64(&last_tx_tick[0], 0, 0);
+        snprintf(out + used, length - used, " up_reads=%ld local_writes=%ld up_partial=%ld local_partial=%ld idle_polls=%ld idle_up_events=%ld idle_local_events=%ld idle_up_pending=%lld idle_local_pending=%lld idle_up_available=%lld idle_local_available=%lld up_rx_age_ms=%lld local_tx_age_ms=%lld",
+            (long)InterlockedCompareExchange(&rx_calls[1], 0, 0), (long)InterlockedCompareExchange(&tx_calls[0], 0, 0),
+            (long)InterlockedCompareExchange(&partial_calls[1], 0, 0), (long)InterlockedCompareExchange(&partial_calls[0], 0, 0),
+            (long)InterlockedCompareExchange(&idle_polls, 0, 0), (long)InterlockedCompareExchange(&idle_events[1], 0, 0), (long)InterlockedCompareExchange(&idle_events[0], 0, 0),
+            (long long)InterlockedCompareExchange64(&idle_pending[1], 0, 0), (long long)InterlockedCompareExchange64(&idle_pending[0], 0, 0),
+            (long long)InterlockedCompareExchange64(&idle_available[1], 0, 0), (long long)InterlockedCompareExchange64(&idle_available[0], 0, 0),
+            (long long)(rx ? tick - rx : -1), (long long)(tx ? tick - tx : -1));
+    }
 }
 #ifdef WARP_DPI_SELFTEST
 static unsigned short test_port;

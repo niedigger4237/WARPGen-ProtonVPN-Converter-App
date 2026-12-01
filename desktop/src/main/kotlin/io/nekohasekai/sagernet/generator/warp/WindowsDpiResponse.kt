@@ -30,6 +30,7 @@ internal object WindowsDpiResponse {
         val output = ByteArrayOutputStream()
         val buffer = ByteArray(8192)
         var complete = false
+        var reads = 0
         try {
             while (true) {
                 val count = input.read(buffer)
@@ -37,6 +38,8 @@ internal object WindowsDpiResponse {
                 if (count == 0) continue
                 if (output.size() + count > MAX_BODY) throw IOException("Response body exceeds limit")
                 output.write(buffer, 0, count)
+                reads++
+                if (reads <= 8 || reads % 64 == 0) log("Body read: chunk=$count, total=${output.size()}")
             }
             if (declared >= 0 && output.size().toLong() != declared) {
                 throw IOException("Incomplete response body")

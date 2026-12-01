@@ -7,7 +7,7 @@
 #include "windows_engine.h"
 #include "warp_dpi_arguments.h"
 #include "byedpi/params.h"
-#define REQUIRE(x) do { if (!(x)) { char status[1024]; win_dpi_status(status, sizeof(status)); fprintf(stderr, "line %d: %s; WSA=%d; %s\n", __LINE__, #x, WSAGetLastError(), status); exit(1); } } while (0)
+#define REQUIRE(x) do { if (!(x)) { char status[2048]; win_dpi_status(status, sizeof(status)); fprintf(stderr, "line %d: %s; WSA=%d; %s\n", __LINE__, #x, WSAGetLastError(), status); exit(1); } } while (0)
 static void bounded(SOCKET s) {
     DWORD timeout = 4000;
     REQUIRE(setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char *)&timeout, sizeof(timeout)) == 0);
@@ -96,12 +96,29 @@ static void exchange(void *engine, int family) {
         REQUIRE(send(peer, response, (int)strlen(response), 0) == (int)strlen(response));
         receive(client, response);
     }
-    char status[1024], expected[80];
+    char status[2048], expected[80];
     win_dpi_status(status, sizeof(status));
     snprintf(expected, sizeof(expected), "local_rx=%zu", strlen(request) * 5);
     REQUIRE(strstr(status, expected) != NULL);
     snprintf(expected, sizeof(expected), "upstream_rx=%zu", strlen(response) * 5);
     REQUIRE(strstr(status, expected) != NULL);
+    /* A response fragmented at the observed 300/1148 byte boundary must
+       pass intact even after an idle poll. */
+    const char *req = "GET /fragmented HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    REQUIRE(send(client, req, (int)strlen(req), 0) == (int)strlen(req));
+    receive(peer, req);
+    char first[300], rest[1148], got[1148];
+    memset(first, 'A', sizeof(first)); memset(rest, 'B', sizeof(rest));
+    REQUIRE(send(peer, first, sizeof(first), 0) == sizeof(first));
+    size_t pos = 0;
+    while (pos < sizeof(first)) { int n = recv(client, got + pos, sizeof(first) - pos, 0); REQUIRE(n > 0); pos += n; }
+    REQUIRE(memcmp(got, first, sizeof(first)) == 0);
+    Sleep(1150);
+    REQUIRE(send(peer, rest, sizeof(rest), 0) == sizeof(rest));
+    pos = 0;
+    while (pos < sizeof(rest)) { int n = recv(client, got + pos, sizeof(rest) - pos, 0); REQUIRE(n > 0); pos += n; }
+    REQUIRE(memcmp(got, rest, sizeof(rest)) == 0);
+    win_dpi_status(status, sizeof(status));
     REQUIRE(strstr(status, family == AF_INET6 ? "upstream_family=IPv6" : "upstream_family=IPv4") != NULL);
     puts(status);
     closesocket(client); closesocket(peer); closesocket(server);
@@ -137,7 +154,7 @@ static void fake_lifecycle(void) {
         struct bridge bridge = open_bridge(engine);
         const char *request = "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n";
         REQUIRE(send(bridge.client, request, (int)strlen(request), 0) == (int)strlen(request));
-        char status[1024];
+        char status[2048];
         ULONGLONG deadline = GetTickCount64() + 3000;
         do {
             win_dpi_status(status, sizeof(status));

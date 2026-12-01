@@ -1,6 +1,7 @@
 package io.nekohasekai.sagernet.generator.warp
 
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import org.conscrypt.Conscrypt
 import java.security.KeyStore
 import java.net.InetAddress
@@ -23,6 +24,14 @@ internal object WindowsDpiTls {
         }
     }
 
+    enum class HttpMode(val protocols: List<Protocol>, val alpn: List<String>) {
+        HTTP_1_1(listOf(Protocol.HTTP_1_1), listOf("http/1.1")),
+        HTTP_2_AUTO(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1), listOf("h2", "http/1.1"));
+        companion object {
+            fun parse(value: String): HttpMode = entries.firstOrNull { it.name == value } ?: HTTP_1_1
+        }
+    }
+
     class Selected(
         val label: String,
         private val factory: SSLSocketFactory? = null,
@@ -40,7 +49,7 @@ internal object WindowsDpiTls {
         return factory.trustManagers.filterIsInstance<X509TrustManager>().single()
     }
 
-    internal fun conscrypt(trustedStore: KeyStore? = null, log: (String) -> Unit = {}): Selected {
+    internal fun conscrypt(trustedStore: KeyStore? = null, httpMode: HttpMode = HttpMode.HTTP_1_1, log: (String) -> Unit = {}): Selected {
         Conscrypt.checkAvailability()
         val provider = Conscrypt.newProvider()
         // Do not mix the SunJSSE trust manager with BoringSSL TLS 1.3
@@ -68,14 +77,15 @@ internal object WindowsDpiTls {
             check("TLSv1.3" in socket.supportedProtocols)
         }
         val version = Conscrypt.version()
-        return Selected("Conscrypt ${version.major()}.${version.minor()}.${version.patch()}", HostTlsFactory(factory, log), trustManager)
+        return Selected("Conscrypt ${version.major()}.${version.minor()}.${version.patch()}", HostTlsFactory(factory, httpMode, log), trustManager)
     }
 
     /** OkHttp selects its platform globally. Configure Conscrypt's own socket
      * explicitly without changing JVM providers or the default hostname verifier.
-     * The only supported production application protocol is HTTP/1.1. */
+     * Offer only the protocols supported by the matching OkHttp client. */
     private class HostTlsFactory(
         private val delegate: SSLSocketFactory,
+        private val httpMode: HttpMode,
         private val log: (String) -> Unit
     ) : SSLSocketFactory() {
         private fun configured(socket: Socket, host: String): Socket {
@@ -83,13 +93,13 @@ internal object WindowsDpiTls {
                 check(socket is SSLSocket && Conscrypt.isConscrypt(socket))
                 val isDns = !host.contains(':') && !host.matches(Regex("[0-9.]+"))
                 if (isDns) Conscrypt.setHostname(socket, host)
-                Conscrypt.setApplicationProtocols(socket, arrayOf("http/1.1"))
+                Conscrypt.setApplicationProtocols(socket, httpMode.alpn.toTypedArray())
                 // Require hostname verification inside TLS as well as OkHttp's
                 // independent post-handshake hostname verification.
                 val parameters = socket.sslParameters
                 parameters.endpointIdentificationAlgorithm = "HTTPS"
                 socket.sslParameters = parameters
-                log("TLS socket: class=${socket.javaClass.simpleName}; sni=${if (isDns) "DNS" else "IP/no-SNI"}; offered_alpn=http/1.1; endpoint_id=HTTPS")
+                log("TLS socket: class=${socket.javaClass.simpleName}; sni=${if (isDns) "DNS" else "IP/no-SNI"}; offered_alpn=${httpMode.alpn.joinToString(",")}; endpoint_id=HTTPS")
                 return socket
             } catch (e: Exception) {
                 socket.close()
@@ -132,10 +142,10 @@ internal object WindowsDpiTls {
         return parts.joinToString(" <- ")
     }
 
-    fun select(mode: Mode, log: (String) -> Unit): Selected {
+    fun select(mode: Mode, httpMode: HttpMode = HttpMode.HTTP_1_1, log: (String) -> Unit): Selected {
         if (mode == Mode.JSSE) return Selected("JSSE").also { log("TLS provider: JSSE (selected)") }
         return try {
-            conscrypt(log = log).also { log("TLS provider: ${it.label}") }
+            conscrypt(httpMode = httpMode, log = log).also { log("TLS provider: ${it.label}") }
         } catch (e: Exception) {
             log("Conscrypt initialization failed: ${describeFailure(e)}; using JSSE")
             Selected("JSSE")

@@ -20,6 +20,7 @@ internal fun WindowsDpiSettingsDialog(store: WindowsDpiSettings, dismiss: () -> 
     val imported = remember(store) { store.imported }
     var settings by remember(store) { mutableStateOf(store.settings()) }
     var tlsMode by remember(store) { mutableStateOf(store.tlsMode()) }
+    var httpMode by remember(store) { mutableStateOf(store.httpMode()) }
     var saveError by remember { mutableStateOf<String?>(null) }
     var timeout by remember { mutableStateOf(settings.timeout.toString()) }
     var search by remember { mutableStateOf("") }
@@ -56,6 +57,15 @@ internal fun WindowsDpiSettingsDialog(store: WindowsDpiSettings, dismiss: () -> 
                     Text("Java JSSE", Modifier.weight(1f))
                 }
                 Text("Conscrypt is preferred. If initialization fails, Java JSSE is used. TLS certificate and hostname verification remain enabled.", style = MaterialTheme.typography.bodySmall)
+                Text("HTTP protocol", style = MaterialTheme.typography.titleSmall)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = httpMode == WindowsDpiTls.HttpMode.HTTP_1_1, onClick = { httpMode = WindowsDpiTls.HttpMode.HTTP_1_1 })
+                    Text("HTTP/1.1", Modifier.weight(1f))
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = httpMode == WindowsDpiTls.HttpMode.HTTP_2_AUTO, onClick = { httpMode = WindowsDpiTls.HttpMode.HTTP_2_AUTO })
+                    Text("HTTP/2 preferred (auto)", Modifier.weight(1f))
+                }
                 StrategyToggle("Remember successful strategy", settings.rememberSuccessful) {
                     settings = settings.copy(rememberSuccessful = it)
                 }
@@ -103,7 +113,7 @@ internal fun WindowsDpiSettingsDialog(store: WindowsDpiSettings, dismiss: () -> 
         confirmButton = {
             TextButton(enabled = seconds != null, onClick = {
                 try {
-                    store.save(settings.copy(timeout = requireNotNull(seconds)), forgetOnSave, tlsMode)
+                    store.save(settings.copy(timeout = requireNotNull(seconds)), forgetOnSave, tlsMode, httpMode)
                     dismiss()
                 } catch (e: Exception) { saveError = e.message ?: "Unable to save settings" }
             }) { Text("Save") }
@@ -119,6 +129,7 @@ internal fun WindowsDpiSettingsDialog(store: WindowsDpiSettings, dismiss: () -> 
                 TextButton(onClick = {
                     settings = DpiStrategyCatalog.Settings()
                     tlsMode = WindowsDpiTls.Mode.CONSCRYPT
+                    httpMode = WindowsDpiTls.HttpMode.HTTP_1_1
                     timeout = settings.timeout.toString()
                     forgetOnSave = true
                     confirmReset = false

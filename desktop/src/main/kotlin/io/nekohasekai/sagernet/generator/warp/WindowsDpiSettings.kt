@@ -37,10 +37,11 @@ internal class WindowsDpiSettings(private val directory: Path, readAsset: (Strin
     }
     @Synchronized fun settings() = decode(read())
     @Synchronized fun tlsMode(): WindowsDpiTls.Mode = WindowsDpiTls.Mode.parse(read().optString("tls_provider"))
+    @Synchronized fun httpMode(): WindowsDpiTls.HttpMode = WindowsDpiTls.HttpMode.parse(read().optString("http_mode"))
     fun available(settings: DpiStrategyCatalog.Settings) = DpiStrategyCatalog.available(imported, settings)
     @Synchronized fun preferred(settings: DpiStrategyCatalog.Settings): String? =
         if (settings.rememberSuccessful) read().optString("strategy").takeIf(String::isNotBlank) else null
-    @Synchronized fun save(updated: DpiStrategyCatalog.Settings, forget: Boolean = false, tlsMode: WindowsDpiTls.Mode = tlsMode()) {
+    @Synchronized fun save(updated: DpiStrategyCatalog.Settings, forget: Boolean = false, tlsMode: WindowsDpiTls.Mode = tlsMode(), httpMode: WindowsDpiTls.HttpMode = httpMode()) {
         require(updated.timeout in 1..120)
         val old = read()
         val previous = decode(old)
@@ -49,8 +50,9 @@ internal class WindowsDpiSettings(private val directory: Path, readAsset: (Strin
         updated.custom.forEach { array.put(JSONObject().put("id", it.id).put("name", it.name).put("args", it.args).put("enabled", it.enabled)) }
         val json = JSONObject().put("timeout", updated.timeout).put("custom", array)
             .put("tls_provider", tlsMode.name)
+            .put("http_mode", httpMode.name)
             .put("remember_successful", updated.rememberSuccessful).put("disabled", JSONArray(updated.disabled.toList()))
-        if (!forget && tlsMode == WindowsDpiTls.Mode.parse(old.optString("tls_provider")) && updated.rememberSuccessful && DpiStrategyCatalog.retainPreferred(preferred, previous, updated))
+        if (!forget && tlsMode == WindowsDpiTls.Mode.parse(old.optString("tls_provider")) && httpMode == WindowsDpiTls.HttpMode.parse(old.optString("http_mode")) && updated.rememberSuccessful && DpiStrategyCatalog.retainPreferred(preferred, previous, updated))
             json.put("strategy", preferred)
         write(json)
     }
