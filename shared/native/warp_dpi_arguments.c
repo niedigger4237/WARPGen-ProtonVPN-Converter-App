@@ -63,8 +63,15 @@ static int append(struct warp_arguments *out, const struct option_policy *option
         return -1;
     }
     if (value && option->short_name == 'n') {
-        if (!strcmp(value, "{sni}"))
+        if (!strcmp(value, "{sni}")) {
+            #ifdef _WIN32
+            /* Match ByeDPIManager placeholder semantics. This changes only
+               the fake TLS template, never the real upstream hostname. */
+            value = "google.com";
+            #else
             value = WARP_DPI_HOST;
+            #endif
+        }
         if (!valid_host(value)) {
             snprintf(error, WARP_DPI_ERROR_SIZE, "--fake-sni requires a DNS name or {sni}.");
             return -1;

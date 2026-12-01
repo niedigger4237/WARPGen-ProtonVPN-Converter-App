@@ -192,7 +192,25 @@ static void fake_lifecycle(void) {
     }
 }
 
+static void test_fake_sni_placeholder(void) {
+    char error[WARP_DPI_ERROR_SIZE];
+    struct warp_arguments args;
+    char *placeholder[] = {"-n", "{sni}", "--fake", "-1"};
+    REQUIRE(warp_arguments_prepare(4, placeholder, &args, error) == 0);
+    REQUIRE(!strcmp(args.argv[2], "--fake-sni=google.com"));
+    warp_arguments_free(&args);
+    char *explicit_sni[] = {"--fake-sni=example.org"};
+    REQUIRE(warp_arguments_prepare(1, explicit_sni, &args, error) == 0);
+    REQUIRE(!strcmp(args.argv[2], "--fake-sni=example.org"));
+    warp_arguments_free(&args);
+    char *attached[] = {"-n{sni}"};
+    REQUIRE(warp_arguments_prepare(1, attached, &args, error) == 0);
+    REQUIRE(!strcmp(args.argv[2], "--fake-sni=google.com"));
+    warp_arguments_free(&args);
+}
+
 int main(int argc, char **argv) {
+    test_fake_sni_placeholder();
     /* Keep the test's own sockets valid across engine WSACleanup. */
     WSADATA wsa;
     REQUIRE(WSAStartup(MAKEWORD(2, 2), &wsa) == 0);

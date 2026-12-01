@@ -49,7 +49,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
         val log = WindowsDpiDiagnostics(store.diagnosticPath)
         val candidates = store.available(settings)
         val httpMode = store.httpMode()
-        log.write("Start: strategies=${candidates.size}, timeout=${settings.timeout}s, protocol=${httpMode.name}, encoding=okhttp-auto-gzip, complete-body-check=true")
+        log.write("Start: strategies=${candidates.size}, timeout=${settings.timeout}s, protocol=${httpMode.name}, encoding=okhttp-auto-gzip, fake-sni-placeholder=google.com, complete-body-check=true")
         try {
             val tls = WindowsDpiTls.select(store.tlsMode(), httpMode, log::write)
             val compatible = candidates.mapNotNull { original ->

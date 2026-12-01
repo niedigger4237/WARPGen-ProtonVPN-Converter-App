@@ -102,7 +102,13 @@ static char *alloc_pktd(size_t n)
 #else
 #define sock_has_notsent(sfd) 0
 
+#ifdef _WIN32
+/* Match anonymous mmap zero initialization: the fake template may be
+   shorter than the allocated buffer. Never send uninitialized heap bytes. */
+#define alloc_pktd(n) calloc(1, (n))
+#else
 #define alloc_pktd(n) malloc(n)
+#endif
 #endif
 
 
