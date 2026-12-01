@@ -2,6 +2,8 @@
 
 #ifdef _WIN32
     #include <ws2tcpip.h>
+    void win_dpi_count(int upstream, int sending, long long bytes);
+    #define WIN_COUNT(upstream, sending, bytes) win_dpi_count(upstream, sending, bytes)
 
     #ifndef TCP_MAXRT
     #define TCP_MAXRT 5
@@ -22,6 +24,9 @@
 
 #include "desync.h"
 #include "packets.h"
+#ifndef _WIN32
+#define WIN_COUNT(upstream, sending, bytes) ((void)0)
+#endif
 
 
 static int set_timeout(warp_socket_t fd, unsigned int s)
@@ -535,6 +540,7 @@ ssize_t tcp_send_hook(struct poolhd *pool,
             return 0;
         }
     }
+    WIN_COUNT(remote->flag == FLAG_CONN, 1, sn);
     remote->pair->round_sent += sn;
     return sn;
 }
@@ -563,6 +569,7 @@ ssize_t tcp_recv_hook(struct poolhd *pool,
         }
         return -1;
     }
+    WIN_COUNT(val->flag == FLAG_CONN, 0, n);
     val->recv_count += n;
     if (val->round_sent == 0) {
         val->round_count++;

@@ -9,6 +9,7 @@ import okhttp3.Call
 import okhttp3.ConnectionPool
 import okhttp3.Dns
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import java.net.InetAddress
 import java.net.Proxy
 import java.net.UnknownHostException
@@ -44,10 +45,18 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
     ): WarpRegistration.Account {
         val settings = store.settings()
         val log = WindowsDpiDiagnostics(store.diagnosticPath)
-        log.write("Start: strategies=${store.available(settings).size}, timeout=${settings.timeout}s")
+        val candidates = store.available(settings)
+        log.write("Start: strategies=${candidates.size}, timeout=${settings.timeout}s, protocol=HTTP/1.1")
         try {
+        val compatible = candidates.filter { strategy ->
+            calls.checkCancelled()
+            val error = if (strategy.arguments.isEmpty()) null else WindowsByeDpi.validate(strategy.arguments)
+            if (error != null) log.write("Skipped incompatible strategy ${strategy.id}: ${error.take(180)}")
+            error == null
+        }
+        log.write("Compatible strategies=${compatible.size}/${candidates.size}")
         return DpiStrategySelector.withWorkingStrategy(
-            store.available(settings),
+            compatible,
             store.preferred(settings),
             { strategy ->
                 val engine = try { WindowsByeDpi.open(strategy) } catch (e: java.io.IOException) {
@@ -90,10 +99,20 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
     ) : AutoCloseable {
         val client: OkHttpClient = WarpApi.clientBuilder()
             .proxy(Proxy.NO_PROXY)
+            .protocols(listOf(Protocol.HTTP_1_1))
             .eventListener(object : okhttp3.EventListener() {
                 override fun secureConnectStart(call: Call) { log.write("TLS start") }
-                override fun secureConnectEnd(call: Call, handshake: okhttp3.Handshake?) { log.write("TLS established") }
-                override fun responseHeadersEnd(call: Call, response: okhttp3.Response) { log.write("HTTP ${response.code}") }
+                override fun secureConnectEnd(call: Call, handshake: okhttp3.Handshake?) {
+                    log.write("TLS established: version=${handshake?.tlsVersion?.javaName}; ${engine.status()}")
+                }
+                override fun connectionAcquired(call: Call, connection: okhttp3.Connection) {
+                    log.write("Negotiated HTTP protocol=${connection.protocol()}")
+                }
+                override fun requestHeadersEnd(call: Call, request: okhttp3.Request) {
+                    log.write("HTTP request headers sent; ${engine.status()}")
+                }
+                override fun responseHeadersStart(call: Call) { log.write("Waiting for HTTP response headers") }
+                override fun responseHeadersEnd(call: Call, response: okhttp3.Response) { log.write("HTTP ${response.code}; ${engine.status()}") }
             })
             // The native engine owns one private stream; never race TCP routes.
             .fastFallback(false)

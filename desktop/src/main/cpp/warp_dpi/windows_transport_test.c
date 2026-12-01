@@ -57,10 +57,20 @@ static void run(int count, char **args) {
     bounded(peer);
     const char *request = "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n";
     const char *response = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK";
-    REQUIRE(send(client, request, (int)strlen(request), 0) == (int)strlen(request));
-    receive(peer, request);
-    REQUIRE(send(peer, response, (int)strlen(response), 0) == (int)strlen(response));
-    receive(client, response);
+    /* Exercise later application-data rounds on the same connection. */
+    for (int round = 0; round < 5; ++round) {
+        REQUIRE(send(client, request, (int)strlen(request), 0) == (int)strlen(request));
+        receive(peer, request);
+        REQUIRE(send(peer, response, (int)strlen(response), 0) == (int)strlen(response));
+        receive(client, response);
+    }
+    char status[256], expected[80];
+    win_dpi_status(status, sizeof(status));
+    snprintf(expected, sizeof(expected), "local_rx=%zu", strlen(request) * 5);
+    REQUIRE(strstr(status, expected) != NULL);
+    snprintf(expected, sizeof(expected), "upstream_rx=%zu", strlen(response) * 5);
+    REQUIRE(strstr(status, expected) != NULL);
+    puts(status);
     closesocket(client); closesocket(peer); closesocket(server);
     win_dpi_stop(engine);
 }

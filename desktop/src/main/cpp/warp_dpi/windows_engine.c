@@ -14,6 +14,17 @@ void clear_params(void);
 void byedpi_windows_drain(void);
 static volatile LONG owner;
 static volatile LONG trace_stage, trace_code;
+/* Counts encrypted stream bytes, not packet sizes or data delivered by the peer. */
+static volatile LONG64 local_rx, upstream_rx, local_tx, upstream_tx;
+void win_dpi_count(int upstream, int sending, long long bytes) {
+    if (bytes <= 0) return;
+    volatile LONG64 *counter = upstream ? (sending ? &upstream_tx : &upstream_rx) : (sending ? &local_tx : &local_rx);
+    InterlockedAdd64(counter, (LONG64)bytes);
+}
+static void reset_counts(void) {
+    InterlockedExchange64(&local_rx, 0); InterlockedExchange64(&upstream_rx, 0);
+    InterlockedExchange64(&local_tx, 0); InterlockedExchange64(&upstream_tx, 0);
+}
 void win_dpi_trace(int stage, int code) {
     InterlockedExchange(&trace_code, code);
     InterlockedExchange(&trace_stage, stage);
@@ -22,7 +33,10 @@ void win_dpi_status(char *out, size_t length) {
     static const char *names[] = {"idle", "prepare", "bridge", "dns", "dns-failed", "remote-socket-failed", "tcp-connect", "tcp-failed", "tcp-connected", "recv-ended", "send-failed", "dns-resolved"};
     LONG stage = InterlockedCompareExchange(&trace_stage, 0, 0);
     LONG code = InterlockedCompareExchange(&trace_code, 0, 0);
-    snprintf(out, length, "%s code=%ld", stage >= 0 && stage < (LONG)(sizeof(names)/sizeof(*names)) ? names[stage] : "unknown", (long)code);
+    snprintf(out, length, "%s code=%ld local_rx=%lld upstream_tx=%lld upstream_rx=%lld local_tx=%lld",
+        stage >= 0 && stage < (LONG)(sizeof(names)/sizeof(*names)) ? names[stage] : "unknown", (long)code,
+        (long long)InterlockedCompareExchange64(&local_rx, 0, 0), (long long)InterlockedCompareExchange64(&upstream_tx, 0, 0),
+        (long long)InterlockedCompareExchange64(&upstream_rx, 0, 0), (long long)InterlockedCompareExchange64(&local_tx, 0, 0));
 }
 #ifdef WARP_DPI_SELFTEST
 static unsigned short test_port;
@@ -87,6 +101,7 @@ void *win_dpi_start(int count, char **tokens, char *error) {
         free(e);
         return NULL;
     }
+    reset_counts();
     win_dpi_trace(0, 0);
     return e;
 }
@@ -241,6 +256,7 @@ static void stop_stream(struct engine *e) {
 int win_dpi_prepare(void *handle) {
     struct engine *e = handle;
     stop_stream(e);
+    reset_counts();
     InterlockedExchange(&e->stopping, 0);
     int port = 0;
     e->listener = local_listener(&port);
