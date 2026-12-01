@@ -113,7 +113,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
             }
             throw IOException("No working ByeDPI strategy for Cloudflare WARP")
         } catch (e: Exception) {
-            log.write("Registration ended: ${e.javaClass.simpleName}")
+            log.write("Registration ended: ${WindowsDpiTls.describeFailure(e)}")
             throw e
         }
     }
@@ -138,10 +138,15 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
             .eventListener(object : okhttp3.EventListener() {
                 override fun secureConnectStart(call: Call) { log.write("TLS start: provider=${tls.label}") }
                 override fun secureConnectEnd(call: Call, handshake: okhttp3.Handshake?) {
-                    log.write("TLS established: version=${handshake?.tlsVersion?.javaName}; ${engine.status()}")
+                    log.write("TLS established: version=${handshake?.tlsVersion?.javaName}; cipher=${handshake?.cipherSuite?.javaName}; peer_certificates=${handshake?.peerCertificates?.size}; ${engine.status()}")
                 }
                 override fun connectionAcquired(call: Call, connection: okhttp3.Connection) {
-                    log.write("Negotiated HTTP protocol=${connection.protocol()}")
+                    val socket = connection.socket()
+                    val alpn = if (socket is javax.net.ssl.SSLSocket) runCatching { socket.applicationProtocol }.getOrNull() else null
+                    log.write("Negotiated HTTP protocol=${connection.protocol()}; alpn=${alpn?.ifBlank { "none" } ?: "unknown"}; socket=${socket.javaClass.simpleName}")
+                }
+                override fun callFailed(call: Call, ioe: IOException) {
+                    log.write("Call failed: ${call.request().method}; ${WindowsDpiTls.describeFailure(ioe)}")
                 }
                 override fun requestHeadersStart(call: Call) {
                     if (call.request().method == "POST") postStarted = true
