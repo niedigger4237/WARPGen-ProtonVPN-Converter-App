@@ -10,6 +10,8 @@ import okhttp3.ConnectionPool
 import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
+import java.io.IOException
+import org.json.JSONObject
 import java.net.InetAddress
 import java.net.Proxy
 import java.net.UnknownHostException
@@ -46,50 +48,77 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
         val settings = store.settings()
         val log = WindowsDpiDiagnostics(store.diagnosticPath)
         val candidates = store.available(settings)
-        log.write("Start: strategies=${candidates.size}, timeout=${settings.timeout}s, protocol=HTTP/1.1")
+        log.write("Start: strategies=${candidates.size}, timeout=${settings.timeout}s, protocol=HTTP/1.1, complete-body-check=true")
         try {
-        val compatible = candidates.filter { strategy ->
-            calls.checkCancelled()
-            val error = if (strategy.arguments.isEmpty()) null else WindowsByeDpi.validate(strategy.arguments)
-            if (error != null) log.write("Skipped incompatible strategy ${strategy.id}: ${error.take(180)}")
-            error == null
-        }
-        log.write("Compatible strategies=${compatible.size}/${candidates.size}")
-        return DpiStrategySelector.withWorkingStrategy(
-            compatible,
-            store.preferred(settings),
-            { strategy ->
-                val engine = try { WindowsByeDpi.open(strategy) } catch (e: java.io.IOException) {
-                    log.write("Initialization failed: ${e.message.orEmpty().take(180)}")
-                    throw e
+            val compatible = candidates.mapNotNull { original ->
+                calls.checkCancelled()
+                val strategy = WindowsDpiCompatibility.adapt(original)
+                if (strategy.arguments != original.arguments) {
+                    log.write("Adapted strategy ${original.id}: removed unsupported Linux-only flags")
                 }
+                val error = if (strategy.arguments.isEmpty()) null else WindowsByeDpi.validate(strategy.arguments)
+                if (error != null) log.write("Skipped incompatible strategy ${strategy.id}: ${error.take(180)}")
+                if (error == null) strategy else null
+            }.distinctBy { it.id }.sortedBy { it.id != store.preferred(settings) }
+            log.write("Compatible strategies=${compatible.size}/${candidates.size}")
+            var offset = 0
+            var safeFailures = 0
+            while (offset < compatible.size) {
+                var checked = 0
                 try {
-                    ApiSession(engine, calls, settings.timeout, log)
-                } catch (failure: Throwable) {
-                    engine.close()
-                    throw failure
+                    return DpiStrategySelector.withWorkingStrategy(
+                        compatible.drop(offset), null,
+                        { strategy ->
+                            val engine = try { WindowsByeDpi.open(strategy) } catch (e: IOException) {
+                                log.write("Initialization failed: ${e.message.orEmpty().take(180)}")
+                                throw e
+                            }
+                            try {
+                                ApiSession(engine, calls, settings.timeout, log)
+                            } catch (failure: Throwable) {
+                                engine.close()
+                                throw failure
+                            }
+                        },
+                        calls::checkCancelled, { index, _, strategy ->
+                            checked = index
+                            log.write("Strategy ${offset + index}/${compatible.size}: ${strategy.id}")
+                            progress(offset + index, compatible.size, strategy)
+                        },
+                        ApiSession::probe
+                    ) { match, api ->
+                        val result = try {
+                            WarpRegistration.register(api::request)
+                        } catch (e: IOException) {
+                            if (!api.postStarted) throw SafeBeforePostFailure(e)
+                            log.write("POST may have reached server; not repeating account registration")
+                            throw e
+                        }
+                        calls.checkCancelled()
+                        if (settings.rememberSuccessful) {
+                            val original = candidates.first { it.id == match.strategy.id }
+                            store.remember(match.copy(strategy = original))
+                        }
+                        log.write("Registration succeeded: ${match.strategy.id}")
+                        result
+                    }
+                } catch (e: SafeBeforePostFailure) {
+                    calls.checkCancelled()
+                    safeFailures++
+                    offset += checked
+                    if (checked == 0 || safeFailures >= 3 || offset >= compatible.size) throw e
+                    log.write("Registration failed before POST headers started; continuing selection")
                 }
-            },
-            calls::checkCancelled, { index, total, strategy ->
-                log.write("Strategy $index/$total: ${strategy.id}")
-                progress(index, total, strategy)
-            },
-            ApiSession::probe
-        ) { match, api ->
-            val result = WarpRegistration.register { method, endpoint, body, token ->
-                val call = api.client.newCall(WarpApi.buildRequest(method, endpoint, body, token))
-                calls.execute(call, WarpApi::readResponse)
             }
-            calls.checkCancelled()
-            if (settings.rememberSuccessful) store.remember(match)
-            log.write("Registration succeeded: ${match.strategy.id}")
-            result
-        }
+            throw IOException("No working ByeDPI strategy for Cloudflare WARP")
         } catch (e: Exception) {
             log.write("Registration ended: ${e.javaClass.simpleName}")
             throw e
         }
     }
+
+    private class SafeBeforePostFailure(cause: IOException) :
+        IOException("Registration failed before sending POST headers", cause)
 
     private class ApiSession(
         private val engine: WindowsByeDpi,
@@ -97,6 +126,9 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
         private val probeTimeout: Int,
         private val log: WindowsDpiDiagnostics
     ) : AutoCloseable {
+        @Volatile var postStarted = false
+            private set
+
         val client: OkHttpClient = WarpApi.clientBuilder()
             .proxy(Proxy.NO_PROXY)
             .protocols(listOf(Protocol.HTTP_1_1))
@@ -107,6 +139,10 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                 }
                 override fun connectionAcquired(call: Call, connection: okhttp3.Connection) {
                     log.write("Negotiated HTTP protocol=${connection.protocol()}")
+                }
+                override fun requestHeadersStart(call: Call) {
+                    if (call.request().method == "POST") postStarted = true
+                    log.write("HTTP ${call.request().method} headers start")
                 }
                 override fun requestHeadersEnd(call: Call, request: okhttp3.Request) {
                     log.write("HTTP request headers sent; ${engine.status()}")
@@ -128,6 +164,35 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
             .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
             .build()
 
+        private fun requestWithClose(method: String, endpoint: String, body: JSONObject?, token: String?) =
+            WarpApi.buildRequest(method, endpoint, body, token).newBuilder()
+                .header("Connection", "close")
+                .header("Accept-Encoding", "identity")
+                .build()
+
+        fun request(method: String, endpoint: String, body: JSONObject?, token: String?): JSONObject {
+            // PATCH sets warp_enabled=true on the existing account; it never creates a new account.
+            // POST must not be replayed after any possible transmission.
+            val maxAttempts = if (method == "PATCH") 2 else 1
+            for (attempt in 1..maxAttempts) {
+                calls.checkCancelled()
+                try {
+                    val call = client.newCall(requestWithClose(method, endpoint, body, token))
+                    return calls.execute(call) { response ->
+                        check(response.isSuccessful) { "Cloudflare API HTTP ${response.code}" }
+                        val data = WindowsDpiResponse.read(response, log::write)
+                        JSONObject(data.toString(Charsets.UTF_8))
+                    }
+                } catch (e: IOException) {
+                    log.write("$method read/transport failed: ${e.javaClass.simpleName}; native=${engine.status()}")
+                    calls.checkCancelled()
+                    if (attempt == maxAttempts) throw e
+                    log.write("Retrying PATCH on the same account, attempt ${attempt + 1}/$maxAttempts")
+                }
+            }
+            error("Unreachable")
+        }
+
         fun probe(): Boolean {
             val seconds = probeTimeout.toLong()
             val probeClient = client.newBuilder()
@@ -136,10 +201,16 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                 .writeTimeout(seconds, TimeUnit.SECONDS)
                 .callTimeout(seconds, TimeUnit.SECONDS)
                 .build()
-            val call = probeClient.newCall(WarpApi.buildRequest("GET", "reg", null, null))
+            val call = probeClient.newCall(requestWithClose("GET", "reg", null, null))
             val start = System.nanoTime()
             try {
-                val ok = calls.execute(call) { it.code in 200..499 && it.code != 429 }
+                val ok = calls.execute(call) { response ->
+                    if (response.code !in 200..499 || response.code == 429) false
+                    else {
+                        WindowsDpiResponse.read(response, log::write)
+                        true
+                    }
+                }
                 log.write("Probe result=$ok elapsed=${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)}ms native=${engine.status()}")
                 return ok
             } catch (e: java.io.IOException) {
