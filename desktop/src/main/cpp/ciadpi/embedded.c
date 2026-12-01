@@ -18,7 +18,6 @@ static struct params defaults;
 static int defaults_saved;
 static HANDLE worker;
 static SOCKET wake_writer = INVALID_SOCKET;
-static struct poolhd *active_pool;
 static SRWLOCK lifecycle_lock = SRWLOCK_INIT;
 static char arg0[] = "ciadpi";
 static char arg1[] = "--no-udp";
@@ -74,7 +73,7 @@ static unsigned __stdcall embedded_worker(void *arg) {
     struct poolhd *pool = arg;
     loop_event(pool);
     destroy_pool(pool);
-    reset_upstream();
+    /* Keep Winsock and parser state owned until the worker has joined. */
     return 0;
 }
 
@@ -113,9 +112,8 @@ int ciadpi_start(int tlsrec) {
     listener = INVALID_SOCKET;
     if (!add_event(pool, &on_embedded_stop, (int)reader, POLLIN)) goto fail;
     reader = INVALID_SOCKET;
-    active_pool = pool;
     worker = (HANDLE)_beginthreadex(NULL, 0, embedded_worker, pool, 0, NULL);
-    if (!worker) { active_pool = NULL; goto fail; }
+    if (!worker) goto fail;
     result = ntohs(bound.sin_port);
     goto done;
 fail:
@@ -126,6 +124,13 @@ fail:
 done:
     ReleaseSRWLockExclusive(&lifecycle_lock);
     return result;
+}
+
+int ciadpi_running(void) {
+    AcquireSRWLockShared(&lifecycle_lock);
+    int running = worker && WaitForSingleObject(worker, 0) == WAIT_TIMEOUT;
+    ReleaseSRWLockShared(&lifecycle_lock);
+    return running;
 }
 
 int ciadpi_stop(void) {
@@ -143,7 +148,7 @@ int ciadpi_stop(void) {
         else {
             CloseHandle(worker);
             worker = NULL;
-            active_pool = NULL;
+            reset_upstream();
         }
     }
     ReleaseSRWLockExclusive(&lifecycle_lock);

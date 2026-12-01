@@ -219,7 +219,7 @@ jobs:
         run: |
           set -euo pipefail
           upstream="$(cygpath -u "$RUNNER_TEMP")/ciadpi-upstream"
-          cmake -S desktop/src/main/cpp/ciadpi -B desktop/build/ciadpi-dll -G Ninja -DCMAKE_BUILD_TYPE=Release -DCIADPI_UPSTREAM="$(cygpath -m "$upstream")"
+          cmake -S desktop/src/main/cpp/ciadpi -B desktop/build/ciadpi-dll -G Ninja -DCMAKE_BUILD_TYPE=Release -DCIADPI_UPSTREAM="$(cygpath -m "$upstream")" -DJAVA_HOME="$(cygpath -m "$JAVA_HOME")"
           cmake --build desktop/build/ciadpi-dll
           cp desktop/build/ciadpi-dll/ciadpi.dll desktop/build/ciadpi/
       - name: Test original ciadpi DLL lifecycle

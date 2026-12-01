@@ -11,4 +11,5 @@
    Never unload the DLL after a failed stop. */
 CIADPI_API int ciadpi_start(int tlsrec);
 CIADPI_API int ciadpi_stop(void);
+CIADPI_API int ciadpi_running(void);
 #endif

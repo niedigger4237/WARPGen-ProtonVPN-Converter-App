@@ -44,6 +44,7 @@ val ciadpiLicense = layout.buildDirectory.file("ciadpi/LICENSE")
 tasks.withType<Test>().configureEach {
     systemProperty("warp.dpi.library", nativeDll.get().asFile.absolutePath)
     systemProperty("warp.ciadpi.executable", ciadpiExe.get().asFile.absolutePath)
+    systemProperty("warp.ciadpi.library", ciadpiDll.get().asFile.absolutePath)
 }
 
 // Package the application image, not an installer. The bundled runtime travels with the EXE.

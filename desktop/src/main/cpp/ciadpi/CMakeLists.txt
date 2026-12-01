@@ -9,7 +9,10 @@ if(NOT EXISTS "${CIADPI_UPSTREAM}/main.c")
 endif()
 # Compile original network sources without altering their contents.
 # proxy.c is included by the lifecycle wrapper to access static on_accept.
-add_library(ciadpi SHARED embedded.c
+if(NOT EXISTS "${JAVA_HOME}/include/jni.h" OR NOT EXISTS "${JAVA_HOME}/include/win32/jni_md.h")
+    message(FATAL_ERROR "Set JAVA_HOME to a Windows JDK")
+endif()
+add_library(ciadpi SHARED embedded.c ciadpi_jni.c
     "${CIADPI_UPSTREAM}/main.c"
     "${CIADPI_UPSTREAM}/win_service.c"
     "${CIADPI_UPSTREAM}/packets.c"
@@ -17,10 +20,11 @@ add_library(ciadpi SHARED embedded.c
     "${CIADPI_UPSTREAM}/desync.c"
     "${CIADPI_UPSTREAM}/mpool.c"
     "${CIADPI_UPSTREAM}/extend.c")
-target_include_directories(ciadpi PRIVATE "${CIADPI_UPSTREAM}")
+target_include_directories(ciadpi PRIVATE "${CIADPI_UPSTREAM}" "${JAVA_HOME}/include" "${JAVA_HOME}/include/win32")
 target_compile_definitions(ciadpi PRIVATE _DEFAULT_SOURCE main=ciadpi_upstream_main)
 set_target_properties(ciadpi PROPERTIES PREFIX "" C_STANDARD 99 C_STANDARD_REQUIRED YES)
 target_link_libraries(ciadpi PRIVATE ws2_32 mswsock)
+target_link_options(ciadpi PRIVATE -static-libgcc)
 add_executable(ciadpi_lifecycle_test lifecycle_test.c)
 target_link_libraries(ciadpi_lifecycle_test PRIVATE ciadpi ws2_32)
 enable_testing()

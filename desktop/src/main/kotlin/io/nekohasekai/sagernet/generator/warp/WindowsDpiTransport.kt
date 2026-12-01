@@ -55,6 +55,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
         try {
             val tls = WindowsDpiTls.select(tlsMode, httpMode, log::write)
             if (backend == WindowsDpiBackend.ORIGINAL) WindowsCiadpi.requireExecutable()
+            if (backend == WindowsDpiBackend.DLL) WindowsCiadpiDll.ensureLoaded()
             val recentFailures = store.recentFailures()
             val validated = candidates.mapNotNull { original ->
                 calls.checkCancelled()
@@ -62,12 +63,17 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                 if (strategy.arguments != original.arguments) {
                     log.write("Adapted strategy ${original.id}: removed unsupported Linux-only flags")
                 }
-                val error = if (strategy.arguments.isEmpty()) null else WindowsByeDpi.validate(strategy.arguments)
+                val error = when {
+                    backend == WindowsDpiBackend.DLL && !WindowsCiadpiDll.supports(strategy) -> "Experimental DLL supports only Direct and tlsrec"
+                    strategy.arguments.isEmpty() || backend == WindowsDpiBackend.DLL -> null
+                    else -> WindowsByeDpi.validate(strategy.arguments)
+                }
                 if (error != null) log.write("Skipped incompatible strategy ${strategy.id}: ${error.take(180)}")
                 if (error == null) strategy else null
             }.distinctBy { it.id }
             val compatible = WindowsDpiSelection.order(validated, store.preferred(settings), recentFailures)
             log.write("Compatible strategies=${compatible.size}/${candidates.size}; recent registration failures=${recentFailures.size}")
+            if (backend == WindowsDpiBackend.DLL && compatible.isEmpty()) throw IOException("Enable Direct or tlsrec for the experimental DLL, or select Original ciadpi (EXE).")
             var offset = 0
             var safeFailures = 0
             while (offset < compatible.size) {
