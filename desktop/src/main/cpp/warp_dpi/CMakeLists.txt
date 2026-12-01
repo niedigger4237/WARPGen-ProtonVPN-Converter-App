@@ -30,4 +30,7 @@ target_compile_definitions(warp_dpi_windows_test PRIVATE _WIN32_WINNT=0x0602 WIN
 target_link_libraries(warp_dpi_windows_test PRIVATE ws2_32 mswsock)
 target_link_options(warp_dpi_windows_test PRIVATE -static-libgcc)
 add_test(NAME windows_transport COMMAND warp_dpi_windows_test)
-set_tests_properties(windows_transport PROPERTIES TIMEOUT 30)
+add_test(NAME windows_fake_lifecycle COMMAND warp_dpi_windows_test fake)
+add_test(NAME windows_fake_deferred_cleanup COMMAND warp_dpi_windows_test deferred)
+set_tests_properties(windows_transport windows_fake_deferred_cleanup PROPERTIES TIMEOUT 30)
+set_tests_properties(windows_fake_lifecycle PROPERTIES TIMEOUT 45)

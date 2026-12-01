@@ -1,5 +1,6 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,12 +24,17 @@ static void receive(SOCKET s, const char *expected) {
     }
     REQUIRE(memcmp(buffer, expected, len) == 0);
 }
-static void run(int count, char **args) {
+static void *start_engine(int count, char **args) {
     char error[WARP_DPI_ERROR_SIZE];
     void *engine = win_dpi_start(count, args, error);
     if (!engine) fprintf(stderr, "%s\n", error);
     REQUIRE(engine != NULL);
     if (count) REQUIRE(params.dp && params.dp->parts_n > 0);
+    return engine;
+}
+
+struct bridge { SOCKET server, client, peer; };
+static struct bridge open_bridge(void *engine) {
     SOCKET server = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     REQUIRE(server != INVALID_SOCKET);
     struct sockaddr_in addr = {0};
@@ -55,6 +61,13 @@ static void run(int count, char **args) {
     SOCKET peer = accept(server, NULL, NULL);
     REQUIRE(peer != INVALID_SOCKET);
     bounded(peer);
+    return (struct bridge){ server, client, peer };
+}
+
+static void run(int count, char **args) {
+    void *engine = start_engine(count, args);
+    struct bridge bridge = open_bridge(engine);
+    SOCKET client = bridge.client, peer = bridge.peer, server = bridge.server;
     const char *request = "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n";
     const char *response = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK";
     /* Exercise later application-data rounds on the same connection. */
@@ -74,11 +87,87 @@ static void run(int count, char **args) {
     closesocket(client); closesocket(peer); closesocket(server);
     win_dpi_stop(engine);
 }
-int main(void) {
+/* Real TransmitFile submission, then close through three different paths.
+   A loopback peer may see fake bytes: this is a resource-lifecycle test,
+   not a test of desynchronization effectiveness or retransmission semantics. */
+int byedpi_windows_pending(void);
+int byedpi_windows_test_deferred_cleanup(void);
+
+static unsigned long counter(const char *status, const char *key) {
+    const char *field = strstr(status, key);
+    REQUIRE(field != NULL);
+    return strtoul(field + strlen(key), NULL, 10);
+}
+
+static void wait_reaped(void) {
+    ULONGLONG deadline = GetTickCount64() + 2000;
+    while (byedpi_windows_pending() && GetTickCount64() < deadline) Sleep(10);
+    REQUIRE(byedpi_windows_pending() == 0);
+}
+
+static void fake_lifecycle(void) {
+    char *args[] = {"--fake", "-1", "--ttl", "8"};
+    for (int scenario = 0; scenario < 3; ++scenario) {
+        void *engine = start_engine(4, args);
+        struct bridge bridge = open_bridge(engine);
+        const char *request = "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n";
+        REQUIRE(send(bridge.client, request, (int)strlen(request), 0) == (int)strlen(request));
+        char status[512];
+        ULONGLONG deadline = GetTickCount64() + 3000;
+        do {
+            win_dpi_status(status, sizeof(status));
+            if (counter(status, "fake_sync=") + counter(status, "fake_pending=") > 0) break;
+            Sleep(10);
+        } while (GetTickCount64() < deadline);
+        REQUIRE(counter(status, "fake_sync=") + counter(status, "fake_pending=") > 0);
+        REQUIRE(counter(status, "fake_file_error=") == 0);
+
+        if (scenario == 0) {
+            closesocket(bridge.client);
+            bridge.client = INVALID_SOCKET;
+        } else if (scenario == 1) {
+            struct linger reset = {1, 0};
+            REQUIRE(setsockopt(bridge.peer, SOL_SOCKET, SO_LINGER,
+                (const char *)&reset, sizeof(reset)) == 0);
+            closesocket(bridge.peer);
+            bridge.peer = INVALID_SOCKET;
+        }
+        ULONGLONG start = GetTickCount64();
+        win_dpi_stop(engine);
+        REQUIRE(GetTickCount64() - start < 5000);
+        win_dpi_status(status, sizeof(status));
+        printf("Fake close scenario %d: %s\n", scenario, status);
+        REQUIRE(counter(status, "fake_sync=") + counter(status, "fake_pending=") <=
+            counter(status, "fake_completed=") + counter(status, "fake_failed=") +
+            counter(status, "fake_unknown=") + counter(status, "fake_deferred="));
+        if (bridge.client != INVALID_SOCKET) closesocket(bridge.client);
+        if (bridge.peer != INVALID_SOCKET) closesocket(bridge.peer);
+        closesocket(bridge.server);
+        wait_reaped();
+
+        /* A clean stream must work after each Fake session. */
+        run(0, NULL);
+    }
+}
+
+int main(int argc, char **argv) {
+    /* Keep the test's own sockets valid across engine WSACleanup. */
+    WSADATA wsa;
+    REQUIRE(WSAStartup(MAKEWORD(2, 2), &wsa) == 0);
+    if (argc == 2 && !strcmp(argv[1], "fake")) {
+        fake_lifecycle();
+        puts("Windows Fake lifecycle passed");
+    } else if (argc == 2 && !strcmp(argv[1], "deferred")) {
+        REQUIRE(byedpi_windows_test_deferred_cleanup() == 0);
+        run(0, NULL);
+        puts("Windows deferred cleanup passed");
+    } else {
     char *split[] = {"--split", "1"};
     run(0, NULL);
     run(2, split);
     run(0, NULL);
     puts("Windows private bridge round trips passed");
+    }
+    WSACleanup();
     return 0;
 }

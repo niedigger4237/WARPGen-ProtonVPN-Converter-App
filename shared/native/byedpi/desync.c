@@ -390,6 +390,46 @@ static HANDLE openTempFile(void)
 }
 
 
+#ifdef WARP_DPI_SELFTEST
+/* Deterministic simulation of delayed completion: no I/O is submitted.
+   Exercise the same drain/reap functions and prove that an unsignaled
+   event prevents slot reuse until the completion signal arrives. */
+int byedpi_windows_test_deferred_cleanup(void)
+{
+    if (byedpi_windows_pending()) return 1;
+    struct tf_s *s = &tf_exems[0];
+    s->tfile = openTempFile();
+    if (!s->tfile) return 2;
+    s->ov.hEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
+    if (!s->ov.hEvent) { release_tf(s); return 3; }
+    HANDLE event = s->ov.hEvent, file = s->tfile;
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa)) { release_tf(s); return 4; }
+    s->winsock_ref = true;
+    ULONGLONG start = GetTickCount64();
+    byedpi_windows_drain();
+    ULONGLONG elapsed = GetTickCount64() - start;
+    DWORD flags = 0;
+    bool retained = elapsed >= 900 && elapsed < 4000 &&
+        s->ov.hEvent == event && s->tfile == file && s->winsock_ref &&
+        GetHandleInformation(event, &flags) &&
+        GetHandleInformation(file, &flags) &&
+        byedpi_windows_pending() == 1 && getTFE() != s;
+    /* Also exercise the actual runtime admission guard. */
+    char error[256];
+    extern void *win_dpi_start(int count, char **tokens, char *error);
+    extern void win_dpi_stop(void *handle);
+    void *blocked = win_dpi_start(0, NULL, error);
+    if (blocked) { win_dpi_stop(blocked); retained = false; }
+    if (!SetEvent(event)) return 5;
+    if (byedpi_windows_pending() != 0 || s->tfile || s->ov.hEvent ||
+        s->winsock_ref) return 6;
+    if (GetHandleInformation(event, &flags) || GetHandleInformation(file, &flags))
+        return 7;
+    return retained ? 0 : 8;
+}
+#endif
+
 static ssize_t send_fake(struct eval *val, const char *buffer,
         long pos, const struct desync_params *opt, struct packet pkt)
 {
