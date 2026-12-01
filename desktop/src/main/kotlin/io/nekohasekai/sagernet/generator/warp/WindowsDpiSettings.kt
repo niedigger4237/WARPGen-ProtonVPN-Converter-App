@@ -41,10 +41,11 @@ internal class WindowsDpiSettings(private val directory: Path, readAsset: (Strin
     @Synchronized fun httpMode(): WindowsDpiTls.HttpMode = WindowsDpiTls.HttpMode.parse(read().optString("http_mode"))
     fun available(settings: DpiStrategyCatalog.Settings) = DpiStrategyCatalog.available(imported, settings)
     @Synchronized fun preferred(settings: DpiStrategyCatalog.Settings): String? =
-        if (settings.rememberSuccessful) read().optString("strategy").takeIf(String::isNotBlank) else null
+        if (settings.rememberSuccessful) read().takeIf { it.has("backend") }?.optString("strategy")?.takeIf(String::isNotBlank) else null
     @Synchronized fun recentFailures(): Set<String> = activeFailures(read()).keys
 
     private fun activeFailures(p: JSONObject): Map<String, Long> {
+        if (!p.has("backend")) return emptyMap()
         val entries = p.optJSONObject("recent_registration_failures") ?: return emptyMap()
         val now = System.currentTimeMillis()
         return entries.keys().asSequence().mapNotNull { id ->
@@ -62,6 +63,7 @@ internal class WindowsDpiSettings(private val directory: Path, readAsset: (Strin
         if (!sameContext(p, settings, tlsMode, httpMode, backend) || !available(settings).contains(strategy)) return false
         val failures = activeFailures(p).toMutableMap()
         failures[strategy.id] = System.currentTimeMillis()
+        p.put("backend", backend.name)
         p.put("recent_registration_failures", JSONObject(failures))
         if (p.optString("strategy") == strategy.id) p.remove("strategy")
         return runCatching { write(p) }.isSuccess
@@ -71,7 +73,7 @@ internal class WindowsDpiSettings(private val directory: Path, readAsset: (Strin
         require(updated.timeout in 1..120)
         val old = read()
         val previous = decode(old)
-        val preferred = old.optString("strategy").takeIf(String::isNotBlank)
+        val preferred = old.takeIf { it.has("backend") }?.optString("strategy")?.takeIf(String::isNotBlank)
         val array = JSONArray()
         updated.custom.forEach { array.put(JSONObject().put("id", it.id).put("name", it.name).put("args", it.args).put("enabled", it.enabled)) }
         val json = JSONObject().put("timeout", updated.timeout).put("custom", array)
@@ -88,6 +90,7 @@ internal class WindowsDpiSettings(private val directory: Path, readAsset: (Strin
     @Synchronized fun recordSuccess(match: DpiStrategySelector.Match, settings: DpiStrategyCatalog.Settings, tlsMode: WindowsDpiTls.Mode, httpMode: WindowsDpiTls.HttpMode, backend: WindowsDpiBackend = backend()) {
         val p = read()
         if (!sameContext(p, settings, tlsMode, httpMode, backend) || !available(settings).contains(match.strategy)) return
+        p.put("backend", backend.name)
         p.put("recent_registration_failures", JSONObject(activeFailures(p).filterKeys { it != match.strategy.id }))
         if (settings.rememberSuccessful) p.put("strategy", match.strategy.id)
         runCatching { write(p) }

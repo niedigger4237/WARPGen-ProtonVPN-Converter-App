@@ -206,13 +206,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p desktop/build/ciadpi
-          git init "$RUNNER_TEMP/ciadpi-upstream"
-          git -C "$RUNNER_TEMP/ciadpi-upstream" fetch --depth 1 https://github.com/hufrea/byedpi e2684772fbda45f2ff4fc220922a010370534216
-          git -C "$RUNNER_TEMP/ciadpi-upstream" checkout --detach FETCH_HEAD
-          test "$(git -C "$RUNNER_TEMP/ciadpi-upstream" rev-parse HEAD)" = e2684772fbda45f2ff4fc220922a010370534216
-          make -C "$RUNNER_TEMP/ciadpi-upstream" windows CC=gcc
-          cp "$RUNNER_TEMP/ciadpi-upstream/ciadpi.exe" desktop/build/ciadpi/
-          cp "$RUNNER_TEMP/ciadpi-upstream/LICENSE" desktop/build/ciadpi/
+          upstream="$(cygpath -u "$RUNNER_TEMP")/ciadpi-upstream"
+          git init "$upstream"
+          git -C "$upstream" fetch --depth 1 https://github.com/hufrea/byedpi e2684772fbda45f2ff4fc220922a010370534216
+          git -C "$upstream" checkout --detach FETCH_HEAD
+          test "$(git -C "$upstream" rev-parse HEAD)" = e2684772fbda45f2ff4fc220922a010370534216
+          make -C "$upstream" windows CC=gcc
+          cp "$upstream/ciadpi.exe" desktop/build/ciadpi/
+          cp "$upstream/LICENSE" desktop/build/ciadpi/
       - name: Build Windows JNI engine
         shell: msys2 {0}
         run: |
