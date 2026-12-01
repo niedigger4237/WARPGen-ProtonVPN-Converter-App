@@ -214,6 +214,17 @@ jobs:
           make -C "$upstream" windows CC=gcc
           cp "$upstream/ciadpi.exe" desktop/build/ciadpi/
           cp "$upstream/LICENSE" desktop/build/ciadpi/
+      - name: Build original ciadpi DLL
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          upstream="$(cygpath -u "$RUNNER_TEMP")/ciadpi-upstream"
+          cmake -S desktop/src/main/cpp/ciadpi -B desktop/build/ciadpi-dll -G Ninja -DCMAKE_BUILD_TYPE=Release -DCIADPI_UPSTREAM="$(cygpath -m "$upstream")"
+          cmake --build desktop/build/ciadpi-dll
+          cp desktop/build/ciadpi-dll/ciadpi.dll desktop/build/ciadpi/
+      - name: Test original ciadpi DLL lifecycle
+        shell: msys2 {0}
+        run: ctest --test-dir desktop/build/ciadpi-dll --output-on-failure --no-tests=error -V
       - name: Build Windows JNI engine
         shell: msys2 {0}
         run: |

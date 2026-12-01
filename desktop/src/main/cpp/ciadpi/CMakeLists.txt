@@ -1,0 +1,28 @@
+cmake_minimum_required(VERSION 3.22)
+project(ciadpi_embedded C)
+if(NOT WIN32 OR NOT MINGW)
+    message(FATAL_ERROR "The embedded upstream build requires MinGW Windows")
+endif()
+set(CIADPI_UPSTREAM "" CACHE PATH "Pinned upstream checkout")
+if(NOT EXISTS "${CIADPI_UPSTREAM}/main.c")
+    message(FATAL_ERROR "Missing pinned upstream source")
+endif()
+# Compile original network sources without altering their contents.
+# proxy.c is included by the lifecycle wrapper to access static on_accept.
+add_library(ciadpi SHARED embedded.c
+    "${CIADPI_UPSTREAM}/main.c"
+    "${CIADPI_UPSTREAM}/win_service.c"
+    "${CIADPI_UPSTREAM}/packets.c"
+    "${CIADPI_UPSTREAM}/conev.c"
+    "${CIADPI_UPSTREAM}/desync.c"
+    "${CIADPI_UPSTREAM}/mpool.c"
+    "${CIADPI_UPSTREAM}/extend.c")
+target_include_directories(ciadpi PRIVATE "${CIADPI_UPSTREAM}")
+target_compile_definitions(ciadpi PRIVATE _DEFAULT_SOURCE main=ciadpi_upstream_main)
+set_target_properties(ciadpi PROPERTIES PREFIX "" C_STANDARD 99 C_STANDARD_REQUIRED YES)
+target_link_libraries(ciadpi PRIVATE ws2_32 mswsock)
+add_executable(ciadpi_lifecycle_test lifecycle_test.c)
+target_link_libraries(ciadpi_lifecycle_test PRIVATE ciadpi ws2_32)
+enable_testing()
+add_test(NAME original_ciadpi_dll_lifecycle COMMAND ciadpi_lifecycle_test)
+set_tests_properties(original_ciadpi_dll_lifecycle PROPERTIES TIMEOUT 40)
