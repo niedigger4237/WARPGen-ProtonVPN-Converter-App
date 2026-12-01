@@ -21,6 +21,7 @@ internal fun WindowsDpiSettingsDialog(store: WindowsDpiSettings, dismiss: () -> 
     var settings by remember(store) { mutableStateOf(store.settings()) }
     var tlsMode by remember(store) { mutableStateOf(store.tlsMode()) }
     var httpMode by remember(store) { mutableStateOf(store.httpMode()) }
+    var backend by remember(store) { mutableStateOf(store.backend()) }
     var saveError by remember { mutableStateOf<String?>(null) }
     var timeout by remember { mutableStateOf(settings.timeout.toString()) }
     var search by remember { mutableStateOf("") }
@@ -47,6 +48,14 @@ internal fun WindowsDpiSettingsDialog(store: WindowsDpiSettings, dismiss: () -> 
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth()
                 )
+                Text("ByeDPI engine", style = MaterialTheme.typography.titleSmall)
+                for (mode in WindowsDpiBackend.entries) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = backend == mode, onClick = { backend = mode })
+                        Text(mode.label, Modifier.weight(1f))
+                    }
+                }
+                Text("Original ciadpi uses a temporary local SOCKS5 process; JNI uses the private native stream. Changing engines clears the strategy history.", style = MaterialTheme.typography.bodySmall)
                 Text("TLS provider", style = MaterialTheme.typography.titleSmall)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(selected = tlsMode == WindowsDpiTls.Mode.CONSCRYPT, onClick = { tlsMode = WindowsDpiTls.Mode.CONSCRYPT })
@@ -117,7 +126,7 @@ internal fun WindowsDpiSettingsDialog(store: WindowsDpiSettings, dismiss: () -> 
         confirmButton = {
             TextButton(enabled = seconds != null, onClick = {
                 try {
-                    store.save(settings.copy(timeout = requireNotNull(seconds)), forgetOnSave, tlsMode, httpMode)
+                    store.save(settings.copy(timeout = requireNotNull(seconds)), forgetOnSave, tlsMode, httpMode, backend)
                     dismiss()
                 } catch (e: Exception) { saveError = e.message ?: "Unable to save settings" }
             }) { Text("Save") }
@@ -134,6 +143,7 @@ internal fun WindowsDpiSettingsDialog(store: WindowsDpiSettings, dismiss: () -> 
                     settings = DpiStrategyCatalog.Settings()
                     tlsMode = WindowsDpiTls.Mode.CONSCRYPT
                     httpMode = WindowsDpiTls.HttpMode.HTTP_1_1
+                    backend = WindowsDpiBackend.ORIGINAL
                     timeout = settings.timeout.toString()
                     forgetOnSave = true
                     confirmReset = false

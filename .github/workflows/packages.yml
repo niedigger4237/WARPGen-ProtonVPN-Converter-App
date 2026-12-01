@@ -200,7 +200,19 @@ jobs:
       - uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
-          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja
+          install: git make mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja
+      - name: Build original ciadpi (pinned upstream)
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          mkdir -p desktop/build/ciadpi
+          git init "$RUNNER_TEMP/ciadpi-upstream"
+          git -C "$RUNNER_TEMP/ciadpi-upstream" fetch --depth 1 https://github.com/hufrea/byedpi e2684772fbda45f2ff4fc220922a010370534216
+          git -C "$RUNNER_TEMP/ciadpi-upstream" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/ciadpi-upstream" rev-parse HEAD)" = e2684772fbda45f2ff4fc220922a010370534216
+          make -C "$RUNNER_TEMP/ciadpi-upstream" windows CC=gcc
+          cp "$RUNNER_TEMP/ciadpi-upstream/ciadpi.exe" desktop/build/ciadpi/
+          cp "$RUNNER_TEMP/ciadpi-upstream/LICENSE" desktop/build/ciadpi/
       - name: Build Windows JNI engine
         shell: msys2 {0}
         run: |

@@ -50,9 +50,11 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
         val candidates = store.available(settings)
         val httpMode = store.httpMode()
         val tlsMode = store.tlsMode()
-        log.write("Start: strategies=${candidates.size}, timeout=${settings.timeout}s, protocol=${httpMode.name}, encoding=okhttp-auto-gzip, fake-sni-placeholder=google.com, complete-body-check=true, probe-attempts=2")
+        val backend = store.backend()
+        log.write("Start: backend=${backend.name}, strategies=${candidates.size}, timeout=${settings.timeout}s, protocol=${httpMode.name}, encoding=okhttp-auto-gzip, fake-sni-placeholder=google.com, complete-body-check=true, probe-attempts=2")
         try {
             val tls = WindowsDpiTls.select(tlsMode, httpMode, log::write)
+            if (backend == WindowsDpiBackend.ORIGINAL) WindowsCiadpi.requireExecutable()
             val recentFailures = store.recentFailures()
             val validated = candidates.mapNotNull { original ->
                 calls.checkCancelled()
@@ -74,7 +76,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                     return DpiStrategySelector.withWorkingStrategy(
                         compatible.drop(offset), null,
                         { strategy ->
-                            val engine = try { WindowsByeDpi.open(strategy) } catch (e: IOException) {
+                            val engine = try { WindowsDpiSession.open(backend, strategy, log::write) } catch (e: IOException) {
                                 log.write("Initialization failed: ${e.message.orEmpty().take(180)}")
                                 throw e
                             }
@@ -97,13 +99,13 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                         } catch (e: IOException) {
                             if (!api.postStarted) throw SafeBeforePostFailure(e)
                             val original = candidates.first { it.id == match.strategy.id }
-                            val saved = store.recordFailure(original, settings, tlsMode, httpMode)
+                            val saved = store.recordFailure(original, settings, tlsMode, httpMode, backend)
                             log.write("Registration transport failed after POST started: ${match.strategy.id}; deferred_next_run=$saved; not repeating account registration")
                             throw IOException("Registration transport failed. No automatic POST retry. Generate again to try another strategy.", e)
                         }
                         calls.checkCancelled()
                         val original = candidates.first { it.id == match.strategy.id }
-                        store.recordSuccess(match.copy(strategy = original), settings, tlsMode, httpMode)
+                        store.recordSuccess(match.copy(strategy = original), settings, tlsMode, httpMode, backend)
                         log.write("Registration succeeded: ${match.strategy.id}")
                         result
                     }
@@ -126,7 +128,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
         IOException("Registration failed before sending POST headers", cause)
 
     private class ApiSession(
-        private val engine: WindowsByeDpi,
+        private val engine: WindowsDpiSession,
         private val calls: RegistrationCalls,
         private val probeTimeout: Int,
         private val log: WindowsDpiDiagnostics,
@@ -137,7 +139,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
             private set
 
         val client: OkHttpClient = WarpApi.clientBuilder()
-            .proxy(Proxy.NO_PROXY)
+            .proxy(engine.proxy)
             .apply { tls.configure(this) }
             .protocols(httpMode.protocols)
             .eventListener(object : okhttp3.EventListener() {
@@ -169,15 +171,17 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
             })
             // The native engine owns one private stream; never race TCP routes.
             .fastFallback(false)
-            .socketFactory(WindowsDpiSocketFactory(engine))
-            .dns(object : Dns {
+            .apply { engine.privateEngine?.let { native ->
+                socketFactory(WindowsDpiSocketFactory(native))
+                dns(object : Dns {
                 override fun lookup(hostname: String): List<InetAddress> {
                     if (hostname != WarpApi.HOST) throw UnknownHostException(hostname)
                     // OkHttp needs a route address. Native code resolves the only
                     // permitted upstream. This address is never used for TCP.
                     return listOf(InetAddress.getByAddress(hostname, byteArrayOf(127, 0, 0, 1)))
                 }
-            })
+                })
+            } }
             .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
             .build()
 

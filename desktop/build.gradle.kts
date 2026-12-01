@@ -38,8 +38,11 @@ compose.desktop {
 }
 
 val nativeDll = layout.buildDirectory.file("native/warp_dpi_windows.dll")
+val ciadpiExe = layout.buildDirectory.file("ciadpi/ciadpi.exe")
+val ciadpiLicense = layout.buildDirectory.file("ciadpi/LICENSE")
 tasks.withType<Test>().configureEach {
     systemProperty("warp.dpi.library", nativeDll.get().asFile.absolutePath)
+    systemProperty("warp.ciadpi.executable", ciadpiExe.get().asFile.absolutePath)
 }
 
 // Package the application image, not an installer. The bundled runtime travels with the EXE.
@@ -48,11 +51,14 @@ tasks.register<Zip>("portableZip") {
     val image = layout.buildDirectory.dir("compose/binaries/main/app/WPToolkit")
     from(image) { into("WPToolkit") }
     from(nativeDll) { into("WPToolkit/app") }
+    from(ciadpiExe) { into("WPToolkit/app") }
+    from(ciadpiLicense) { into("WPToolkit/app"); rename { "ciadpi-LICENSE.txt" } }
     destinationDirectory.set(layout.buildDirectory.dir("portable"))
     archiveFileName.set("WPToolkit-${providers.environmentVariable("DESKTOP_VERSION").orElse("2.0.0").get()}-windows-x64.zip")
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
     doFirst {
+        require(ciadpiExe.get().asFile.isFile && ciadpiLicense.get().asFile.isFile) { "Original ciadpi executable or license missing" }
         require(nativeDll.get().asFile.isFile) { "Native ByeDPI DLL missing; build the native target first" }
         require(image.get().file("WPToolkit.exe").asFile.isFile) { "Windows launcher missing" }
         require(image.get().file("runtime/bin/java.dll").asFile.isFile) { "Bundled Java runtime missing" }
