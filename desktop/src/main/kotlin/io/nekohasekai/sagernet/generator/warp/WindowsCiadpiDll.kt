@@ -62,6 +62,10 @@ internal class WindowsCiadpiDll private constructor(internal val port: Int) : Wi
                 val port = nativeStart(mode)
                 if (port !in 1..65535) throw IOException("Original ciadpi DLL initialization failed")
                 val session = WindowsCiadpiDll(port)
+                if (!nativeRunning()) {
+                    session.close()
+                    throw IOException("Original ciadpi DLL worker exited during startup")
+                }
                 try {
                     log("Original ciadpi DLL ready; loopback port=$port")
                     session

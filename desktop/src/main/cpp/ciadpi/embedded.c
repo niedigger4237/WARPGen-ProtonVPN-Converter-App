@@ -55,6 +55,23 @@ fail:
     return -1;
 }
 
+/* The DLL owns its listener. Unlike the CLI, do not permit a second
+   local process to bind the same listening address via SO_REUSEADDR. */
+static SOCKET exclusive_listener(void) {
+    SOCKET fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (!usable(fd)) { close_if_valid(fd); return INVALID_SOCKET; }
+    int yes = 1;
+    unsigned long nonblocking = 1;
+    if (setsockopt(fd, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char *)&yes, sizeof(yes)) ||
+        ioctlsocket(fd, FIONBIO, &nonblocking) ||
+        bind(fd, &params.laddr.sa, sizeof(struct sockaddr_in)) ||
+        listen(fd, 10)) {
+        closesocket(fd);
+        return INVALID_SOCKET;
+    }
+    return fd;
+}
+
 static int on_embedded_stop(struct poolhd *pool, struct eval *val, int events) {
     (void)val; (void)events;
     pool->brk = true;
@@ -88,6 +105,7 @@ int ciadpi_start(int tlsrec) {
     if (WSAStartup(MAKEWORD(2, 2), &wsa)) goto done;
     params = defaults;
     optind = 0;
+    opterr = 0;
     arguments[0] = arg0; arguments[1] = arg1;
     arguments[2] = tlsrec ? arg2 : NULL;
     arguments[3] = tlsrec ? arg3 : NULL;
@@ -97,14 +115,15 @@ int ciadpi_start(int tlsrec) {
     params.laddr.in.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     params.laddr.in.sin_port = 0;
     params.udp = false;
-    /* Use the upstream listening socket function, with an OS-assigned port. */
-    int fd = listen_socket(&params.laddr);
-    if (fd < 0) goto fail;
-    listener = (SOCKET)fd;
+    listener = exclusive_listener();
+    if (!usable(listener)) goto fail;
     struct sockaddr_in bound = {0};
     int length = sizeof(bound);
     if (getsockname(listener, (struct sockaddr *)&bound, &length)) goto fail;
     if (wake_pair(&reader, &wake_writer)) goto fail;
+    unsigned long nonblocking = 1;
+    if (ioctlsocket(wake_writer, FIONBIO, &nonblocking) ||
+        ioctlsocket(reader, FIONBIO, &nonblocking)) goto fail;
     pool = init_pool(params.max_open * 2 + 2);
     if (!pool) goto fail;
     if (!add_event(pool, &on_accept, (int)listener, POLLIN)) goto fail;
