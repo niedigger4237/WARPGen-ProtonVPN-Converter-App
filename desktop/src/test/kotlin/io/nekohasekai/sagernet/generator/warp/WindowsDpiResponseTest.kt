@@ -15,6 +15,51 @@ class WindowsDpiResponseTest {
         }
     }
 
+    @Test fun transparentGzipIsReadToDecodedEof() {
+        val plain = "test data ".repeat(145).toByteArray()
+        val compressed = java.io.ByteArrayOutputStream().also { output ->
+            java.util.zip.GZIPOutputStream(output).use { it.write(plain) }
+        }.toByteArray()
+        val listener = java.net.ServerSocket(0, 1, java.net.InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))
+        listener.soTimeout = 5000
+        val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        val task = executor.submit {
+            listener.accept().use { socket ->
+                socket.soTimeout = 5000
+                val reader = socket.getInputStream().bufferedReader(Charsets.US_ASCII)
+                var gzip = false
+                while (true) {
+                    val line = reader.readLine() ?: error("Request ended")
+                    if (line.isEmpty()) break
+                    if (line.equals("Accept-Encoding: gzip", ignoreCase = true)) gzip = true
+                }
+                assertTrue("OkHttp must offer gzip", gzip)
+                socket.getOutputStream().apply {
+                    write(("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: ${compressed.size}\r\nConnection: close\r\n\r\n").toByteArray(Charsets.US_ASCII))
+                    write(compressed)
+                    flush()
+                }
+            }
+        }
+        val client = okhttp3.OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY)
+            .callTimeout(5, java.util.concurrent.TimeUnit.SECONDS).build()
+        try {
+            val request = okhttp3.Request.Builder().url("http://127.0.0.1:${listener.localPort}/").build()
+            val logs = mutableListOf<String>()
+            client.newCall(request).execute().use { response ->
+                assertArrayEquals(plain, WindowsDpiResponse.read(response, logs::add))
+            }
+            task.get(6, java.util.concurrent.TimeUnit.SECONDS)
+            assertTrue(logs.any { it.contains("wireEncoding=gzip") })
+            assertTrue(logs.last().contains("Body complete"))
+        } finally {
+            listener.close()
+            client.connectionPool.evictAll()
+            client.dispatcher.executorService.shutdownNow()
+            executor.shutdownNow()
+        }
+    }
+
     @Test fun truncatedResponseIsNotSuccessful() {
         val logs = mutableListOf<String>()
         val failure = runCatching {

@@ -49,7 +49,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
         val log = WindowsDpiDiagnostics(store.diagnosticPath)
         val candidates = store.available(settings)
         val httpMode = store.httpMode()
-        log.write("Start: strategies=${candidates.size}, timeout=${settings.timeout}s, protocol=${httpMode.name}, complete-body-check=true")
+        log.write("Start: strategies=${candidates.size}, timeout=${settings.timeout}s, protocol=${httpMode.name}, encoding=okhttp-auto-gzip, complete-body-check=true")
         try {
             val tls = WindowsDpiTls.select(store.tlsMode(), httpMode, log::write)
             val compatible = candidates.mapNotNull { original ->
@@ -160,7 +160,9 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                 override fun responseBodyStart(call: Call) { log.write("HTTP response body start; ${engine.status()}") }
                 override fun responseBodyEnd(call: Call, byteCount: Long) { log.write("HTTP response body end: bytes=$byteCount; ${engine.status()}") }
                 override fun responseHeadersStart(call: Call) { log.write("Waiting for HTTP response headers") }
-                override fun responseHeadersEnd(call: Call, response: okhttp3.Response) { log.write("HTTP ${response.code}; ${engine.status()}") }
+                override fun responseHeadersEnd(call: Call, response: okhttp3.Response) {
+                    log.write("HTTP ${response.code}; wire_encoding=${response.header("Content-Encoding")?.take(40) ?: "identity"}; wire_length=${response.header("Content-Length")?.take(24) ?: "unknown"}; ${engine.status()}")
+                }
             })
             // The native engine owns one private stream; never race TCP routes.
             .fastFallback(false)
@@ -179,7 +181,6 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
         private fun requestWithClose(method: String, endpoint: String, body: JSONObject?, token: String?) =
             WarpApi.buildRequest(method, endpoint, body, token).newBuilder()
                 .apply { if (httpMode == WindowsDpiTls.HttpMode.HTTP_1_1) header("Connection", "close") }
-                .header("Accept-Encoding", "identity")
                 .build()
 
         fun request(method: String, endpoint: String, body: JSONObject?, token: String?): JSONObject {

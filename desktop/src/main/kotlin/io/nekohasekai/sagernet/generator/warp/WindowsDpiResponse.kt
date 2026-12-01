@@ -14,7 +14,12 @@ internal object WindowsDpiResponse {
         val declared = body?.contentLength() ?: 0L
         val transfer = response.header("Transfer-Encoding")?.take(80) ?: "none"
         val encoding = response.header("Content-Encoding")?.take(80) ?: "identity"
-        log("Body start: status=${response.code}, contentLength=$declared, transferEncoding=$transfer, contentEncoding=$encoding")
+        val wireEncoding = response.networkResponse?.header("Content-Encoding")?.take(40) ?: "identity"
+        val wireLength = response.networkResponse?.header("Content-Length")?.take(24) ?: "unknown"
+        // OkHttp transparently decompresses gzip and removes the compressed
+        // Content-Length. Check the decoded stream to EOF, never compare its
+        // size against the compressed wire length.
+        log("Body start: status=${response.code}, contentLength=$declared, transferEncoding=$transfer, contentEncoding=$encoding, wireEncoding=$wireEncoding, wireLength=$wireLength")
         if (!encoding.equals("identity", ignoreCase = true)) {
             throw IOException("Unexpected response content encoding")
         }

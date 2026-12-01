@@ -7,6 +7,7 @@
 #include "error.h"
 #ifdef _WIN32
 void byedpi_windows_before_socket_close(warp_socket_t fd);
+void win_dpi_sample_tcp(warp_socket_t fd);
 void win_dpi_poll_idle(int upstream_events, int local_events, long long upstream_pending, long long local_pending, long long upstream_available, long long local_available);
 #endif
 
@@ -224,6 +225,7 @@ struct eval *next_event(struct poolhd *pool, int *offs, int *typel, int ms)
                     int ok = ioctlsocket(v->fd, FIONREAD, &available) == 0;
                     if (v->flag == FLAG_CONN) {
                         ue = pool->pevents[j].events; up = queued; ua = ok ? (long long)available : -1;
+                        win_dpi_sample_tcp(v->fd);
                     } else {
                         le = pool->pevents[j].events; lp = queued; la = ok ? (long long)available : -1;
                     }

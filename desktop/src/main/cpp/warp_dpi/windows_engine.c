@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stddef.h>
 #include "byedpi/proxy.h"
 #include "warp_dpi_arguments.h"
 #include "windows_engine.h"
@@ -19,6 +20,49 @@ static volatile LONG trace_stage, trace_code, target_family, dns_ipv4, dns_ipv6;
 static volatile LONG64 local_rx, upstream_rx, local_tx, upstream_tx;
 static volatile LONG rx_calls[2], tx_calls[2], partial_calls[2], idle_polls, idle_events[2];
 static volatile LONG64 idle_pending[2], idle_available[2], last_rx_tick[2], last_tx_tick[2];
+/* TCP_INFO_v0 wire layout, documented by Microsoft. Use a private type
+   because the build targets older Windows headers; query at runtime.
+   This is a read-only diagnostic, not a change to TCP settings. */
+#ifndef SIO_TCP_INFO
+#define SIO_TCP_INFO _WSAIORW(IOC_VENDOR, 39)
+#endif
+struct nf_tcp_info_v0 {
+    ULONG state, mss;
+    ULONG64 connection_ms;
+    BOOLEAN timestamps;
+    ULONG rtt_us, min_rtt_us, in_flight, cwnd, snd_wnd, rcv_wnd, rcv_buf;
+    ULONG64 bytes_out, bytes_in;
+    ULONG reordered, retrans, fast_retrans, dup_acks, timeout_episodes;
+    UCHAR syn_retrans;
+};
+_Static_assert(offsetof(struct nf_tcp_info_v0, bytes_out) == 48, "TCP_INFO layout");
+_Static_assert(offsetof(struct nf_tcp_info_v0, retrans) == 68, "TCP_INFO layout");
+_Static_assert(sizeof(struct nf_tcp_info_v0) == 88, "TCP_INFO size");
+enum { TI_STATE, TI_MSS, TI_RTT, TI_FLIGHT, TI_CWND, TI_SNDWND,
+    TI_RCVWND, TI_RCVBUF, TI_OUT, TI_IN, TI_RETRANS, TI_REORDER,
+    TI_DUPACK, TI_TIMEOUT, TI_COUNT };
+static volatile LONG64 tcp_info[TI_COUNT];
+static volatile LONG tcp_samples, tcp_error;
+void win_dpi_sample_tcp(warp_socket_t fd) {
+    int saved = WSAGetLastError();
+    ULONG version = 0;
+    DWORD returned = 0;
+    struct nf_tcp_info_v0 info = {0};
+    int result = WSAIoctl((SOCKET)fd, SIO_TCP_INFO, &version, sizeof(version),
+        &info, sizeof(info), &returned, NULL, NULL);
+    if (result == SOCKET_ERROR || returned < sizeof(info)) {
+        InterlockedExchange(&tcp_error, result == SOCKET_ERROR ? WSAGetLastError() : WSAEMSGSIZE);
+    } else {
+        const LONG64 values[TI_COUNT] = {info.state, info.mss, info.rtt_us,
+            info.in_flight, info.cwnd, info.snd_wnd, info.rcv_wnd, info.rcv_buf,
+            (LONG64)info.bytes_out, (LONG64)info.bytes_in, info.retrans,
+            info.reordered, info.dup_acks, info.timeout_episodes};
+        for (int i = 0; i < TI_COUNT; ++i) InterlockedExchange64(&tcp_info[i], values[i]);
+        InterlockedExchange(&tcp_error, 0);
+        InterlockedIncrement(&tcp_samples);
+    }
+    WSASetLastError(saved);
+}
 void win_dpi_partial(int upstream, long long pending) {
     if (pending > 0) InterlockedIncrement(&partial_calls[upstream != 0]);
 }
@@ -47,6 +91,8 @@ void win_dpi_count(int upstream, int sending, long long bytes) {
 }
 static void reset_counts(void) {
     InterlockedExchange(&idle_polls, 0);
+    InterlockedExchange(&tcp_samples, 0); InterlockedExchange(&tcp_error, 0);
+    for (int i = 0; i < TI_COUNT; ++i) InterlockedExchange64(&tcp_info[i], -1);
     for (int i = 0; i < 2; ++i) {
         InterlockedExchange(&rx_calls[i], 0); InterlockedExchange(&tx_calls[i], 0);
         InterlockedExchange(&partial_calls[i], 0); InterlockedExchange(&idle_events[i], -1);
@@ -94,6 +140,25 @@ void win_dpi_status(char *out, size_t length) {
             (long long)InterlockedCompareExchange64(&idle_pending[1], 0, 0), (long long)InterlockedCompareExchange64(&idle_pending[0], 0, 0),
             (long long)InterlockedCompareExchange64(&idle_available[1], 0, 0), (long long)InterlockedCompareExchange64(&idle_available[0], 0, 0),
             (long long)(rx ? tick - rx : -1), (long long)(tx ? tick - tx : -1));
+    }
+    used = strlen(out);
+    if (used < length) {
+        snprintf(out + used, length - used, " tcp_samples=%ld tcp_error=%ld tcp_state=%lld tcp_mss=%lld tcp_rtt_us=%lld tcp_in_flight=%lld tcp_cwnd=%lld tcp_snd_wnd=%lld tcp_rcv_wnd=%lld tcp_rcv_buf=%lld tcp_bytes_out=%lld tcp_bytes_in=%lld tcp_retrans=%lld tcp_reordered=%lld tcp_dup_acks=%lld tcp_timeout_episodes=%lld",
+            (long)InterlockedCompareExchange(&tcp_samples, 0, 0), (long)InterlockedCompareExchange(&tcp_error, 0, 0),
+            (long long)InterlockedCompareExchange64(&tcp_info[TI_STATE], 0, 0),
+            (long long)InterlockedCompareExchange64(&tcp_info[TI_MSS], 0, 0),
+            (long long)InterlockedCompareExchange64(&tcp_info[TI_RTT], 0, 0),
+            (long long)InterlockedCompareExchange64(&tcp_info[TI_FLIGHT], 0, 0),
+            (long long)InterlockedCompareExchange64(&tcp_info[TI_CWND], 0, 0),
+            (long long)InterlockedCompareExchange64(&tcp_info[TI_SNDWND], 0, 0),
+            (long long)InterlockedCompareExchange64(&tcp_info[TI_RCVWND], 0, 0),
+            (long long)InterlockedCompareExchange64(&tcp_info[TI_RCVBUF], 0, 0),
+            (long long)InterlockedCompareExchange64(&tcp_info[TI_OUT], 0, 0),
+            (long long)InterlockedCompareExchange64(&tcp_info[TI_IN], 0, 0),
+            (long long)InterlockedCompareExchange64(&tcp_info[TI_RETRANS], 0, 0),
+            (long long)InterlockedCompareExchange64(&tcp_info[TI_REORDER], 0, 0),
+            (long long)InterlockedCompareExchange64(&tcp_info[TI_DUPACK], 0, 0),
+            (long long)InterlockedCompareExchange64(&tcp_info[TI_TIMEOUT], 0, 0));
     }
 }
 #ifdef WARP_DPI_SELFTEST
