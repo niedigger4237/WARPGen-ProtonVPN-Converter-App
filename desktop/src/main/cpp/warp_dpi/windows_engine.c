@@ -14,7 +14,7 @@ void clear_params(void);
 void byedpi_windows_drain(void);
 int byedpi_windows_pending(void);
 static volatile LONG owner;
-static volatile LONG trace_stage, trace_code;
+static volatile LONG trace_stage, trace_code, target_family, dns_ipv4, dns_ipv6;
 /* Counts encrypted stream bytes, not packet sizes or data delivered by the peer. */
 static volatile LONG64 local_rx, upstream_rx, local_tx, upstream_tx;
 /* Separate diagnostics survive a later generic EOF/timeout stage. */
@@ -32,6 +32,8 @@ void win_dpi_count(int upstream, int sending, long long bytes) {
     InterlockedAdd64(counter, (LONG64)bytes);
 }
 static void reset_counts(void) {
+    InterlockedExchange(&target_family, AF_UNSPEC);
+    InterlockedExchange(&dns_ipv4, 0); InterlockedExchange(&dns_ipv6, 0);
     for (int i = 0; i < 12; ++i) InterlockedExchange(&fake_events[i], 0);
     InterlockedExchange(&fake_error, 0);
     InterlockedExchange64(&fake_completed_bytes, 0);
@@ -46,8 +48,11 @@ void win_dpi_status(char *out, size_t length) {
     static const char *names[] = {"idle", "prepare", "bridge", "dns", "dns-failed", "remote-socket-failed", "tcp-connect", "tcp-failed", "tcp-connected", "recv-ended", "send-failed", "dns-resolved"};
     LONG stage = InterlockedCompareExchange(&trace_stage, 0, 0);
     LONG code = InterlockedCompareExchange(&trace_code, 0, 0);
-    snprintf(out, length, "%s code=%ld local_rx=%lld upstream_tx=%lld upstream_rx=%lld local_tx=%lld fake_sync=%ld fake_pending=%ld fake_completed=%ld fake_failed=%ld fake_unknown=%ld fake_wait_failed=%ld fake_busy=%ld fake_file_error=%ld fake_error=%lu fake_completed_bytes=%lld fake_deferred=%ld fake_cancel_requested=%ld fake_cancel_failed=%ld",
+    LONG family = InterlockedCompareExchange(&target_family, 0, 0);
+    snprintf(out, length, "%s code=%ld upstream_family=%s dns_ipv4=%ld dns_ipv6=%ld local_rx=%lld upstream_tx=%lld upstream_rx=%lld local_tx=%lld fake_sync=%ld fake_pending=%ld fake_completed=%ld fake_failed=%ld fake_unknown=%ld fake_wait_failed=%ld fake_busy=%ld fake_file_error=%ld fake_error=%lu fake_completed_bytes=%lld fake_deferred=%ld fake_cancel_requested=%ld fake_cancel_failed=%ld",
         stage >= 0 && stage < (LONG)(sizeof(names)/sizeof(*names)) ? names[stage] : "unknown", (long)code,
+        family == AF_INET6 ? "IPv6" : family == AF_INET ? "IPv4" : "none",
+        (long)InterlockedCompareExchange(&dns_ipv4, 0, 0), (long)InterlockedCompareExchange(&dns_ipv6, 0, 0),
         (long long)InterlockedCompareExchange64(&local_rx, 0, 0), (long long)InterlockedCompareExchange64(&upstream_tx, 0, 0),
         (long long)InterlockedCompareExchange64(&upstream_rx, 0, 0), (long long)InterlockedCompareExchange64(&local_tx, 0, 0),
         (long)InterlockedCompareExchange(&fake_events[1], 0, 0), (long)InterlockedCompareExchange(&fake_events[2], 0, 0),
@@ -59,7 +64,8 @@ void win_dpi_status(char *out, size_t length) {
 }
 #ifdef WARP_DPI_SELFTEST
 static unsigned short test_port;
-void win_dpi_test_target(unsigned short port) { test_port = port; }
+static int test_family = AF_INET;
+void win_dpi_test_target(unsigned short port, int family) { test_port = port; test_family = family; }
 #endif
 
 struct engine {
@@ -67,6 +73,7 @@ struct engine {
     SOCKET listener, wake, worker_wake, stream;
     HANDLE worker;
     volatile LONG stopping;
+    bool allow_ipv6;
 };
 
 static void close_socket(SOCKET *s) {
@@ -98,12 +105,6 @@ static int configure(struct warp_arguments *args, bool runtime, char *error) {
         clear_params();
         InterlockedExchange(&owner, 0);
     }
-    if (!rc && runtime) {
-        /* Resolver is IPv4-only: avoid an unnecessary mapped IPv6 socket. */
-        memset(&params.baddr, 0, sizeof(params.baddr));
-        params.baddr.in.sin_family = AF_INET;
-        params.ipv6 = 0;
-    }
     return rc;
 }
 
@@ -125,6 +126,8 @@ void *win_dpi_start(int count, char **tokens, char *error) {
         free(e);
         return NULL;
     }
+    /* Preserve the configured IPv6 capability across sequential streams. */
+    e->allow_ipv6 = params.ipv6;
     reset_counts();
     win_dpi_trace(0, 0);
     return e;
@@ -197,9 +200,18 @@ static int resolve_target(struct engine *e, union sockaddr_u *target) {
     win_dpi_trace(3, 0);
 #ifdef WARP_DPI_SELFTEST
     if (test_port) {
-        target->in.sin_family = AF_INET;
-        target->in.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        target->in.sin_port = htons(test_port);
+        if (test_family == AF_INET6 && e->allow_ipv6) {
+            target->in6.sin6_family = AF_INET6;
+            target->in6.sin6_addr.s6_addr[15] = 1;
+            target->in6.sin6_port = htons(test_port);
+        } else if (test_family == AF_INET) {
+            target->in.sin_family = AF_INET;
+            target->in.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            target->in.sin_port = htons(test_port);
+        } else {
+            win_dpi_trace(4, WSAEAFNOSUPPORT);
+            return -1;
+        }
         win_dpi_trace(11, 0);
         return 0;
     }
@@ -214,8 +226,10 @@ static int resolve_target(struct engine *e, union sockaddr_u *target) {
     result_fn lookup_result = (result_fn)GetProcAddress(winsock, "GetAddrInfoExOverlappedResult");
     if (!cancel_lookup || !lookup_result) { win_dpi_trace(4, (int)GetLastError()); return -1; }
     ADDRINFOEXW hints = {0}, *addresses = NULL;
-    hints.ai_family = AF_INET;
+    hints.ai_family = e->allow_ipv6 ? AF_UNSPEC : AF_INET;
     hints.ai_socktype = SOCK_STREAM;
+    hints.ai_protocol = IPPROTO_TCP;
+    hints.ai_flags = AI_ADDRCONFIG;
     OVERLAPPED ov = {0};
     ov.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
     if (!ov.hEvent) { win_dpi_trace(4, (int)GetLastError()); return -1; }
@@ -234,14 +248,52 @@ static int resolve_target(struct engine *e, union sockaddr_u *target) {
         }
         rc = lookup_result(&ov);
     }
-    int ok = rc == 0 && addresses && addresses->ai_addr &&
-        addresses->ai_addrlen <= sizeof(*target) &&
-        !InterlockedCompareExchange(&e->stopping, 0, 0);
-    if (ok) memcpy(target, addresses->ai_addr, addresses->ai_addrlen);
+    /* Keep Windows' address ordering, like Android's first usable
+       getaddrinfo result. Do not race streams or replay application data. */
+    int ok = 0;
+    if (!rc && !InterlockedCompareExchange(&e->stopping, 0, 0)) {
+        for (ADDRINFOEXW *a = addresses; a; a = a->ai_next) {
+            if (!a->ai_addr || a->ai_addrlen > sizeof(*target)) continue;
+            if (a->ai_family == AF_INET && a->ai_addrlen >= sizeof(struct sockaddr_in))
+                InterlockedIncrement(&dns_ipv4);
+            else if (a->ai_family == AF_INET6 && e->allow_ipv6 &&
+                    a->ai_addrlen >= sizeof(struct sockaddr_in6))
+                InterlockedIncrement(&dns_ipv6);
+            else continue;
+            if (a->ai_addr->sa_family != a->ai_family) continue;
+            if (!ok) {
+                memcpy(target, a->ai_addr, a->ai_addrlen);
+                ok = 1;
+            }
+        }
+        if (!ok) rc = WSAHOST_NOT_FOUND;
+    }
     if (addresses) FreeAddrInfoExW(addresses);
     CloseHandle(ov.hEvent);
     win_dpi_trace(ok ? 11 : 4, rc);
     return ok ? 0 : -1;
+}
+
+/* The local Java bridge stays IPv4 loopback. Choose the actual remote
+   socket family independently, avoiding mapped IPv4 sockets. This runs
+   only on the sole worker, after the previous worker has joined. */
+static void configure_target_family(const union sockaddr_u *target) {
+    int family = target->sa.sa_family;
+    memset(&params.baddr, 0, sizeof(params.baddr));
+    params.baddr.sa.sa_family = family;
+    params.ipv6 = family == AF_INET6;
+    InterlockedExchange(&target_family, family);
+    if (!params.custom_ttl) {
+        SOCKET s = socket(family, SOCK_STREAM, IPPROTO_TCP);
+        if (s != INVALID_SOCKET) {
+            int ttl = 0, length = sizeof(ttl);
+            int level = family == AF_INET6 ? IPPROTO_IPV6 : IPPROTO_IP;
+            int option = family == AF_INET6 ? IPV6_UNICAST_HOPS : IP_TTL;
+            if (!getsockopt(s, level, option, (char *)&ttl, &length) &&
+                    ttl > 0 && ttl <= 255) params.def_ttl = ttl;
+            closesocket(s);
+        }
+    }
 }
 
 static unsigned __stdcall worker_main(void *opaque) {
@@ -250,6 +302,7 @@ static unsigned __stdcall worker_main(void *opaque) {
     if (!InterlockedCompareExchange(&e->stopping, 0, 0) &&
         !resolve_target(e, &target) &&
         !InterlockedCompareExchange(&e->stopping, 0, 0)) {
+        configure_target_family(&target);
         byedpi_private_loop((warp_socket_t)e->stream, (warp_socket_t)e->worker_wake, &target);
         byedpi_windows_drain();
         return 0;

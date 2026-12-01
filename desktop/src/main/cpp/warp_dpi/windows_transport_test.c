@@ -7,7 +7,7 @@
 #include "windows_engine.h"
 #include "warp_dpi_arguments.h"
 #include "byedpi/params.h"
-#define REQUIRE(x) do { if (!(x)) { char status[512]; win_dpi_status(status, sizeof(status)); fprintf(stderr, "line %d: %s; WSA=%d; %s\n", __LINE__, #x, WSAGetLastError(), status); exit(1); } } while (0)
+#define REQUIRE(x) do { if (!(x)) { char status[1024]; win_dpi_status(status, sizeof(status)); fprintf(stderr, "line %d: %s; WSA=%d; %s\n", __LINE__, #x, WSAGetLastError(), status); exit(1); } } while (0)
 static void bounded(SOCKET s) {
     DWORD timeout = 4000;
     REQUIRE(setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char *)&timeout, sizeof(timeout)) == 0);
@@ -34,17 +34,33 @@ static void *start_engine(int count, char **args) {
 }
 
 struct bridge { SOCKET server, client, peer; };
-static struct bridge open_bridge(void *engine) {
-    SOCKET server = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+static struct bridge open_bridge_family(void *engine, int family) {
+    SOCKET server = socket(family, SOCK_STREAM, IPPROTO_TCP);
     REQUIRE(server != INVALID_SOCKET);
+    unsigned short server_port;
+    if (family == AF_INET6) {
+        struct sockaddr_in6 remote = {0};
+        remote.sin6_family = AF_INET6;
+        remote.sin6_addr.s6_addr[15] = 1;
+        int size = sizeof(remote);
+        REQUIRE(bind(server, (struct sockaddr *)&remote, sizeof(remote)) == 0);
+        REQUIRE(getsockname(server, (struct sockaddr *)&remote, &size) == 0);
+        server_port = ntohs(remote.sin6_port);
+    } else {
+        struct sockaddr_in remote = {0};
+        remote.sin_family = AF_INET;
+        remote.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        int size = sizeof(remote);
+        REQUIRE(bind(server, (struct sockaddr *)&remote, sizeof(remote)) == 0);
+        REQUIRE(getsockname(server, (struct sockaddr *)&remote, &size) == 0);
+        server_port = ntohs(remote.sin_port);
+    }
+    REQUIRE(listen(server, 1) == 0);
+    win_dpi_test_target(server_port, family);
     struct sockaddr_in addr = {0};
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     int len = sizeof(addr);
-    REQUIRE(bind(server, (struct sockaddr *)&addr, sizeof(addr)) == 0);
-    REQUIRE(listen(server, 1) == 0);
-    REQUIRE(getsockname(server, (struct sockaddr *)&addr, &len) == 0);
-    win_dpi_test_target(ntohs(addr.sin_port));
     int port = win_dpi_prepare(engine);
     REQUIRE(port > 0);
     SOCKET client = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
@@ -64,9 +80,12 @@ static struct bridge open_bridge(void *engine) {
     return (struct bridge){ server, client, peer };
 }
 
-static void run(int count, char **args) {
-    void *engine = start_engine(count, args);
-    struct bridge bridge = open_bridge(engine);
+static struct bridge open_bridge(void *engine) {
+    return open_bridge_family(engine, AF_INET);
+}
+
+static void exchange(void *engine, int family) {
+    struct bridge bridge = open_bridge_family(engine, family);
     SOCKET client = bridge.client, peer = bridge.peer, server = bridge.server;
     const char *request = "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n";
     const char *response = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK";
@@ -77,14 +96,20 @@ static void run(int count, char **args) {
         REQUIRE(send(peer, response, (int)strlen(response), 0) == (int)strlen(response));
         receive(client, response);
     }
-    char status[512], expected[80];
+    char status[1024], expected[80];
     win_dpi_status(status, sizeof(status));
     snprintf(expected, sizeof(expected), "local_rx=%zu", strlen(request) * 5);
     REQUIRE(strstr(status, expected) != NULL);
     snprintf(expected, sizeof(expected), "upstream_rx=%zu", strlen(response) * 5);
     REQUIRE(strstr(status, expected) != NULL);
+    REQUIRE(strstr(status, family == AF_INET6 ? "upstream_family=IPv6" : "upstream_family=IPv4") != NULL);
     puts(status);
     closesocket(client); closesocket(peer); closesocket(server);
+}
+
+static void run(int count, char **args) {
+    void *engine = start_engine(count, args);
+    exchange(engine, AF_INET);
     win_dpi_stop(engine);
 }
 /* Real TransmitFile submission, then close through three different paths.
@@ -112,7 +137,7 @@ static void fake_lifecycle(void) {
         struct bridge bridge = open_bridge(engine);
         const char *request = "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n";
         REQUIRE(send(bridge.client, request, (int)strlen(request), 0) == (int)strlen(request));
-        char status[512];
+        char status[1024];
         ULONGLONG deadline = GetTickCount64() + 3000;
         do {
             win_dpi_status(status, sizeof(status));
@@ -157,6 +182,26 @@ int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "fake")) {
         fake_lifecycle();
         puts("Windows Fake lifecycle passed");
+    } else if (argc == 2 && !strcmp(argv[1], "ipv6")) {
+        SOCKET probe = socket(AF_INET6, SOCK_STREAM, IPPROTO_TCP);
+        if (probe == INVALID_SOCKET && WSAGetLastError() == WSAEAFNOSUPPORT) {
+            puts("IPv6 unavailable on test host");
+            WSACleanup();
+            return 77;
+        }
+        REQUIRE(probe != INVALID_SOCKET);
+        closesocket(probe);
+        char *split[] = {"--split", "1"};
+        void *engine = start_engine(2, split);
+        /* Verify family switching without rebuilding the strategy or racing streams. */
+        exchange(engine, AF_INET);
+        exchange(engine, AF_INET6);
+        exchange(engine, AF_INET);
+        win_dpi_stop(engine);
+        engine = start_engine(0, NULL);
+        exchange(engine, AF_INET6);
+        win_dpi_stop(engine);
+        puts("Windows IPv4/IPv6 transport passed");
     } else if (argc == 2 && !strcmp(argv[1], "deferred")) {
         REQUIRE(byedpi_windows_test_deferred_cleanup() == 0);
         run(0, NULL);

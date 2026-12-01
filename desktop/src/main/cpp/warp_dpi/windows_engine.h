@@ -5,7 +5,7 @@ int win_dpi_validate(int count, char **tokens, char *error);
 void *win_dpi_start(int count, char **tokens, char *error);
 void win_dpi_status(char *out, size_t length);
 #ifdef WARP_DPI_SELFTEST
-void win_dpi_test_target(unsigned short port);
+void win_dpi_test_target(unsigned short port, int family);
 #endif
 int win_dpi_prepare(void *handle);
 int win_dpi_connect(void *handle, int client_port);

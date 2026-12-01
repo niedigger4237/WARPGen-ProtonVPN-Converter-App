@@ -110,7 +110,7 @@ Java_io_nekohasekai_sagernet_generator_warp_WindowsByeDpi_nativeStop(JNIEnv *env
 JNIEXPORT jstring JNICALL
 Java_io_nekohasekai_sagernet_generator_warp_WindowsByeDpi_nativeStatus(JNIEnv *env, jclass clazz) {
     (void)clazz;
-    char status[512];
+    char status[1024];
     win_dpi_status(status, sizeof(status));
     return (*env)->NewStringUTF(env, status);
 }
