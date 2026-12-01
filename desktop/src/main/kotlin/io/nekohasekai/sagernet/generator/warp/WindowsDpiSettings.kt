@@ -41,6 +41,31 @@ internal class WindowsDpiSettings(private val directory: Path, readAsset: (Strin
     fun available(settings: DpiStrategyCatalog.Settings) = DpiStrategyCatalog.available(imported, settings)
     @Synchronized fun preferred(settings: DpiStrategyCatalog.Settings): String? =
         if (settings.rememberSuccessful) read().optString("strategy").takeIf(String::isNotBlank) else null
+    @Synchronized fun recentFailures(): Set<String> = activeFailures(read()).keys
+
+    private fun activeFailures(p: JSONObject): Map<String, Long> {
+        val entries = p.optJSONObject("recent_registration_failures") ?: return emptyMap()
+        val now = System.currentTimeMillis()
+        return entries.keys().asSequence().mapNotNull { id ->
+            val at = entries.optLong(id, -1L)
+            if (at in (now - WindowsDpiSelection.FAILURE_TTL_MS)..now) id to at else null
+        }.toMap()
+    }
+
+    private fun sameContext(p: JSONObject, settings: DpiStrategyCatalog.Settings, tlsMode: WindowsDpiTls.Mode, httpMode: WindowsDpiTls.HttpMode): Boolean =
+        decode(p) == settings && WindowsDpiTls.Mode.parse(p.optString("tls_provider")) == tlsMode &&
+            WindowsDpiTls.HttpMode.parse(p.optString("http_mode")) == httpMode
+
+    @Synchronized fun recordFailure(strategy: DpiStrategySelector.Strategy, settings: DpiStrategyCatalog.Settings, tlsMode: WindowsDpiTls.Mode, httpMode: WindowsDpiTls.HttpMode): Boolean {
+        val p = read()
+        if (!sameContext(p, settings, tlsMode, httpMode) || !available(settings).contains(strategy)) return false
+        val failures = activeFailures(p).toMutableMap()
+        failures[strategy.id] = System.currentTimeMillis()
+        p.put("recent_registration_failures", JSONObject(failures))
+        if (p.optString("strategy") == strategy.id) p.remove("strategy")
+        return runCatching { write(p) }.isSuccess
+    }
+
     @Synchronized fun save(updated: DpiStrategyCatalog.Settings, forget: Boolean = false, tlsMode: WindowsDpiTls.Mode = tlsMode(), httpMode: WindowsDpiTls.HttpMode = httpMode()) {
         require(updated.timeout in 1..120)
         val old = read()
@@ -54,12 +79,15 @@ internal class WindowsDpiSettings(private val directory: Path, readAsset: (Strin
             .put("remember_successful", updated.rememberSuccessful).put("disabled", JSONArray(updated.disabled.toList()))
         if (!forget && tlsMode == WindowsDpiTls.Mode.parse(old.optString("tls_provider")) && httpMode == WindowsDpiTls.HttpMode.parse(old.optString("http_mode")) && updated.rememberSuccessful && DpiStrategyCatalog.retainPreferred(preferred, previous, updated))
             json.put("strategy", preferred)
+        if (!forget && sameContext(old, updated, tlsMode, httpMode))
+            json.put("recent_registration_failures", JSONObject(activeFailures(old)))
         write(json)
     }
-    @Synchronized fun remember(match: DpiStrategySelector.Match) {
+    @Synchronized fun recordSuccess(match: DpiStrategySelector.Match, settings: DpiStrategyCatalog.Settings, tlsMode: WindowsDpiTls.Mode, httpMode: WindowsDpiTls.HttpMode) {
         val p = read()
-        val current = decode(p)
-        if (current.rememberSuccessful && available(current).any { it.id == match.strategy.id && it.arguments == match.strategy.arguments })
-            runCatching { write(p.put("strategy", match.strategy.id)) }
+        if (!sameContext(p, settings, tlsMode, httpMode) || !available(settings).contains(match.strategy)) return
+        p.put("recent_registration_failures", JSONObject(activeFailures(p).filterKeys { it != match.strategy.id }))
+        if (settings.rememberSuccessful) p.put("strategy", match.strategy.id)
+        runCatching { write(p) }
     }
 }

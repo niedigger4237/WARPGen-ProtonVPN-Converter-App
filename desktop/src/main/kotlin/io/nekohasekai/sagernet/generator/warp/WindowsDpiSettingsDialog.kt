@@ -69,6 +69,10 @@ internal fun WindowsDpiSettingsDialog(store: WindowsDpiSettings, dismiss: () -> 
                 StrategyToggle("Remember successful strategy", settings.rememberSuccessful) {
                     settings = settings.copy(rememberSuccessful = it)
                 }
+                Text("Each candidate must pass two complete GET probes. Strategies with a failed registration are moved to the end for 30 minutes. A new registration requires a manual Generate action.", style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { forgetOnSave = true }, enabled = !forgetOnSave) {
+                    Text(if (forgetOnSave) "History will be cleared on save" else "Clear strategy history on save")
+                }
                 OutlinedTextField(
                     search, { search = it }, label = { Text("Search strategies") },
                     singleLine = true, modifier = Modifier.fillMaxWidth()

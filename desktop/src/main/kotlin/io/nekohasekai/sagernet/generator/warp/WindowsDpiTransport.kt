@@ -49,10 +49,12 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
         val log = WindowsDpiDiagnostics(store.diagnosticPath)
         val candidates = store.available(settings)
         val httpMode = store.httpMode()
-        log.write("Start: strategies=${candidates.size}, timeout=${settings.timeout}s, protocol=${httpMode.name}, encoding=okhttp-auto-gzip, fake-sni-placeholder=google.com, complete-body-check=true")
+        val tlsMode = store.tlsMode()
+        log.write("Start: strategies=${candidates.size}, timeout=${settings.timeout}s, protocol=${httpMode.name}, encoding=okhttp-auto-gzip, fake-sni-placeholder=google.com, complete-body-check=true, probe-attempts=2")
         try {
-            val tls = WindowsDpiTls.select(store.tlsMode(), httpMode, log::write)
-            val compatible = candidates.mapNotNull { original ->
+            val tls = WindowsDpiTls.select(tlsMode, httpMode, log::write)
+            val recentFailures = store.recentFailures()
+            val validated = candidates.mapNotNull { original ->
                 calls.checkCancelled()
                 val strategy = WindowsDpiCompatibility.adapt(original)
                 if (strategy.arguments != original.arguments) {
@@ -61,8 +63,9 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                 val error = if (strategy.arguments.isEmpty()) null else WindowsByeDpi.validate(strategy.arguments)
                 if (error != null) log.write("Skipped incompatible strategy ${strategy.id}: ${error.take(180)}")
                 if (error == null) strategy else null
-            }.distinctBy { it.id }.sortedBy { it.id != store.preferred(settings) }
-            log.write("Compatible strategies=${compatible.size}/${candidates.size}")
+            }.distinctBy { it.id }
+            val compatible = WindowsDpiSelection.order(validated, store.preferred(settings), recentFailures)
+            log.write("Compatible strategies=${compatible.size}/${candidates.size}; recent registration failures=${recentFailures.size}")
             var offset = 0
             var safeFailures = 0
             while (offset < compatible.size) {
@@ -84,7 +87,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                         },
                         calls::checkCancelled, { index, _, strategy ->
                             checked = index
-                            log.write("Strategy ${offset + index}/${compatible.size}: ${strategy.id}")
+                            log.write("Strategy ${offset + index}/${compatible.size}: ${strategy.id}; recent_failure=${strategy.id in recentFailures}")
                             progress(offset + index, compatible.size, strategy)
                         },
                         ApiSession::probe
@@ -93,14 +96,14 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                             WarpRegistration.register(api::request)
                         } catch (e: IOException) {
                             if (!api.postStarted) throw SafeBeforePostFailure(e)
-                            log.write("POST may have reached server; not repeating account registration")
-                            throw e
+                            val original = candidates.first { it.id == match.strategy.id }
+                            val saved = store.recordFailure(original, settings, tlsMode, httpMode)
+                            log.write("Registration transport failed after POST started: ${match.strategy.id}; deferred_next_run=$saved; not repeating account registration")
+                            throw IOException("Registration transport failed. No automatic POST retry. Generate again to try another strategy.", e)
                         }
                         calls.checkCancelled()
-                        if (settings.rememberSuccessful) {
-                            val original = candidates.first { it.id == match.strategy.id }
-                            store.remember(match.copy(strategy = original))
-                        }
+                        val original = candidates.first { it.id == match.strategy.id }
+                        store.recordSuccess(match.copy(strategy = original), settings, tlsMode, httpMode)
                         log.write("Registration succeeded: ${match.strategy.id}")
                         result
                     }
@@ -214,17 +217,25 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                 .writeTimeout(seconds, TimeUnit.SECONDS)
                 .callTimeout(seconds, TimeUnit.SECONDS)
                 .build()
-            val call = probeClient.newCall(requestWithClose("GET", "reg", null, null))
             val start = System.nanoTime()
             try {
-                val ok = calls.execute(call) { response ->
-                    if (response.code !in 200..499 || response.code == 429) false
-                    else {
-                        WindowsDpiResponse.read(response) { log.write("$it; native=${engine.status()}") }
-                        true
+                val ok = WindowsDpiSelection.repeatProbe(calls::checkCancelled) { attempt ->
+                    // Do not create accounts during strategy selection. Each
+                    // independent GET must have an acceptable status and a full body.
+                    val call = probeClient.newCall(requestWithClose("GET", "reg", null, null))
+                    calls.execute(call) { response ->
+                        val accepted = WindowsDpiSelection.acceptableProbeStatus(response.code)
+                        if (!accepted) {
+                            log.write("Probe $attempt/2 rejected: HTTP ${response.code}")
+                            false
+                        } else {
+                            val body = WindowsDpiResponse.read(response) { log.write("$it; native=${engine.status()}") }
+                            log.write("Probe $attempt/2 complete: HTTP ${response.code}; body_bytes=${body.size}")
+                            true
+                        }
                     }
                 }
-                log.write("Probe result=$ok elapsed=${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)}ms native=${engine.status()}")
+                log.write("Probe result=$ok elapsed=${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)}ms; not a registration guarantee; native=${engine.status()}")
                 return ok
             } catch (e: java.io.IOException) {
                 log.write("Probe failed: ${e.javaClass.simpleName}; elapsed=${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)}ms native=${engine.status()}")
