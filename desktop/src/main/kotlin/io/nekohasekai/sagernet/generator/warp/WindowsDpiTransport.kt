@@ -50,6 +50,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
         val candidates = store.available(settings)
         log.write("Start: strategies=${candidates.size}, timeout=${settings.timeout}s, protocol=HTTP/1.1, complete-body-check=true")
         try {
+            val tls = WindowsDpiTls.select(store.tlsMode(), log::write)
             val compatible = candidates.mapNotNull { original ->
                 calls.checkCancelled()
                 val strategy = WindowsDpiCompatibility.adapt(original)
@@ -74,7 +75,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                                 throw e
                             }
                             try {
-                                ApiSession(engine, calls, settings.timeout, log)
+                                ApiSession(engine, calls, settings.timeout, log, tls)
                             } catch (failure: Throwable) {
                                 engine.close()
                                 throw failure
@@ -124,16 +125,18 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
         private val engine: WindowsByeDpi,
         private val calls: RegistrationCalls,
         private val probeTimeout: Int,
-        private val log: WindowsDpiDiagnostics
+        private val log: WindowsDpiDiagnostics,
+        private val tls: WindowsDpiTls.Selected
     ) : AutoCloseable {
         @Volatile var postStarted = false
             private set
 
         val client: OkHttpClient = WarpApi.clientBuilder()
             .proxy(Proxy.NO_PROXY)
+            .apply { tls.configure(this) }
             .protocols(listOf(Protocol.HTTP_1_1))
             .eventListener(object : okhttp3.EventListener() {
-                override fun secureConnectStart(call: Call) { log.write("TLS start") }
+                override fun secureConnectStart(call: Call) { log.write("TLS start: provider=${tls.label}") }
                 override fun secureConnectEnd(call: Call, handshake: okhttp3.Handshake?) {
                     log.write("TLS established: version=${handshake?.tlsVersion?.javaName}; ${engine.status()}")
                 }

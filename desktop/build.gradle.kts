@@ -16,6 +16,8 @@ dependencies {
     implementation("org.jetbrains.compose.material:material-icons-extended:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
     implementation("com.squareup.okhttp3:okhttp:5.1.0")
+    implementation("org.conscrypt:conscrypt-openjdk-uber:2.9.0")
+    testImplementation("com.squareup.okhttp3:okhttp-tls:5.1.0")
     implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
     implementation("org.json:json:20240303")
     testImplementation("junit:junit:4.13.2")
@@ -27,7 +29,7 @@ compose.desktop {
         nativeDistributions {
             packageName = "WPToolkit"
             packageVersion = providers.environmentVariable("DESKTOP_PACKAGE_VERSION").orElse("2.0.0").get()
-            modules("java.desktop", "java.net.http", "java.naming", "java.logging", "jdk.crypto.ec")
+            modules("java.desktop", "java.net.http", "java.naming", "java.logging", "jdk.crypto.ec", "jdk.unsupported")
             windows {
                 iconFile.set(project.file("src/main/resources/icon.ico"))
             }

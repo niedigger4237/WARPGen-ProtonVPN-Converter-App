@@ -36,10 +36,11 @@ internal class WindowsDpiSettings(private val directory: Path, readAsset: (Strin
             (0 until disabled.length()).map { disabled.optString(it) }.toSet())
     }
     @Synchronized fun settings() = decode(read())
+    @Synchronized fun tlsMode(): WindowsDpiTls.Mode = WindowsDpiTls.Mode.parse(read().optString("tls_provider"))
     fun available(settings: DpiStrategyCatalog.Settings) = DpiStrategyCatalog.available(imported, settings)
     @Synchronized fun preferred(settings: DpiStrategyCatalog.Settings): String? =
         if (settings.rememberSuccessful) read().optString("strategy").takeIf(String::isNotBlank) else null
-    @Synchronized fun save(updated: DpiStrategyCatalog.Settings, forget: Boolean = false) {
+    @Synchronized fun save(updated: DpiStrategyCatalog.Settings, forget: Boolean = false, tlsMode: WindowsDpiTls.Mode = tlsMode()) {
         require(updated.timeout in 1..120)
         val old = read()
         val previous = decode(old)
@@ -47,8 +48,9 @@ internal class WindowsDpiSettings(private val directory: Path, readAsset: (Strin
         val array = JSONArray()
         updated.custom.forEach { array.put(JSONObject().put("id", it.id).put("name", it.name).put("args", it.args).put("enabled", it.enabled)) }
         val json = JSONObject().put("timeout", updated.timeout).put("custom", array)
+            .put("tls_provider", tlsMode.name)
             .put("remember_successful", updated.rememberSuccessful).put("disabled", JSONArray(updated.disabled.toList()))
-        if (!forget && updated.rememberSuccessful && DpiStrategyCatalog.retainPreferred(preferred, previous, updated))
+        if (!forget && tlsMode == WindowsDpiTls.Mode.parse(old.optString("tls_provider")) && updated.rememberSuccessful && DpiStrategyCatalog.retainPreferred(preferred, previous, updated))
             json.put("strategy", preferred)
         write(json)
     }
