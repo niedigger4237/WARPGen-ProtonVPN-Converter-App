@@ -17,6 +17,8 @@
 
     #define close(fd) closesocket(fd)
     #define SHUT_RDWR SD_BOTH
+    void win_dpi_trace(int stage, int code);
+    #define WIN_TRACE(stage, code) win_dpi_trace(stage, code)
 #else
     #include <errno.h>
     #include <unistd.h>
@@ -27,6 +29,9 @@
     #include <netinet/tcp.h>
 
 
+#endif
+#ifndef _WIN32
+#define WIN_TRACE(stage, code) ((void)0)
 #endif
 
 
@@ -132,6 +137,7 @@ int create_conn(struct poolhd *pool,
 
     warp_socket_t sfd = remote_sock(&addr, SOCK_STREAM);
     if (sfd < 0) {
+        WIN_TRACE(5, WSAGetLastError());
         return -1;
     }
     #ifdef __linux__
@@ -164,6 +170,7 @@ int create_conn(struct poolhd *pool,
         LOG(LOG_S, "new conn: fd=%lld, pair=%lld, addr=%s:%d\n",
             (long long)sfd, (long long)val->fd, ADDR_STR, ntohs(dst->in.sin_port));
     }
+    WIN_TRACE(6, 0);
     int status = connect(sfd, &addr.sa, SA_SIZE(&addr));
     if (status == 0 && params.tfo) {
         LOG(LOG_S, "TFO supported!\n");
@@ -215,6 +222,7 @@ int on_tunnel(struct poolhd *pool, struct eval *val, int etype)
         bool wait = false;
         ssize_t sn = tcp_send_hook(pool, pair, val->buff, &val->buff->lock, &wait);
         if (sn < 0) {
+            WIN_TRACE(10, get_e());
             uniperror("send");
             return -1;
         }
@@ -243,12 +251,14 @@ int on_tunnel(struct poolhd *pool, struct eval *val, int etype)
             break;
         }
         if (n < 0) {
+            WIN_TRACE(9, get_e());
             return -1;
         }
 
         bool wait = false;
         ssize_t sn = tcp_send_hook(pool, pair, buff, &n, &wait);
         if (sn < 0) {
+            WIN_TRACE(10, get_e());
             uniperror("send");
             return -1;
         }
@@ -291,10 +301,15 @@ int on_private_connect(struct poolhd *pool, struct eval *val, int et)
         return -1;
     if (!error && (et & POLLERR))
         error = ECONNREFUSED;
-    if (error == ECONNRESET || error == ECONNREFUSED || error == ETIMEDOUT)
+    if (error == ECONNRESET || error == ECONNREFUSED || error == ETIMEDOUT) {
+        WIN_TRACE(7, error);
         return on_connerr(pool, val);
-    if (error || !(et & POLLOUT))
+    }
+    if (error || !(et & POLLOUT)) {
+        WIN_TRACE(7, error);
         return -1;
+    }
+    WIN_TRACE(8, 0);
     val->cb = &on_tunnel;
     val->pair->cb = &on_tunnel;
     // Keep write interest until on_tunnel has flushed a replay buffer.

@@ -33,6 +33,7 @@ internal class WindowsByeDpi private constructor(private var handle: Long) : Clo
         @JvmStatic private external fun nativePrepare(handle: Long): Int
         @JvmStatic private external fun nativeConnect(handle: Long, port: Int): Boolean
         @JvmStatic private external fun nativeStop(handle: Long)
+        @JvmStatic private external fun nativeStatus(): String
     }
     @Synchronized fun prepare(): Int {
         check(handle != 0L) { "Native ByeDPI session closed" }
@@ -42,6 +43,7 @@ internal class WindowsByeDpi private constructor(private var handle: Long) : Clo
         check(handle != 0L) { "Native ByeDPI session closed" }
         if (!nativeConnect(handle, clientPort)) throw IOException("Unable to establish private WARP stream")
     }
+    fun status(): String = nativeStatus()
     @Synchronized override fun close() {
         val current = handle
         if (current == 0L) return

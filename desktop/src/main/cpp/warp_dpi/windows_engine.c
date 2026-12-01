@@ -13,6 +13,21 @@ int byedpi_configure(int argc, char **argv, bool runtime, char *error);
 void clear_params(void);
 void byedpi_windows_drain(void);
 static volatile LONG owner;
+static volatile LONG trace_stage, trace_code;
+void win_dpi_trace(int stage, int code) {
+    InterlockedExchange(&trace_code, code);
+    InterlockedExchange(&trace_stage, stage);
+}
+void win_dpi_status(char *out, size_t length) {
+    static const char *names[] = {"idle", "prepare", "bridge", "dns", "dns-failed", "remote-socket-failed", "tcp-connect", "tcp-failed", "tcp-connected", "recv-ended", "send-failed", "dns-resolved"};
+    LONG stage = InterlockedCompareExchange(&trace_stage, 0, 0);
+    LONG code = InterlockedCompareExchange(&trace_code, 0, 0);
+    snprintf(out, length, "%s code=%ld", stage >= 0 && stage < (LONG)(sizeof(names)/sizeof(*names)) ? names[stage] : "unknown", (long)code);
+}
+#ifdef WARP_DPI_SELFTEST
+static unsigned short test_port;
+void win_dpi_test_target(unsigned short port) { test_port = port; }
+#endif
 
 struct engine {
     struct warp_arguments args;
@@ -45,6 +60,12 @@ static int configure(struct warp_arguments *args, bool runtime, char *error) {
         clear_params();
         InterlockedExchange(&owner, 0);
     }
+    if (!rc && runtime) {
+        /* Resolver is IPv4-only: avoid an unnecessary mapped IPv6 socket. */
+        memset(&params.baddr, 0, sizeof(params.baddr));
+        params.baddr.in.sin_family = AF_INET;
+        params.ipv6 = 0;
+    }
     return rc;
 }
 
@@ -56,10 +77,9 @@ int win_dpi_validate(int count, char **tokens, char *error) {
     return rc;
 }
 
-void *win_dpi_start(int count, char **tokens) {
+void *win_dpi_start(int count, char **tokens, char *error) {
     struct engine *e = calloc(1, sizeof(*e));
-    char error[WARP_DPI_ERROR_SIZE];
-    if (!e) return NULL;
+    if (!e) { snprintf(error, WARP_DPI_ERROR_SIZE, "Unable to allocate engine"); return NULL; }
     e->listener = e->wake = e->worker_wake = e->stream = INVALID_SOCKET;
     if (warp_arguments_prepare(count, tokens, &e->args, error) ||
             configure(&e->args, true, error)) {
@@ -67,6 +87,7 @@ void *win_dpi_start(int count, char **tokens) {
         free(e);
         return NULL;
     }
+    win_dpi_trace(0, 0);
     return e;
 }
 
@@ -134,21 +155,31 @@ static int wake_pair(SOCKET *writer, SOCKET *reader) {
 /* Windows 8+ asynchronous resolver: cancellation is serviced while DNS is
    pending, and its OVERLAPPED storage stays alive until completion. */
 static int resolve_target(struct engine *e, union sockaddr_u *target) {
+    win_dpi_trace(3, 0);
+#ifdef WARP_DPI_SELFTEST
+    if (test_port) {
+        target->in.sin_family = AF_INET;
+        target->in.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        target->in.sin_port = htons(test_port);
+        win_dpi_trace(11, 0);
+        return 0;
+    }
+#endif
     /* Some MinGW headers omit these Windows 8+ declarations. Resolve the
        documented Winsock exports rather than depend on SDK declarations. */
     typedef INT (WSAAPI *cancel_fn)(LPHANDLE);
     typedef INT (WSAAPI *result_fn)(LPOVERLAPPED);
     HMODULE winsock = GetModuleHandleW(L"ws2_32.dll");
-    if (!winsock) return -1;
+    if (!winsock) { win_dpi_trace(4, (int)GetLastError()); return -1; }
     cancel_fn cancel_lookup = (cancel_fn)GetProcAddress(winsock, "GetAddrInfoExCancel");
     result_fn lookup_result = (result_fn)GetProcAddress(winsock, "GetAddrInfoExOverlappedResult");
-    if (!cancel_lookup || !lookup_result) return -1;
+    if (!cancel_lookup || !lookup_result) { win_dpi_trace(4, (int)GetLastError()); return -1; }
     ADDRINFOEXW hints = {0}, *addresses = NULL;
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
     OVERLAPPED ov = {0};
     ov.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
-    if (!ov.hEvent) return -1;
+    if (!ov.hEvent) { win_dpi_trace(4, (int)GetLastError()); return -1; }
     HANDLE lookup = NULL;
     int rc = GetAddrInfoExW(L"api.cloudflareclient.com", L"443", NS_DNS, NULL,
         &hints, &addresses, NULL, &ov, NULL, &lookup);
@@ -170,6 +201,7 @@ static int resolve_target(struct engine *e, union sockaddr_u *target) {
     if (ok) memcpy(target, addresses->ai_addr, addresses->ai_addrlen);
     if (addresses) FreeAddrInfoExW(addresses);
     CloseHandle(ov.hEvent);
+    win_dpi_trace(ok ? 11 : 4, rc);
     return ok ? 0 : -1;
 }
 
@@ -212,6 +244,7 @@ int win_dpi_prepare(void *handle) {
     InterlockedExchange(&e->stopping, 0);
     int port = 0;
     e->listener = local_listener(&port);
+    win_dpi_trace(1, e->listener == INVALID_SOCKET ? WSAGetLastError() : 0);
     return e->listener == INVALID_SOCKET ? -1 : port;
 }
 
@@ -220,7 +253,8 @@ int win_dpi_connect(void *handle, int client_port) {
     if (e->listener == INVALID_SOCKET || client_port < 1 || client_port > 65535) return -1;
     e->stream = accept_local(e->listener, client_port);
     close_socket(&e->listener);
-    if (e->stream == INVALID_SOCKET) return -1;
+    if (e->stream == INVALID_SOCKET) { win_dpi_trace(2, WSAGetLastError()); return -1; }
+    win_dpi_trace(2, 0);
     u_long nonblocking = 1;
     if (ioctlsocket(e->stream, FIONBIO, &nonblocking) ||
         wake_pair(&e->wake, &e->worker_wake) ||

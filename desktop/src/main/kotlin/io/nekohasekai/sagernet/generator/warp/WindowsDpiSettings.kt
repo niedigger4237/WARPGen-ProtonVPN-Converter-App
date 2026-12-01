@@ -10,6 +10,7 @@ import org.json.JSONObject
 internal class WindowsDpiSettings(private val directory: Path, readAsset: (String) -> String) {
     val imported = DpiStrategyCatalog.imported(readAsset("generator/byedpi-manager/strategies.tsv"))
     private val file = directory.resolve("warp-dpi.json")
+    val diagnosticPath: Path get() = directory.resolve("warp-dpi.log")
     private fun read(): JSONObject = runCatching {
         if (Files.isRegularFile(file)) JSONObject(Files.readString(file)) else JSONObject()
     }.getOrElse { JSONObject() }

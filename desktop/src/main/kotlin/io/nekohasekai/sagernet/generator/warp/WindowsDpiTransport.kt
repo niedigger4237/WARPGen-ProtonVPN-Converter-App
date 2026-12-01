@@ -43,19 +43,28 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
         progress: (Int, Int, DpiStrategySelector.Strategy) -> Unit
     ): WarpRegistration.Account {
         val settings = store.settings()
+        val log = WindowsDpiDiagnostics(store.diagnosticPath)
+        log.write("Start: strategies=${store.available(settings).size}, timeout=${settings.timeout}s")
+        try {
         return DpiStrategySelector.withWorkingStrategy(
             store.available(settings),
             store.preferred(settings),
             { strategy ->
-                val engine = WindowsByeDpi.open(strategy)
+                val engine = try { WindowsByeDpi.open(strategy) } catch (e: java.io.IOException) {
+                    log.write("Initialization failed: ${e.message.orEmpty().take(180)}")
+                    throw e
+                }
                 try {
-                    ApiSession(engine, calls, settings.timeout)
+                    ApiSession(engine, calls, settings.timeout, log)
                 } catch (failure: Throwable) {
                     engine.close()
                     throw failure
                 }
             },
-            calls::checkCancelled, progress,
+            calls::checkCancelled, { index, total, strategy ->
+                log.write("Strategy $index/$total: ${strategy.id}")
+                progress(index, total, strategy)
+            },
             ApiSession::probe
         ) { match, api ->
             val result = WarpRegistration.register { method, endpoint, body, token ->
@@ -64,17 +73,28 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
             }
             calls.checkCancelled()
             if (settings.rememberSuccessful) store.remember(match)
+            log.write("Registration succeeded: ${match.strategy.id}")
             result
+        }
+        } catch (e: Exception) {
+            log.write("Registration ended: ${e.javaClass.simpleName}")
+            throw e
         }
     }
 
     private class ApiSession(
         private val engine: WindowsByeDpi,
         private val calls: RegistrationCalls,
-        private val probeTimeout: Int
+        private val probeTimeout: Int,
+        private val log: WindowsDpiDiagnostics
     ) : AutoCloseable {
         val client: OkHttpClient = WarpApi.clientBuilder()
             .proxy(Proxy.NO_PROXY)
+            .eventListener(object : okhttp3.EventListener() {
+                override fun secureConnectStart(call: Call) { log.write("TLS start") }
+                override fun secureConnectEnd(call: Call, handshake: okhttp3.Handshake?) { log.write("TLS established") }
+                override fun responseHeadersEnd(call: Call, response: okhttp3.Response) { log.write("HTTP ${response.code}") }
+            })
             // The native engine owns one private stream; never race TCP routes.
             .fastFallback(false)
             .socketFactory(WindowsDpiSocketFactory(engine))
@@ -98,7 +118,15 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                 .callTimeout(seconds, TimeUnit.SECONDS)
                 .build()
             val call = probeClient.newCall(WarpApi.buildRequest("GET", "reg", null, null))
-            return calls.execute(call) { it.code in 200..499 && it.code != 429 }
+            val start = System.nanoTime()
+            try {
+                val ok = calls.execute(call) { it.code in 200..499 && it.code != 429 }
+                log.write("Probe result=$ok elapsed=${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)}ms native=${engine.status()}")
+                return ok
+            } catch (e: java.io.IOException) {
+                log.write("Probe failed: ${e.javaClass.simpleName}; elapsed=${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)}ms native=${engine.status()}")
+                throw e
+            }
         }
 
         override fun close() {

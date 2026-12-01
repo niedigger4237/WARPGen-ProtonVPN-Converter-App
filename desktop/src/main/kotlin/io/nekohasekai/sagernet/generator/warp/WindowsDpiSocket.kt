@@ -3,6 +3,7 @@ package io.nekohasekai.sagernet.generator.warp
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.Proxy
 import java.net.SocketAddress
 import java.net.SocketException
 import javax.net.SocketFactory
@@ -17,7 +18,7 @@ internal class WindowsDpiSocketFactory(private val engine: WindowsByeDpi) : Sock
     override fun createSocket(host: InetAddress, port: Int): Socket = unsupported()
     override fun createSocket(host: String, port: Int, local: InetAddress, localPort: Int): Socket = unsupported()
     override fun createSocket(host: InetAddress, port: Int, local: InetAddress, localPort: Int): Socket = unsupported()
-    private class PrivateSocket(private val engine: WindowsByeDpi) : Socket() {
+    private class PrivateSocket(private val engine: WindowsByeDpi) : Socket(Proxy.NO_PROXY) {
         override fun connect(endpoint: SocketAddress, timeout: Int) {
             if (endpoint !is InetSocketAddress || endpoint.hostString != WarpApi.HOST || endpoint.port != 443)
                 unsupported()

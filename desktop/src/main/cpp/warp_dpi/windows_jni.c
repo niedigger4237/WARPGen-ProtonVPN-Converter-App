@@ -78,10 +78,13 @@ Java_io_nekohasekai_sagernet_generator_warp_WindowsByeDpi_nativeStart(
     char error[WARP_DPI_ERROR_SIZE];
     jsize count = (*env)->GetArrayLength(env, arguments);
     char **tokens = copy_tokens(env, arguments, count, error);
-    if (!tokens)
-        return 0;
-    void *engine = win_dpi_start(count, tokens);
-    free_tokens(tokens, count);
+    if ((*env)->ExceptionCheck(env)) return 0;
+    void *engine = tokens ? win_dpi_start(count, tokens, error) : NULL;
+    if (tokens) free_tokens(tokens, count);
+    if (!engine) {
+        jclass ex = (*env)->FindClass(env, "java/io/IOException");
+        if (ex) (*env)->ThrowNew(env, ex, error);
+    }
     return (jlong)(intptr_t)engine;
 }
 
@@ -102,4 +105,12 @@ Java_io_nekohasekai_sagernet_generator_warp_WindowsByeDpi_nativeStop(JNIEnv *env
 {
     (void)env; (void)clazz;
     if (handle) win_dpi_stop((void *)(intptr_t)handle);
+}
+
+JNIEXPORT jstring JNICALL
+Java_io_nekohasekai_sagernet_generator_warp_WindowsByeDpi_nativeStatus(JNIEnv *env, jclass clazz) {
+    (void)clazz;
+    char status[128];
+    win_dpi_status(status, sizeof(status));
+    return (*env)->NewStringUTF(env, status);
 }
