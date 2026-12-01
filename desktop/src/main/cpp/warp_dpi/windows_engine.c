@@ -12,15 +12,16 @@
 int byedpi_configure(int argc, char **argv, bool runtime, char *error);
 void clear_params(void);
 void byedpi_windows_drain(void);
+int byedpi_windows_pending(void);
 static volatile LONG owner;
 static volatile LONG trace_stage, trace_code;
 /* Counts encrypted stream bytes, not packet sizes or data delivered by the peer. */
 static volatile LONG64 local_rx, upstream_rx, local_tx, upstream_tx;
 /* Separate diagnostics survive a later generic EOF/timeout stage. */
-static volatile LONG fake_events[9], fake_error;
+static volatile LONG fake_events[12], fake_error;
 static volatile LONG64 fake_completed_bytes;
 void win_dpi_fake_trace(int event, unsigned long code, unsigned long bytes) {
-    if (event < 1 || event > 8) return;
+    if (event < 1 || event > 11) return;
     InterlockedIncrement(&fake_events[event]);
     if (code) InterlockedExchange(&fake_error, (LONG)code);
     if (event == 3) InterlockedAdd64(&fake_completed_bytes, (LONG64)bytes);
@@ -31,7 +32,7 @@ void win_dpi_count(int upstream, int sending, long long bytes) {
     InterlockedAdd64(counter, (LONG64)bytes);
 }
 static void reset_counts(void) {
-    for (int i = 0; i < 9; ++i) InterlockedExchange(&fake_events[i], 0);
+    for (int i = 0; i < 12; ++i) InterlockedExchange(&fake_events[i], 0);
     InterlockedExchange(&fake_error, 0);
     InterlockedExchange64(&fake_completed_bytes, 0);
     InterlockedExchange64(&local_rx, 0); InterlockedExchange64(&upstream_rx, 0);
@@ -45,7 +46,7 @@ void win_dpi_status(char *out, size_t length) {
     static const char *names[] = {"idle", "prepare", "bridge", "dns", "dns-failed", "remote-socket-failed", "tcp-connect", "tcp-failed", "tcp-connected", "recv-ended", "send-failed", "dns-resolved"};
     LONG stage = InterlockedCompareExchange(&trace_stage, 0, 0);
     LONG code = InterlockedCompareExchange(&trace_code, 0, 0);
-    snprintf(out, length, "%s code=%ld local_rx=%lld upstream_tx=%lld upstream_rx=%lld local_tx=%lld fake_sync=%ld fake_pending=%ld fake_completed=%ld fake_failed=%ld fake_unknown=%ld fake_wait_failed=%ld fake_busy=%ld fake_file_error=%ld fake_error=%lu fake_completed_bytes=%lld",
+    snprintf(out, length, "%s code=%ld local_rx=%lld upstream_tx=%lld upstream_rx=%lld local_tx=%lld fake_sync=%ld fake_pending=%ld fake_completed=%ld fake_failed=%ld fake_unknown=%ld fake_wait_failed=%ld fake_busy=%ld fake_file_error=%ld fake_error=%lu fake_completed_bytes=%lld fake_deferred=%ld fake_cancel_requested=%ld fake_cancel_failed=%ld",
         stage >= 0 && stage < (LONG)(sizeof(names)/sizeof(*names)) ? names[stage] : "unknown", (long)code,
         (long long)InterlockedCompareExchange64(&local_rx, 0, 0), (long long)InterlockedCompareExchange64(&upstream_tx, 0, 0),
         (long long)InterlockedCompareExchange64(&upstream_rx, 0, 0), (long long)InterlockedCompareExchange64(&local_tx, 0, 0),
@@ -53,7 +54,8 @@ void win_dpi_status(char *out, size_t length) {
         (long)InterlockedCompareExchange(&fake_events[3], 0, 0), (long)InterlockedCompareExchange(&fake_events[4], 0, 0),
         (long)InterlockedCompareExchange(&fake_events[5], 0, 0), (long)InterlockedCompareExchange(&fake_events[6], 0, 0),
         (long)InterlockedCompareExchange(&fake_events[7], 0, 0), (long)InterlockedCompareExchange(&fake_events[8], 0, 0),
-        (unsigned long)InterlockedCompareExchange(&fake_error, 0, 0), (long long)InterlockedCompareExchange64(&fake_completed_bytes, 0, 0));
+        (unsigned long)InterlockedCompareExchange(&fake_error, 0, 0), (long long)InterlockedCompareExchange64(&fake_completed_bytes, 0, 0),
+        (long)InterlockedCompareExchange(&fake_events[9], 0, 0), (long)InterlockedCompareExchange(&fake_events[10], 0, 0), (long)InterlockedCompareExchange(&fake_events[11], 0, 0));
 }
 #ifdef WARP_DPI_SELFTEST
 static unsigned short test_port;
@@ -84,6 +86,11 @@ static int configure(struct warp_arguments *args, bool runtime, char *error) {
     }
     if (InterlockedCompareExchange(&owner, 1, 0) != 0) {
         snprintf(error, WARP_DPI_ERROR_SIZE, "The ByeDPI engine is already running.");
+        return -1;
+    }
+    if (runtime && byedpi_windows_pending()) {
+        snprintf(error, WARP_DPI_ERROR_SIZE, "Previous Windows Fake I/O is still completing; retry after it finishes.");
+        InterlockedExchange(&owner, 0);
         return -1;
     }
     int rc = byedpi_configure(args->count, args->argv, runtime, error);
@@ -273,6 +280,7 @@ static void stop_stream(struct engine *e) {
 int win_dpi_prepare(void *handle) {
     struct engine *e = handle;
     stop_stream(e);
+    if (byedpi_windows_pending()) return -1;
     reset_counts();
     InterlockedExchange(&e->stopping, 0);
     int port = 0;

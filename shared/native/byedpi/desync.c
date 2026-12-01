@@ -256,9 +256,9 @@ struct tf_s {
     SOCKET socket;
     bool socket_open;
     bool result_recorded;
+    bool winsock_ref;
 };
 
-static int tf_count = 0;
 static struct tf_s tf_exems[MAX_TF] = { 0 };
 
 /* Query completion only while the original socket is still valid.
@@ -287,61 +287,86 @@ void byedpi_windows_before_socket_close(warp_socket_t fd)
         struct tf_s *s = &tf_exems[i];
         if (s->socket_open && s->socket == (SOCKET)fd) {
             record_tf_result(s);
+            if (!s->result_recorded) {
+                /* Target only this operation; closesocket also requests cancellation. */
+                if (CancelIoEx((HANDLE)(uintptr_t)fd, &s->ov))
+                    win_dpi_fake_trace(10, 0, 0);
+                else {
+                    DWORD error = GetLastError();
+                    if (error != ERROR_NOT_FOUND) win_dpi_fake_trace(11, error, 0);
+                }
+            }
             s->socket_open = false;
         }
     }
     WSASetLastError(saved);
 }
 
-/* Called only after all sockets of the private event loop have been closed. */
-void byedpi_windows_drain(void)
+/* The slots are static so OVERLAPPED storage remains valid even after a
+   session ends. A slot owns a Winsock reference until completion; final
+   WSACleanup must not suppress a pending completion notification. */
+static void release_tf(struct tf_s *s)
 {
-    for (int i = 0; i < MAX_TF; ++i) {
-        struct tf_s *s = &tf_exems[i];
-        if (s->ov.hEvent) {
-            DWORD wait = WaitForSingleObject(s->ov.hEvent, INFINITE);
-            if (!s->result_recorded)
-                win_dpi_fake_trace(wait == WAIT_OBJECT_0 ? 5 : 6,
-                    wait == WAIT_FAILED ? GetLastError() : 0, 0);
-            CloseHandle(s->ov.hEvent);
-        }
-        if (s->tfile) CloseHandle(s->tfile);
-        memset(s, 0, sizeof(*s));
-    }
-    tf_count = 0;
+    if (s->ov.hEvent) CloseHandle(s->ov.hEvent);
+    if (s->tfile) CloseHandle(s->tfile);
+    bool winsock_ref = s->winsock_ref;
+    memset(s, 0, sizeof(*s));
+    if (winsock_ref) WSACleanup();
 }
 
+static bool reap_tf(struct tf_s *s, DWORD timeout)
+{
+    if (!s->tfile) return true;
+    if (!s->ov.hEvent) return false;
+    DWORD wait = WaitForSingleObject(s->ov.hEvent, timeout);
+    if (wait != WAIT_OBJECT_0) {
+        if (wait == WAIT_FAILED)
+            win_dpi_fake_trace(6, GetLastError(), 0);
+        return false;
+    }
+    record_tf_result(s);
+    if (!s->result_recorded) win_dpi_fake_trace(5, 0, 0);
+    release_tf(s);
+    return true;
+}
+
+/* Called by the worker after closing its sockets. No unbounded wait on
+   TransmitFile: unreaped operations retain their file, event and storage. */
+void byedpi_windows_drain(void)
+{
+    ULONGLONG deadline = GetTickCount64() + 1000;
+    for (int i = 0; i < MAX_TF; ++i) {
+        ULONGLONG now = GetTickCount64();
+        DWORD remaining = now < deadline ? (DWORD)(deadline - now) : 0;
+        if (!reap_tf(&tf_exems[i], remaining))
+            win_dpi_fake_trace(9, WAIT_TIMEOUT, 0);
+    }
+}
+
+/* Do not allow a later strategy/session to overwrite a quarantined slot.
+   Called while the engine owner lock is held, before runtime setup. */
+int byedpi_windows_pending(void)
+{
+    int pending = 0;
+    for (int i = 0; i < MAX_TF; ++i)
+        if (!reap_tf(&tf_exems[i], 0)) ++pending;
+    return pending;
+}
 
 static struct tf_s *getTFE(void)
 {
-    struct tf_s *s = 0;
     for (int i = 0; i < MAX_TF; ++i) {
-        if (!tf_exems[i].tfile) return &tf_exems[i];
+        if (reap_tf(&tf_exems[i], 0)) return &tf_exems[i];
     }
-    {
-        HANDLE events[MAX_TF];
-        for (int i = 0; i < MAX_TF; i++) {
-            events[i] = tf_exems[i].ov.hEvent;
-        }
-        DWORD ret = WaitForMultipleObjects(MAX_TF, events, FALSE, 0);
-
-        if (ret >= WAIT_OBJECT_0 && ret < WAIT_OBJECT_0 + MAX_TF) {
-            s = &tf_exems[ret - WAIT_OBJECT_0];
-            record_tf_result(s);
-            if (!s->result_recorded) win_dpi_fake_trace(5, 0, 0);
-            CloseHandle(s->ov.hEvent);
-            CloseHandle(s->tfile);
-        }
-    }
-    if (s) memset(s, 0, sizeof(*s));
-    return s;
+    return NULL;
 }
 
 
 static HANDLE openTempFile(void)
 {
     char path[MAX_PATH], temp[MAX_PATH + 1];
-    if (!GetTempPath(sizeof(temp), temp)) {
+    DWORD path_len = GetTempPath(sizeof(temp), temp);
+    if (!path_len || path_len >= sizeof(temp)) {
         uniperror("GetTempPath");
         return 0;
     }
@@ -355,6 +380,9 @@ static HANDLE openTempFile(void)
         FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CREATE_ALWAYS,
             FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, NULL);
     if (hfile == INVALID_HANDLE_VALUE) {
+        DWORD error = GetLastError();
+        DeleteFileA(path);
+        SetLastError(error);
         uniperror("CreateFileA");
         return 0;
     }
@@ -377,6 +405,14 @@ static ssize_t send_fake(struct eval *val, const char *buffer,
     }
     s->tfile = hfile;
     s->socket = (SOCKET)val->fd;
+    WSADATA wsa;
+    int startup = WSAStartup(MAKEWORD(2, 2), &wsa);
+    if (startup) {
+        win_dpi_fake_trace(4, (unsigned long)startup, 0);
+        release_tf(s);
+        return -1;
+    }
+    s->winsock_ref = true;
     ssize_t len = -1, ps = pkt.size - pkt.off;
     bool queued = false;
 
@@ -440,14 +476,9 @@ static ssize_t send_fake(struct eval *val, const char *buffer,
         }
         record_tf_result(s);
         len = pos;
-        if (tf_count < MAX_TF) tf_count++;
         break;
     }
-    if (len < 0 && !queued) {
-        CloseHandle(s->tfile);
-        if (s->ov.hEvent) CloseHandle(s->ov.hEvent);
-        memset(s, 0, sizeof(*s));
-    }
+    if (len < 0 && !queued) release_tf(s);
     return len;
 }
 #endif

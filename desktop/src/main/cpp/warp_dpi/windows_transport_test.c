@@ -6,7 +6,7 @@
 #include "windows_engine.h"
 #include "warp_dpi_arguments.h"
 #include "byedpi/params.h"
-#define REQUIRE(x) do { if (!(x)) { char status[128]; win_dpi_status(status, sizeof(status)); fprintf(stderr, "line %d: %s; WSA=%d; %s\n", __LINE__, #x, WSAGetLastError(), status); exit(1); } } while (0)
+#define REQUIRE(x) do { if (!(x)) { char status[512]; win_dpi_status(status, sizeof(status)); fprintf(stderr, "line %d: %s; WSA=%d; %s\n", __LINE__, #x, WSAGetLastError(), status); exit(1); } } while (0)
 static void bounded(SOCKET s) {
     DWORD timeout = 4000;
     REQUIRE(setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char *)&timeout, sizeof(timeout)) == 0);
@@ -64,7 +64,7 @@ static void run(int count, char **args) {
         REQUIRE(send(peer, response, (int)strlen(response), 0) == (int)strlen(response));
         receive(client, response);
     }
-    char status[256], expected[80];
+    char status[512], expected[80];
     win_dpi_status(status, sizeof(status));
     snprintf(expected, sizeof(expected), "local_rx=%zu", strlen(request) * 5);
     REQUIRE(strstr(status, expected) != NULL);
