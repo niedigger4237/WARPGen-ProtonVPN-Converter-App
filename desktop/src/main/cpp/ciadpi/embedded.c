@@ -5,7 +5,6 @@
 #include <limits.h>
 #include <getopt.h>
 #include <stdlib.h>
-#define CIADPI_BUILD
 #include "embedded.h"
 /* Keep the original accept callback, SOCKS parsing, connection handlers
    and forwarding logic. The only additional pool event is a stop socket. */

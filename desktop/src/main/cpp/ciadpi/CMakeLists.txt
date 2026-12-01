@@ -21,7 +21,7 @@ add_library(ciadpi SHARED embedded.c ciadpi_jni.c
     "${CIADPI_UPSTREAM}/mpool.c"
     "${CIADPI_UPSTREAM}/extend.c")
 target_include_directories(ciadpi PRIVATE "${CIADPI_UPSTREAM}" "${JAVA_HOME}/include" "${JAVA_HOME}/include/win32")
-target_compile_definitions(ciadpi PRIVATE _DEFAULT_SOURCE main=ciadpi_upstream_main)
+target_compile_definitions(ciadpi PRIVATE CIADPI_BUILD _DEFAULT_SOURCE main=ciadpi_upstream_main)
 set_target_properties(ciadpi PROPERTIES PREFIX "" C_STANDARD 99 C_STANDARD_REQUIRED YES)
 target_link_libraries(ciadpi PRIVATE ws2_32 mswsock)
 target_link_options(ciadpi PRIVATE -static-libgcc)
