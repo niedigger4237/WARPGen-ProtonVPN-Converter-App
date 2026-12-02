@@ -32,14 +32,14 @@ internal object ProtonStructuredExporter {
             var n = 2
             while (!used.add(name)) name = "$label ${n++}"
             if (Regex("(^|[_-])([A-Z]{2})([-_]FREE)?([#_-]|$)", RegexOption.IGNORE_CASE).containsMatchIn(p.name)) proton += name else other += name
-            lines += listOf("- name: ${quote(name)}", "  type: wireguard", "  server: ${quote(p.host)}", "  port: ${o.port}")
+            lines += listOf("- name: ${quote(name)}", "  type: wireguard", "  server: ${quote(p.host)}", "  port: ${Conf.port(p, o)}")
             p.addresses.firstOrNull { ':' !in it }?.let { lines += "  ip: ${quote(it)}" }
             p.addresses.firstOrNull { ':' in it }?.let { lines += "  ipv6: ${quote(it)}" }
             lines += listOf("  private-key: ${quote(p.privateKey)}", "  public-key: ${quote(p.publicKey)}",
                 "  allowed-ips: [${p.allowedIps.joinToString(", ", transform = ::quote)}]")
             p.presharedKey?.let { lines += "  pre-shared-key: ${quote(it)}" }
-            o.keepalive?.let { lines += "  persistent-keepalive: $it" }
-            lines += listOf("  udp: true", "  mtu: ${o.mtu}", "  remote-dns-resolve: true",
+            Conf.keepalive(p, o)?.let { lines += "  persistent-keepalive: $it" }
+            lines += listOf("  udp: true", "  mtu: ${Conf.mtu(p, o)}", "  remote-dns-resolve: true",
                 "  dns: [${p.dns.joinToString(", ", transform = ::quote)}]", "  amnezia-wg-option:", "    version: 3")
             Conf.awg(p, o).forEach { (key, value) -> lines += "    $key: ${numeric(value)}" }
             lines += "    i1: ${quote(Conf.i1(o))}"
@@ -76,13 +76,13 @@ internal object ProtonStructuredExporter {
         repeat(count) { noises.put(obj("delay" to "1-3", "packet" to "$min-$max", "type" to "rand")) }
         val peer = obj("allowedIPs" to arr(p.allowedIps), "endpoint" to Conf.endpoint(p, o), "publicKey" to p.publicKey)
         p.presharedKey?.let { peer.put("preSharedKey", it) }
-        o.keepalive?.let { peer.put("keepAlive", it) }
+        Conf.keepalive(p, o)?.let { peer.put("keepAlive", it) }
         val sniff = obj("destOverride" to arr(listOf("http", "tls")), "enabled" to true)
         val inbounds = arr(listOf(
             obj("listen" to "127.0.0.1", "port" to 10808, "protocol" to "socks", "settings" to obj("auth" to "noauth", "udp" to true), "sniffing" to sniff, "tag" to "socks-in"),
             obj("listen" to "127.0.0.1", "port" to 10809, "protocol" to "http", "settings" to obj(), "sniffing" to sniff, "tag" to "http-in")))
         val outbounds = arr(listOf(
-            obj("protocol" to "wireguard", "settings" to obj("address" to arr(p.addresses), "mtu" to o.mtu, "peers" to arr(listOf(peer)), "secretKey" to p.privateKey),
+            obj("protocol" to "wireguard", "settings" to obj("address" to arr(p.addresses), "mtu" to Conf.mtu(p, o), "peers" to arr(listOf(peer)), "secretKey" to p.privateKey),
                 "streamSettings" to obj("sockopt" to obj("dialerProxy" to "noise-out")), "tag" to "proton"),
             obj("protocol" to "freedom", "settings" to obj("domainStrategy" to "AsIs", "noises" to noises), "tag" to "noise-out")))
         val result = obj("dns" to obj("servers" to arr(p.dns.ifEmpty { listOf("1.1.1.1", "1.0.0.1") })),

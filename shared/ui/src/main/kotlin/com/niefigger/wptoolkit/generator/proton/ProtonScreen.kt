@@ -79,7 +79,9 @@ internal fun ProtonScreen(
                     Conf.Format.XRAY -> "Xray (.json)"
                 }
             }
-        ProtonChoice("Endpoint", Conf.ports, s.port, !busy, { change(s.copy(port = it)) }) { "Port: $it" }
+        ProtonChoice("Endpoint", listOf<Int?>(null) + Conf.ports, s.port, !busy, { change(s.copy(port = it)) }) {
+            it?.let { port -> "Port: $port" } ?: "Original port"
+        }
         ProtonTile("Advanced settings", if (advanced) "Hide advanced settings" else "Show advanced settings", Icons.Filled.Tune, !busy, advanced) { advanced = !advanced }
         if (advanced) {
             ProtonCard("Junk packets") {
@@ -128,9 +130,16 @@ internal fun ProtonScreen(
                 }
             }
             ProtonCard("Network") {
-                ProtonNumber("MTU", s.mtu, !busy) { change(s.copy(mtu = it)) }
-                ProtonToggle("Persistent keepalive", s.keepalive != null, !busy) { change(s.copy(keepalive = if (it) 25 else null)) }
-                s.keepalive?.let { ProtonNumber("Keepalive (seconds)", it, !busy) { n -> change(s.copy(keepalive = n)) } }
+                ProtonToggle("Preserve original MTU", s.mtu == null, !busy) {
+                    change(s.copy(mtu = if (it) null else 1420))
+                }
+                s.mtu?.let { ProtonNumber("MTU", it, !busy) { n -> change(s.copy(mtu = n)) } }
+                ProtonToggle("Preserve original keepalive", s.keepalive == null, !busy) {
+                    change(s.copy(keepalive = if (it) null else 25))
+                }
+                s.keepalive?.let {
+                    ProtonNumber("Keepalive (seconds, 0 = off)", it, !busy) { n -> change(s.copy(keepalive = n)) }
+                }
                 if (s.format == Conf.Format.AWG || s.format == Conf.Format.WIRESOCK)
                     ProtonToggle("Exclude LAN", s.splitAllowedIps != null, !busy) { change(presets.excludeLan(s, it)) }
             }

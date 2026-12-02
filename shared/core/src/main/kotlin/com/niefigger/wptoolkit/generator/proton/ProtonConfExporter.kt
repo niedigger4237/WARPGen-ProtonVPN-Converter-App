@@ -5,8 +5,10 @@ internal object ProtonConfExporter {
     enum class Junk { LIGHT, HEAVY, CUSTOM }
     data class Options(
         val format: Format = Format.AWG,
-        val port: Int = 51820,
-        val mtu: Int = 1420,
+        // null means preserve the source value. MTU falls back to 1420
+        // when the original file does not specify one.
+        val port: Int? = null,
+        val mtu: Int? = null,
         val keepalive: Int? = null,
         val junk: Junk = Junk.LIGHT,
         val jc: Int = 128,
@@ -23,7 +25,9 @@ internal object ProtonConfExporter {
         val ranges: Map<String, String> = emptyMap(),
         val splitAllowedIps: List<String>? = null
     )
-    data class Output(val fileName: String, val text: String)
+    data class Output(val fileName: String, val text: String) {
+        override fun toString() = "Output(redacted)"
+    }
     val ports = listOf(80, 88, 443, 500, 1194, 1224, 4500, 4569, 5060, 51820)
     val rangeKeys = listOf("ContentPaddingAddition", "RekeyAfterTime", "RekeyTimeout",
         "RejectAfterTime", "KeepaliveTimeout", "MaxHandshakeAttempts")
@@ -33,7 +37,8 @@ internal object ProtonConfExporter {
         return value
     }
     internal fun validate(o: Options) {
-        require(o.port in ports && o.mtu in 576..65535)
+        require(o.port == null || o.port in 1..65535) { "Invalid endpoint port" }
+        require(o.mtu == null || o.mtu in 576..65535) { "Invalid MTU" }
         require(o.keepalive == null || o.keepalive in 0..65535)
         require(o.jc in 0..128 && o.jmin in 0..65534 && o.jmax in 0..65535)
         require(o.i.size == 5)
@@ -53,8 +58,12 @@ internal object ProtonConfExporter {
         if (o.noJunk) result["jc"] = "0"
         return result
     }
+    internal fun port(p: ProtonParser.Config, o: Options): Int = o.port ?: p.port
+    internal fun mtu(p: ProtonParser.Config, o: Options): Int = o.mtu ?: p.mtu ?: 1420
+    internal fun keepalive(p: ProtonParser.Config, o: Options): Int? = o.keepalive ?: p.keepalive
+
     internal fun endpoint(p: ProtonParser.Config, o: Options): String =
-        (if (':' in p.host) "[${single(p.host)}]" else single(p.host)) + ":" + o.port
+        (if (':' in p.host) "[${single(p.host)}]" else single(p.host)) + ":" + port(p, o)
 
     internal fun i1(o: Options): String = single(o.i.first().ifBlank { o.defaultI1 })
 
@@ -66,7 +75,7 @@ internal object ProtonConfExporter {
             "PrivateKey = ${single(p.privateKey)}",
             "Address = ${p.addresses.joinToString(", ", transform = ::single)}")
         if (p.dns.isNotEmpty()) lines += "DNS = ${p.dns.joinToString(", ", transform = ::single)}"
-        lines += listOf("MTU = ${o.mtu}", "S1 = 0", "S2 = 0")
+        lines += listOf("MTU = ${mtu(p, o)}", "S1 = 0", "S2 = 0")
         listOf("jc", "jmin", "jmax", "h1", "h2", "h3", "h4").zip(
             listOf("Jc", "Jmin", "Jmax", "H1", "H2", "H3", "H4")).forEach { (key, label) ->
             lines += "$label = ${a.getValue(key)}"
@@ -87,7 +96,7 @@ internal object ProtonConfExporter {
         require(allowed.isNotEmpty())
         lines += "AllowedIPs = ${allowed.joinToString(", ", transform = ::single)}"
         lines += "Endpoint = ${endpoint(p, o)}"
-        o.keepalive?.let { lines += "PersistentKeepalive = $it" }
+        keepalive(p, o)?.let { lines += "PersistentKeepalive = $it" }
         return Output(fileName(p, index, "conf"), lines.joinToString("\n", postfix = "\n"))
     }
 

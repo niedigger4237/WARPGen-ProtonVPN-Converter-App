@@ -38,12 +38,12 @@ class GeneratorRegressionTest {
     @Test fun protonPreservesKeysAndHandlesIpv6Endpoint() {
         val source = ProtonParser.Source("sample.conf", """
             [Interface]
-            PrivateKey = test-private
+            PrivateKey = BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=
             Address = 192.0.2.2/32
             DNS = 192.0.2.53
             [Peer]
-            PublicKey = test-public
-            PresharedKey = test-preshared
+            PublicKey = CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg=
+            PresharedKey = CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=
             AllowedIPs = 0.0.0.0/0
             Endpoint = [2001:db8::1]:51820
         """.trimIndent())
@@ -51,9 +51,9 @@ class GeneratorRegressionTest {
         val options = ProtonPresets(::asset).defaults().copy(port = 443)
         val output = ProtonConfExporter.export(config, options)
         assertEquals("sample.conf", output.fileName)
-        assertTrue(output.text.contains("PrivateKey = test-private"))
-        assertTrue(output.text.contains("PublicKey = test-public"))
-        assertTrue(output.text.contains("PresharedKey = test-preshared"))
+        assertTrue(output.text.contains("PrivateKey = BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="))
+        assertTrue(output.text.contains("PublicKey = CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg="))
+        assertTrue(output.text.contains("PresharedKey = CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk="))
         assertTrue(output.text.contains("Endpoint = [2001:db8::1]:443"))
         assertTrue(output.text.contains("I1 = "))
     }

@@ -1,10 +1,13 @@
 package com.niefigger.wptoolkit.generator.proton
 
 import java.util.Locale
+import org.bouncycastle.util.encoders.Base64
 import com.niefigger.wptoolkit.generator.warp.WarpConfigValidation
 
 internal object ProtonParser {
-    data class Source(val name: String, val text: String)
+    data class Source(val name: String, val text: String) {
+        override fun toString() = "Source(redacted)"
+    }
     data class Config(
         val name: String,
         val privateKey: String,
@@ -14,8 +17,13 @@ internal object ProtonParser {
         val dns: List<String>,
         val allowedIps: List<String>,
         val host: String,
-        val awg: Map<String, String>
-    )
+        val awg: Map<String, String>,
+        val port: Int = 51820,
+        val mtu: Int? = null,
+        val keepalive: Int? = null
+    ) {
+        override fun toString() = "Config(redacted)"
+    }
     private val awgKeys = listOf("jc", "jmin", "jmax", "s1", "s2", "h1", "h2", "h3", "h4")
 
     private val interfaceLists = setOf("address", "dns")
@@ -101,9 +109,32 @@ internal object ProtonParser {
         require(addresses.isNotEmpty() && allowed.isNotEmpty()) { "Empty Address or AllowedIPs" }
         val name = peerName ?: Regex("#\\s*([A-Z]{2}-FREE#?\\d+)").find(source.text)?.groupValues?.get(1)
             ?: source.name.replace(Regex("\\.conf$", RegexOption.IGNORE_CASE), "")
-        return Config(name, required(iface, "privatekey", "PrivateKey"),
-            required(peer, "publickey", "PublicKey"), peer["presharedkey"]?.takeIf { it.isNotBlank() },
+        fun number(map: Map<String, String>, key: String, label: String, range: IntRange): Int? {
+            val raw = map[key] ?: return null
+            val value = raw.toIntOrNull()
+            require(raw.matches(Regex("[0-9]{1,5}")) && value != null && value in range) {
+                "Invalid $label"
+            }
+            return value
+        }
+        return Config(name, wireGuardKey(required(iface, "privatekey", "PrivateKey"), "PrivateKey"),
+            wireGuardKey(required(peer, "publickey", "PublicKey"), "PublicKey"),
+            peer["presharedkey"]?.let { wireGuardKey(it, "PresharedKey", allowZero = true) },
             addresses, split(iface["dns"].orEmpty(), "DNS"), allowed, host,
-            awgKeys.mapNotNull { key -> (iface[key]?.takeIf { it.isNotBlank() } ?: peer[key]?.takeIf { it.isNotBlank() })?.let { key to it } }.toMap())
+            awgKeys.mapNotNull { key -> (iface[key]?.takeIf { it.isNotBlank() } ?: peer[key]?.takeIf { it.isNotBlank() })?.let { key to it } }.toMap(),
+            port = endpoint.substringAfterLast(':').toInt(),
+            mtu = number(iface, "mtu", "MTU", 576..65535),
+            keepalive = number(peer, "persistentkeepalive", "PersistentKeepalive", 0..65535))
+    }
+    private fun wireGuardKey(value: String, label: String, allowZero: Boolean = false): String {
+        require(value.matches(Regex("[A-Za-z0-9+/]{43}="))) { "Invalid $label" }
+        val bytes = Base64.decode(value)
+        try {
+            require(bytes.size == 32 && Base64.toBase64String(bytes) == value &&
+                (allowZero || bytes.any { it != 0.toByte() })) { "Invalid $label" }
+        } finally {
+            bytes.fill(0)
+        }
+        return value
     }
 }

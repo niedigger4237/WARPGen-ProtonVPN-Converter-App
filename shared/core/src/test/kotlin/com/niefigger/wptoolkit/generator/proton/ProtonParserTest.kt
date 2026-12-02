@@ -6,11 +6,11 @@ import org.junit.Test
 class ProtonParserTest {
     private val valid = """
         [Interface]
-        PrivateKey = test-private=
+        PrivateKey = BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=
         Address = 10.2.0.2/32
         DNS = 10.2.0.1
         [Peer]
-        PublicKey = test-public=
+        PublicKey = CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg=
         AllowedIPs = 0.0.0.0/0
         Endpoint = 192.0.2.1:51820
     """.trimIndent()
@@ -29,11 +29,11 @@ class ProtonParserTest {
     @Test fun supportsBomCrLfCaseAndInlineComments() {
         val text = "\uFEFF" + valid.replace("[Interface]", "[ INTERFACE ] # comment")
             .replace("[Peer]", "[peer] # comment\n# NL-FREE#12")
-            .replace("PrivateKey = test-private=", "PRIVATEKEY = test-private= # secret comment")
+            .replace("PrivateKey = BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=", "PRIVATEKEY = BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc= # secret comment")
             .replace("Endpoint = 192.0.2.1:51820", "endpoint = [2001:db8::1]:51820 # endpoint")
             .replace("\n", "\r\n")
         val config = parse(text)
-        assertEquals("test-private=", config.privateKey)
+        assertEquals("BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=", config.privateKey)
         assertEquals("NL-FREE#12", config.name)
         assertEquals("2001:db8::1", config.host)
     }
@@ -48,7 +48,7 @@ class ProtonParserTest {
     }
 
     @Test fun rejectsDuplicateScalarFieldsWithoutLeakingValues() {
-        rejects(valid.replace("PrivateKey = test-private=", "PrivateKey = secret1\nPrivateKey = secret2"), "Duplicate field")
+        rejects(valid.replace("PrivateKey = BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=", "PrivateKey = secret1\nPrivateKey = secret2"), "Duplicate field")
         rejects(valid + "\nEndpoint = example.com:443", "Duplicate field")
     }
 
@@ -63,7 +63,7 @@ class ProtonParserTest {
 
     @Test fun rejectsMalformedFieldsAndMissingValues() {
         rejects(valid.replace("Address = 10.2.0.2/32", "Address 10.2.0.2/32"), "Expected key")
-        rejects(valid.replace("PrivateKey = test-private=", "PrivateKey ="), "Missing PrivateKey")
+        rejects(valid.replace("PrivateKey = BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=", "PrivateKey ="), "Missing PrivateKey")
         rejects(valid.replace("AllowedIPs = 0.0.0.0/0", "AllowedIPs = 0.0.0.0/0,,::/0"), "Empty entry")
         rejects(valid + "\nPrivateKey = bad", "wrong section")
     }
