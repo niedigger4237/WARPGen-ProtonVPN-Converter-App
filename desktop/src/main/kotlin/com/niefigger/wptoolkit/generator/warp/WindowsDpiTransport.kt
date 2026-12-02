@@ -223,8 +223,8 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                             log.write("Probe $attempt/2 rejected: HTTP ${response.code}")
                             false
                         } else {
-                            val body = WindowsDpiResponse.read(response) { log.write("$it; native=${engine.status()}") }
-                            log.write("Probe $attempt/2 complete: HTTP ${response.code}; body_bytes=${body.size}")
+                            val bytes = DpiResponse.drain(response) { log.write("$it; native=${engine.status()}") }
+                            log.write("Probe $attempt/2 complete: HTTP ${response.code}; body_bytes=$bytes")
                             true
                         }
                     }

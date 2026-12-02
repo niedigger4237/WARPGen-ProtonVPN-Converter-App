@@ -455,6 +455,26 @@ int main(void)
     warp_dpi_stop(engine);
     close(client);
     assert(count_entries("/proc/self/fd") == descriptors);
+    /* Repeated failed resolutions must release both stream descriptors and
+       worker threads before the next strategy starts. */
+    const int threads = count_entries("/proc/self/task");
+    for (int i = 0; i < 96; i++) {
+        engine = warp_dpi_start_args(0, NULL);
+        assert(engine);
+        for (int stream = 0; stream < 2; stream++) {
+            client = warp_dpi_open_stream(engine);
+            assert(client >= 0);
+            readable(client);
+            assert(read(client, &byte, 1) == 0);
+            close(client);
+        }
+        warp_dpi_stop(engine);
+        assert(count_entries("/proc/self/fd") == descriptors);
+    }
+    for (int i = 0; i < 100 && count_entries("/proc/self/task") > threads; i++)
+        usleep(1000);
+    assert(count_entries("/proc/self/task") <= threads);
     puts("78 presets, private TCP retries, rejection paths, cancellation, and descriptor cleanup passed");
+    puts("96 repeated failed-resolution lifecycle cycles passed");
     return 0;
 }

@@ -117,7 +117,7 @@ internal class WarpDpiTransport(private val context: Context) {
                     WarpApi.checkRateLimit(response)
                     if (!DpiProbe.acceptableStatus(response.code)) false
                     else {
-                        DpiResponse.read(response) {}
+                        DpiResponse.drain(response) {}
                         true
                     }
                 }

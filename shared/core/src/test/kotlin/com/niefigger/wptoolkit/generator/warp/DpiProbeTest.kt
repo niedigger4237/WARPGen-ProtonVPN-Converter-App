@@ -63,4 +63,25 @@ class DpiProbeTest {
             DpiResponse.readStream(ByteArrayInputStream(ByteArray(2 * 1024 * 1024 + 1)), -1) {}
         }
     }
+    @Test fun probeDrainsWithoutRetainingBodyAndEnforcesLimits() {
+        val bytes = ByteArray(2 * 1024 * 1024)
+        assertEquals(bytes.size, DpiResponse.drainStream(ByteArrayInputStream(bytes), -1) {})
+        assertThrows(IOException::class.java) {
+            DpiResponse.drainStream(ByteArrayInputStream(bytes), bytes.size.toLong() + 1) {}
+        }
+        assertThrows(IOException::class.java) {
+            DpiResponse.drainStream(ByteArrayInputStream(ByteArray(1)), 2) {}
+        }
+        assertThrows(IOException::class.java) {
+            DpiResponse.drainStream(ByteArrayInputStream(ByteArray(bytes.size + 1)), -1) {}
+        }
+    }
+
+    @Test fun nonProgressingInputCannotSpinForever() {
+        val input = object : java.io.InputStream() {
+            override fun read(): Int = 0
+            override fun read(b: ByteArray, off: Int, len: Int): Int = 0
+        }
+        assertThrows(IOException::class.java) { DpiResponse.drainStream(input, -1) {} }
+    }
 }
