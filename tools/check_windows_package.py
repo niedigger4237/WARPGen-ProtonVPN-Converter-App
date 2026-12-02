@@ -3,10 +3,10 @@ from pathlib import Path
 from zipfile import ZipFile
 
 REQUIRED = (
-    "WPToolkit/WPToolkit.exe",
-    "WPToolkit/app/ciadpi.dll",
-    "WPToolkit/app/ciadpi-LICENSE.txt",
-    "WPToolkit/runtime/bin/java.dll",
+    "WPToolkit.exe",
+    "app/ciadpi.dll",
+    "app/ciadpi-LICENSE.txt",
+    "runtime/bin/java.dll",
 )
 FORBIDDEN = {
     "ciadpi.exe", "warp_dpi_windows.dll", "electron.exe",
@@ -26,7 +26,7 @@ def verify(path):
         windows_paths = set()
         for name in names:
             parts = name.rstrip("/").split("/")
-            if ("\\" in name or parts[0] != "WPToolkit" or
+            if ("\\" in name or parts[0].casefold() == "wptoolkit" or
                     any(part in ("", ".", "..") or ":" in part or part.endswith((".", " ")) for part in parts)):
                 raise ValueError(f"Unsafe Windows ZIP path: {name}")
             key = "/".join(part.casefold() for part in parts)

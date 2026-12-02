@@ -50,10 +50,10 @@ tasks.register<Zip>("portableZip") {
     dependsOn("createDistributable")
     duplicatesStrategy = DuplicatesStrategy.FAIL
     val image = layout.buildDirectory.dir("compose/binaries/main/app/WPToolkit")
-    from(image) { into("WPToolkit") }
+    from(image)
     exclude("**/warp_dpi_windows.dll", "**/ciadpi.exe")
-    from(ciadpiDll) { into("WPToolkit/app") }
-    from(ciadpiLicense) { into("WPToolkit/app"); rename { "ciadpi-LICENSE.txt" } }
+    from(ciadpiDll) { into("app") }
+    from(ciadpiLicense) { into("app"); rename { "ciadpi-LICENSE.txt" } }
     destinationDirectory.set(layout.buildDirectory.dir("portable"))
     archiveFileName.set("WPToolkit-${providers.environmentVariable("DESKTOP_VERSION").orElse("2.0.0").get()}-windows-x64.zip")
     isPreserveFileTimestamps = false

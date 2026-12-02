@@ -36,20 +36,24 @@ class PackageVerificationTest(unittest.TestCase):
         for name in ("ciadpi.exe", "warp_dpi_windows.dll", "Electron.exe", "app.asar",
                      "node_modules/package/index.js", "app.asar.unpacked/index.js"):
             with self.subTest(name=name):
-                self.check([(item, b"data") for item in REQUIRED] + [("WPToolkit/app/" + name, b"data")], True)
+                self.check([(item, b"data") for item in REQUIRED] + [("app/" + name, b"data")], True)
 
     def test_duplicate_entry(self):
         self.check([(name, b"data") for name in REQUIRED] + [(REQUIRED[0], b"duplicate")], True)
 
     def test_unsafe_windows_paths(self):
-        for name in ("../outside", "WPToolkit/../outside", "WPToolkit/app/./x",
-                     "WPToolkit/app/a\\\\b", "WPToolkit/app/file:stream", "WPToolkit/app/file.",
-                     "WPToolkit/app/file ", "/WPToolkit/app/x"):
+        for name in ("../outside", "app/../outside", "app/./x",
+                     "app/a\\\\b", "app/file:stream", "app/file.",
+                     "app/file ", "/app/x"):
             with self.subTest(name=name):
                 self.check([(item, b"data") for item in REQUIRED] + [(name, b"data")], True)
 
+    def test_nested_application_folder(self):
+        self.check([("WPToolkit/" + name, b"data") for name in REQUIRED], True)
+        self.check([(name, b"data") for name in REQUIRED] + [("WPToolkit/extra", b"data")], True)
+
     def test_case_insensitive_collision(self):
-        self.check([(name, b"data") for name in REQUIRED] + [(REQUIRED[0].upper().replace("WPTOOLKIT/", "WPToolkit/", 1), b"duplicate")], True)
+        self.check([(name, b"data") for name in REQUIRED] + [(REQUIRED[0].upper(), b"duplicate")], True)
 
 
 if __name__ == "__main__":
