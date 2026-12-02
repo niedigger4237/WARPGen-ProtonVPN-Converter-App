@@ -41,7 +41,7 @@ internal object PackageSelfTest {
             check(WindowsCiadpiDll.validate(strategy.arguments) == null)
             WindowsCiadpiDll.open(strategy) {}.use { check(it.status() == "ciadpi-dll-running") }
             check(WindowsDpiTls.conscrypt().label.startsWith("Conscrypt"))
-            check(WindowsDpiTls.select(WindowsDpiTls.Mode.JSSE).label == "JSSE")
+            check(WindowsDpiTls.select(WindowsDpiTls.Mode.JSSE, log = {}).label == "JSSE")
             check(WarpPresets(asset).newSeed().port in 1..65535)
             check(ProtonPresets(asset).defaults().defaultI1.isNotBlank())
             Files.writeString(marker, "OK")
