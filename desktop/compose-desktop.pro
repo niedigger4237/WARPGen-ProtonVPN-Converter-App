@@ -27,4 +27,9 @@
 -dontwarn org.bouncycastle.jsse.**
 -dontwarn org.bouncycastle.tls.**
 
+# OkHttp includes Native Image build-time substitutions. WP Toolkit ships
+# a regular Temurin JVM, so these optional GraalVM APIs are never used.
+-dontwarn org.graalvm.nativeimage.hosted.**
+-dontwarn com.oracle.svm.core.annotate.**
+
 -keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*,SourceFile,LineNumberTable
