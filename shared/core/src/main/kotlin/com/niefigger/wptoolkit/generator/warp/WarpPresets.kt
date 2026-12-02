@@ -24,10 +24,17 @@ internal class WarpPresets(readAsset: (String) -> String) {
     private fun strings(a: JSONArray) = List(a.length()) { a.getString(it) }
     val clash by lazy { data.getJSONArray("clash").let { a -> List(a.length()) { strings(a.getJSONArray(it)) } } }
     private fun randomString(a: JSONArray, random: Random): String = a.getString(random.nextInt(a.length()))
+    private fun parsePackets(name: String): Map<String, String> =
+        data.getJSONObject("awgVariants").getString(name)
+            .lineSequence().filter { it.contains('=') }
+            .associate { it.substringBefore('=').trim() to it.substringAfter('=').trim() }
+
+    private val quicPackets by lazy { parsePackets("quic") }
+    private val sipPackets by lazy { parsePackets("sip") }
+
     fun awgPackets(variant: WarpConfExporter.Variant): Map<String, String> {
         require(variant != WarpConfExporter.Variant.DOMAIN)
-        return data.getJSONObject("awgVariants").getString(if (variant == WarpConfExporter.Variant.QUIC) "quic" else "sip")
-            .lineSequence().filter { it.contains('=') }.associate { it.substringBefore('=').trim() to it.substringAfter('=').trim() }
+        return if (variant == WarpConfExporter.Variant.QUIC) quicPackets else sipPackets
     }
     fun newSeed(random: Random = Random.Default): Seed {
         val ports = data.getJSONArray("ports")
@@ -40,12 +47,29 @@ internal class WarpPresets(readAsset: (String) -> String) {
         EndpointMode.CUSTOM -> custom.trim().ifEmpty { "162.159.192.1:2408" }
         EndpointMode.RANDOM -> if (seed.prefix == "engage.cloudflareclient.com") "${seed.prefix}:${seed.port}" else "${seed.prefix}${seed.last}:${seed.port}"
     }
+    private fun parseRoutes(raw: String): List<String> =
+        raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
+    private val fullV4 = listOf("0.0.0.0/0")
+    private val fullDual = listOf("0.0.0.0/0", "::/0")
+    private val noLanDual by lazy { parseRoutes(data.getString("nolan")) }
+    private val noLanV4 by lazy { noLanDual.filterNot { ':' in it } }
+    private val serviceRoutes by lazy {
+        siteNames.keys.associateWith { id -> lazy { parseRoutes(sites.getString(id)) } }
+    }
+
     fun allowedIps(ipv6: Boolean, excludeLan: Boolean, selected: Set<String>): List<String> {
-        val raw = when {
-            excludeLan -> data.getString("nolan")
-            selected.isEmpty() -> "0.0.0.0/0, ::/0"
-            else -> siteNames.keys.filter { it in selected }.joinToString(", ") { sites.getString(it) }
+        if (excludeLan) return if (ipv6) noLanDual else noLanV4
+        if (selected.isEmpty()) return if (ipv6) fullDual else fullV4
+        // Keep catalog order, remove duplicates across selected services.
+        return buildList {
+            val seen = mutableSetOf<String>()
+            for ((id, routes) in serviceRoutes) {
+                if (id !in selected) continue
+                for (route in routes.value) {
+                    if ((ipv6 || ':' !in route) && seen.add(route)) add(route)
+                }
+            }
         }
-        return raw.split(',').map { it.trim() }.filter { it.isNotEmpty() && (ipv6 || ':' !in it) }.distinct()
     }
 }

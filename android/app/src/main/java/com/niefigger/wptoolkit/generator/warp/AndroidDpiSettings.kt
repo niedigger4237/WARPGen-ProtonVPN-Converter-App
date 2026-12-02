@@ -7,8 +7,15 @@ import com.niefigger.wptoolkit.generator.warp.DpiStrategyCatalog.Settings
 internal object AndroidDpiSettings {
     private var revision = 0L
     @Synchronized fun revision(): Long = revision
-    fun imported(context: Context) =
-        DpiStrategyCatalog.imported(context.assets.open("generator/byedpi-manager/strategies.tsv").bufferedReader().use { it.readText() })
+    // APK assets cannot change within this process. Keep only the bundled
+    // catalog, never a Context or the user's mutable settings.
+    private var bundled: List<DpiStrategySelector.Strategy>? = null
+
+    @Synchronized
+    fun imported(context: Context): List<DpiStrategySelector.Strategy> =
+        bundled ?: DpiStrategyCatalog.imported(
+            context.assets.open("generator/byedpi-manager/strategies.tsv").bufferedReader().use { it.readText() }
+        ).also { bundled = it }
 
     private fun prefs(context: Context) =
         context.getSharedPreferences("warp_dpi", Context.MODE_PRIVATE)
