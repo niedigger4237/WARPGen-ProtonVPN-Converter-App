@@ -114,8 +114,16 @@ int warp_arguments_prepare(int count, char **tokens, struct warp_arguments *out,
         snprintf(error, WARP_DPI_ERROR_SIZE, "Too many arguments (maximum %d).", WARP_DPI_MAX_ARGS);
         return -1;
     }
+    if (count && !tokens) {
+        snprintf(error, WARP_DPI_ERROR_SIZE, "Missing strategy arguments.");
+        return -1;
+    }
     size_t total = 0, capacity = 3;
     for (int i = 0; i < count; i++) {
+        if (!tokens[i]) {
+            snprintf(error, WARP_DPI_ERROR_SIZE, "Missing strategy argument.");
+            return -1;
+        }
         size_t len = strlen(tokens[i]);
         total += len + 1;
         if (!len || len > WARP_DPI_MAX_TOKEN || total > WARP_DPI_MAX_BYTES) {

@@ -5,7 +5,7 @@ test_dir="$(cd "$(dirname "$0")" && pwd)"
 main_dir="$test_dir/../../main"
 native_dir="$main_dir/cpp/warp_dpi"
 shared_native="$test_dir/../../../../../shared/native"
-catalog="$test_dir/../../../../../shared/core/src/main/kotlin/io/nekohasekai/sagernet/generator/warp/DpiStrategyCatalog.kt"
+catalog="$test_dir/../../../../../shared/core/src/main/kotlin/com/niefigger/wptoolkit/generator/warp/DpiStrategyCatalog.kt"
 output="$(mktemp -d)"
 trap 'rm -rf "$output"' EXIT
 

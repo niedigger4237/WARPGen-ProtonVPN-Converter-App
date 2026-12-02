@@ -63,8 +63,10 @@ Java_com_niefigger_wptoolkit_generator_warp_NativeByeDpi_nativeValidate(
     char error[WARP_DPI_ERROR_SIZE];
     jsize count = (*env)->GetArrayLength(env, arguments);
     char **tokens = copy_tokens(env, arguments, count, error);
-    if ((*env)->ExceptionCheck(env))
+    if ((*env)->ExceptionCheck(env)) {
+        if (tokens) free_tokens(tokens, count);
         return NULL;
+    }
     if (!tokens)
         return (*env)->NewStringUTF(env, error);
     int result = warp_dpi_validate_args(count, tokens, error);
@@ -80,6 +82,10 @@ Java_com_niefigger_wptoolkit_generator_warp_NativeByeDpi_nativeStart(
     char error[WARP_DPI_ERROR_SIZE];
     jsize count = (*env)->GetArrayLength(env, arguments);
     char **tokens = copy_tokens(env, arguments, count, error);
+    if ((*env)->ExceptionCheck(env)) {
+        if (tokens) free_tokens(tokens, count);
+        return 0;
+    }
     if (!tokens)
         return 0;
     void *engine = warp_dpi_start_args(count, tokens);

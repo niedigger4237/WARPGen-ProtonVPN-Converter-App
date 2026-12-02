@@ -326,6 +326,15 @@ int main(void)
         assert(count_entries("/proc/self/fd") == descriptors);
         assert(!warp_dpi_validate_args(0, NULL, error));
     }
+    char *missing_token[] = {"--split", NULL};
+    assert(warp_dpi_validate_args(1, NULL, error));
+    assert(strstr(error, "Missing strategy arguments"));
+    assert(warp_dpi_validate_args(2, missing_token, error));
+    assert(strstr(error, "Missing strategy argument"));
+    assert(!warp_dpi_start_args(1, NULL));
+    assert(!warp_dpi_start_args(2, missing_token));
+    assert(!warp_dpi_validate_args(0, NULL, error));
+    assert(count_entries("/proc/self/fd") == descriptors);
     char *complex[] = {
         "-SZ", "-s1:5:2+sm", "--disorder=2:3:4+he", "-q", "3+nr",
         "--fake-offset", "4", "-f-203", "-Q", "r,o,m=-100", "--fake-sni={sni}",
