@@ -22,7 +22,8 @@ internal object WarpStructuredExporter {
     fun clash(a: WarpRegistration.Account, o: WarpConfExporter.Options,
               number: Int, presets: List<List<String>>): WarpConfExporter.Output {
         require(number in 10..99 && presets.size == 3)
-        require(o.awg3.keys.all { it in ranges })
+        WarpConfigValidation.network(o.mtu, o.keepalive, o.ipv6)
+        val validatedRanges = WarpConfigValidation.ranges(o.awg3)
         val names = presets.indices.map { "Стандартный ${it + 1}" }
         val text = buildString {
             appendLine("warp-common: &warp-common")
@@ -51,11 +52,7 @@ internal object WarpStructuredExporter {
                 appendLine("   jmax: 70")
                 packets.forEachIndexed { k, packet -> appendLine("   i${k + 1}: ${quote(packet)}") }
                 ranges.forEach { (key, yaml) ->
-                    val value = o.awg3[key]?.trim()
-                    if (!value.isNullOrEmpty() && value != "0") {
-                        require(value.matches(Regex("[0-9]+(-[0-9]+)?")))
-                        appendLine("   $yaml: $value")
-                    }
+                    validatedRanges[key]?.let { appendLine("   $yaml: $it") }
                 }
                 if (o.randomTrailers) appendLine("   random-trailers: true")
                 if (o.disableCookies) appendLine("   disable-cookies: true")
@@ -78,6 +75,7 @@ internal object WarpStructuredExporter {
              number: Int, hex: String): WarpConfExporter.Output {
         require(number in 10..99 && hex.isNotEmpty() && hex.length % 2 == 0 &&
             hex.matches(Regex("[0-9a-fA-F]+")))
+        WarpConfigValidation.network(o.mtu, o.keepalive, o.ipv6)
         val allowed = if (o.ipv6) arr("0.0.0.0/0", "::/0") else arr("0.0.0.0/0")
         val peer = obj("allowedIPs" to allowed, "endpoint" to o.endpoint, "publicKey" to a.peerPublicKey)
         o.keepalive?.let { peer.put("keepAlive", it) }

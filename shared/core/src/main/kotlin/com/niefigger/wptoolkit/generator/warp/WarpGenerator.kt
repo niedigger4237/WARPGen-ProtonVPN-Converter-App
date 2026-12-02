@@ -22,22 +22,47 @@ internal class WarpGenerator(readAsset: (String) -> String) {
         val awg3Enabled: Boolean = false,
         val awg31Enabled: Boolean = false,
         val awg3: Map<String, String> = mapOf("ContentPaddingAddition" to "27-97", "MaxHandshakeAttempts" to "18-26", "KeepaliveTimeout" to "9-16", "RejectAfterTime" to "171-196", "RekeyAfterTime" to "116-131", "RekeyTimeout" to "6-9"),
-        val randomTrailers: Boolean = true,
+        val randomTrailers: Boolean = false,
         val disableCookies: Boolean = true,
         val wireSockIp: String = "QUIC",
         val wireSockIb: String = "Chrome"
     )
 
+    fun validate(s: Settings) {
+        WarpConfigValidation.network(s.mtu, s.keepalive, s.ipv6)
+        require(presets.dns.any { it.id == s.dnsId }) { "Unknown DNS preset" }
+        if (s.endpointMode == WarpPresets.EndpointMode.CUSTOM && s.customEndpoint.isNotBlank()) {
+            WarpConfigValidation.endpoint(s.customEndpoint)
+        }
+        if (s.format == Format.WIRESOCK || s.format == Format.XRAY ||
+            (s.format == Format.AWG && s.variant == WarpConfExporter.Variant.DOMAIN)) {
+            if (s.domain.isNotBlank()) WarpConfigValidation.domain(s.domain)
+        }
+        if (s.format == Format.WIRESOCK) {
+            require(s.wireSockIp in listOf("QUIC", "DNS") && s.wireSockIb in listOf("Chrome", "Firefox", "cURL")) {
+                "Invalid WireSock masking options"
+            }
+        }
+        if (s.format == Format.AWG || s.format == Format.WIRESOCK) {
+            require(s.sites.all { it in presets.siteNames }) { "Unknown split tunneling service" }
+            require(presets.allowedIps(s.ipv6, s.excludeLan, s.sites).isNotEmpty()) { "No allowed IP addresses for the selected services" }
+        }
+        if (s.awg3Enabled && (s.format == Format.AWG || s.format == Format.CLASH)) {
+            WarpConfigValidation.ranges(s.awg3)
+        }
+    }
+
     fun render(account: WarpRegistration.Account, seed: WarpPresets.Seed,
                settings: Settings): WarpConfExporter.Output {
         val s = settings
+        validate(s)
         val domain = s.domain.trim().ifEmpty { seed.domain }
         val options = WarpConfExporter.Options(
-            endpoint = presets.endpoint(s.endpointMode, seed, s.customEndpoint),
+            endpoint = WarpConfigValidation.endpoint(presets.endpoint(s.endpointMode, seed, s.customEndpoint)),
             dns = presets.dns.first { it.id == s.dnsId }.addresses,
             allowedIps = presets.allowedIps(s.ipv6, s.excludeLan, s.sites),
             ipv6 = s.ipv6, mtu = s.mtu, keepalive = s.keepalive,
-            noJunk = s.noJunk, awg3 = if (s.awg3Enabled) s.awg3 else emptyMap(),
+            noJunk = s.noJunk, awg3 = if (s.awg3Enabled && (s.format == Format.AWG || s.format == Format.CLASH)) WarpConfigValidation.ranges(s.awg3) else emptyMap(),
             randomTrailers = s.awg31Enabled && s.randomTrailers, disableCookies = s.awg31Enabled && s.disableCookies
         )
         return when (s.format) {

@@ -15,14 +15,12 @@ internal object WarpConfExporter {
         val randomTrailers: Boolean = false,
         val disableCookies: Boolean = false
     )
-    private val rangeKeys = listOf("ContentPaddingAddition", "RekeyAfterTime",
-        "RekeyTimeout", "RejectAfterTime", "KeepaliveTimeout", "MaxHandshakeAttempts")
     private fun single(value: String): String {
         require(value.isNotBlank() && value.none { it == '\r' || it == '\n' || it == '\u0000' })
         return value
     }
     private fun common(account: WarpRegistration.Account, o: Options): MutableList<String> {
-        require(o.mtu in 576..65535 && (o.keepalive == null || o.keepalive in 0..65535))
+        WarpConfigValidation.network(o.mtu, o.keepalive, o.ipv6)
         val addresses = listOf(account.ipv4) + if (o.ipv6) listOf(account.ipv6) else emptyList()
         val dns = o.dns.filter { o.ipv6 || ':' !in it }
         require(dns.isNotEmpty())
@@ -46,11 +44,7 @@ internal object WarpConfExporter {
         val lines = common(account, o)
         lines += "I1 = ${single(i1)}"
         i2?.let { lines += "I2 = ${single(it)}" }
-        require(o.awg3.keys.all { it in rangeKeys })
-        for (key in rangeKeys) {
-            val value = o.awg3[key]?.trim() ?: continue
-            if (value.isEmpty() || value == "0") continue
-            require(value.matches(Regex("[0-9]+(-[0-9]+)?")))
+        for ((key, value) in WarpConfigValidation.ranges(o.awg3)) {
             lines += "$key = $value"
         }
         if (o.randomTrailers) lines += "RandomTrailers = on"

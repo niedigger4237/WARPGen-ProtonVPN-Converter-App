@@ -70,16 +70,29 @@ class WarpViewModelTest {
         assertEquals(listOf(WarpApi.Connection.Direct, WarpApi.Connection.LocalProxy), connections)
     }
 
-    @Test fun renderFailureDoesNotDiscardRegisteredAccount() = runBlocking {
+    @Test fun invalidSettingsNeverRegisterAnAccount() = runBlocking {
         var registrations = 0
         val model = WarpViewModel(::asset, this, registerNetwork = { account(++registrations) })
         model.settings(model.state.value.settings.copy(mtu = 0))
         model.generate()
         val failed = idle(model)
         assertNotNull(failed.error)
-        assertNotNull(failed.accountAddress)
+        assertNull(failed.accountAddress)
         assertNull(failed.output)
+        assertEquals(0, registrations)
         model.settings(failed.settings.copy(mtu = 1280))
+        model.generate()
+        assertNotNull(idle(model).output)
+        assertEquals(1, registrations)
+        model.editConfiguration()
+        model.settings(model.state.value.settings.copy(mtu = 0))
+        model.generate()
+        val invalidEdit = idle(model)
+        assertNotNull(invalidEdit.error)
+        assertNotNull(invalidEdit.accountAddress)
+        assertNull(invalidEdit.output)
+        assertEquals(1, registrations)
+        model.settings(invalidEdit.settings.copy(mtu = 1400))
         model.generate()
         assertNotNull(idle(model).output)
         assertEquals(1, registrations)

@@ -117,7 +117,11 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                     WarpToggle("AWG 3.1", s.awg31Enabled, enabled) { model.settings(s.copy(awg31Enabled = it)) }
                     if (s.awg31Enabled) {
                     WarpToggle("Random trailers", s.randomTrailers, enabled) { model.settings(s.copy(randomTrailers = it)) }
+                    Text("Requires matching server support. Leave off for standard WARP servers.",
+                        style = MaterialTheme.typography.bodySmall)
+
                     WarpToggle("Disable cookies", s.disableCookies, enabled) { model.settings(s.copy(disableCookies = it)) }
+                    Text("Disables local handshake flood protection.", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }

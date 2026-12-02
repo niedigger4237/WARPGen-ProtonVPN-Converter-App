@@ -81,6 +81,12 @@ internal class WarpViewModel(
     private fun render(newSeed: Boolean) {
         val id = ++revision
         val snapshot = mutableState.value
+        try {
+            generator.validate(snapshot.settings)
+        } catch (e: IllegalArgumentException) {
+            mutableState.value = snapshot.copy(error = e.message, output = null)
+            return
+        }
         val existing = account
         val previousSeed = seed
         mutableState.value = snapshot.copy(busy = true, error = null, output = null)
