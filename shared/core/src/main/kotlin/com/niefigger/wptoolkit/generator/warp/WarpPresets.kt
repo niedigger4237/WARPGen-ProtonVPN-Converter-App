@@ -5,7 +5,7 @@ import org.json.JSONObject
 import kotlin.random.Random
 
 internal class WarpPresets(readAsset: (String) -> String) {
-    private val data = JSONObject(readAsset("generator/warp_data.json"))
+    private val data by lazy { JSONObject(readAsset("generator/warp_data.json")) }
     data class Dns(val id: String, val label: String, val addresses: List<String>)
     data class Seed(val port: Int, val prefix: String, val last: Int, val number: Int, val domain: String, val xray: String)
     enum class EndpointMode { RANDOM, ENGAGE, CUSTOM }
@@ -19,10 +19,11 @@ internal class WarpPresets(readAsset: (String) -> String) {
     )
     private val prefixes = listOf("162.159.192.", "162.159.195.", "engage.cloudflareclient.com", "8.6.112.", "8.34.70.", "8.34.146.", "8.35.211.", "8.39.125.", "8.39.204.", "8.39.214.", "8.47.69.", "188.114.96.", "188.114.97.", "188.114.98.", "188.114.99.")
     private val labels = mapOf("youtube" to "YouTube", "discord" to "Discord", "whatsapp" to "WhatsApp", "telegram" to "Telegram", "twitter" to "Twitter", "instagram" to "Instagram", "facebook" to "Facebook", "viber" to "Viber", "itch" to "Itch.io", "rutracker" to "RuTracker", "rutor" to "Rutor", "nnmclub" to "NNMClub", "bestchange" to "BestChange", "animego" to "AnimeGo", "hdrezka" to "HDrezka")
-    private val sites = data.getJSONObject("sites")
-    val siteNames = sites.keys().asSequence().associateWith { labels[it] ?: it }
+    private val sites by lazy { data.getJSONObject("sites") }
+    val siteNames by lazy { sites.keys().asSequence().associateWith { labels[it] ?: it } }
     private fun strings(a: JSONArray) = List(a.length()) { a.getString(it) }
-    val clash = data.getJSONArray("clash").let { a -> List(a.length()) { strings(a.getJSONArray(it)) } }
+    val clash by lazy { data.getJSONArray("clash").let { a -> List(a.length()) { strings(a.getJSONArray(it)) } } }
+    private fun randomString(a: JSONArray, random: Random): String = a.getString(random.nextInt(a.length()))
     fun awgPackets(variant: WarpConfExporter.Variant): Map<String, String> {
         require(variant != WarpConfExporter.Variant.DOMAIN)
         return data.getJSONObject("awgVariants").getString(if (variant == WarpConfExporter.Variant.QUIC) "quic" else "sip")
@@ -32,7 +33,7 @@ internal class WarpPresets(readAsset: (String) -> String) {
         val ports = data.getJSONArray("ports")
         return Seed(ports.getInt(random.nextInt(ports.length())), prefixes.random(random),
             random.nextInt(1, 11), random.nextInt(10, 100),
-            strings(data.getJSONArray("domains")).random(random), strings(data.getJSONArray("xray")).random(random))
+            randomString(data.getJSONArray("domains"), random), randomString(data.getJSONArray("xray"), random))
     }
     fun endpoint(mode: EndpointMode, seed: Seed, custom: String = "") = when (mode) {
         EndpointMode.ENGAGE -> "engage.cloudflareclient.com:2408"

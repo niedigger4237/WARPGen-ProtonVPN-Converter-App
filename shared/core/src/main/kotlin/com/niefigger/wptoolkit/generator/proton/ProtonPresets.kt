@@ -6,12 +6,12 @@ import org.json.JSONObject
 import kotlin.random.Random
 
 internal class ProtonPresets(readAsset: (String) -> String) {
-    private val packets = readAsset("generator/proton_i1.json").let {
-        val a = JSONArray(it)
+    private val packets by lazy {
+        val a = JSONArray(readAsset("generator/proton_i1.json"))
         List(a.length()) { n -> a.getString(n) }
     }
-    private val domains = readAsset("generator/warp_data.json").let {
-        val a = JSONObject(it).getJSONArray("domains")
+    private val domains by lazy {
+        val a = JSONObject(readAsset("generator/warp_data.json")).getJSONArray("domains")
         List(a.length()) { n -> a.getString(n) }
     }
 

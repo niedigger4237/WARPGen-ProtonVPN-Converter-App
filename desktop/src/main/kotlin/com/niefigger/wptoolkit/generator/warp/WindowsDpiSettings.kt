@@ -8,7 +8,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal class WindowsDpiSettings(private val directory: Path, readAsset: (String) -> String) {
-    val imported = DpiStrategyCatalog.imported(readAsset("generator/byedpi-manager/strategies.tsv"))
+    val imported by lazy { DpiStrategyCatalog.imported(readAsset("generator/byedpi-manager/strategies.tsv")) }
     private val file = directory.resolve("warp-dpi.json")
     private var revision = 0L
     @Synchronized fun revision(): Long = revision

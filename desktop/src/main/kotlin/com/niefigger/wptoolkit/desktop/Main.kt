@@ -41,7 +41,7 @@ fun main() = application {
         val dpiSettings = remember { WindowsDpiSettings(PortableSettings.dataDirectory(System.getProperty("jpackage.app-path"), Path.of(System.getProperty("user.dir"))), ::asset) }
         val dpi = remember(dpiSettings) { WindowsDpiTransport(dpiSettings) }
         val model = remember(scope, dpi) { WarpViewModel(::asset, scope, dpi::register) }
-        val presets = remember { ProtonPresets(::asset) }
+        val presets by remember { lazy { ProtonPresets(::asset) } }
         var sources by remember { mutableStateOf<List<ProtonParser.Source>>(emptyList()) }
         var tab by remember { mutableStateOf(0) }
         var message by remember { mutableStateOf("") }

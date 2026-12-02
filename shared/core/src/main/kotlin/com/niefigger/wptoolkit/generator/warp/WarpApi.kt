@@ -39,7 +39,7 @@ object WarpApi {
         .followRedirects(false)
         .followSslRedirects(false)
 
-    private val base = clientBuilder().build()
+    private val base by lazy { clientBuilder().build() }
 
     fun request(method: String, endpoint: String, body: JSONObject?, token: String?,
                 connection: Connection): JSONObject {
