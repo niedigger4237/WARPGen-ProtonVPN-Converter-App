@@ -25,7 +25,7 @@ dependencies {
 
 compose.desktop {
     application {
-        mainClass = "com.local.protonawg.desktop.MainKt"
+        mainClass = "com.niefigger.wptoolkit.desktop.MainKt"
         nativeDistributions {
             packageName = "WPToolkit"
             packageVersion = providers.environmentVariable("DESKTOP_PACKAGE_VERSION").orElse("2.0.0").get()

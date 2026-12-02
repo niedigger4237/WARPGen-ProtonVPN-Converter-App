@@ -19,4 +19,4 @@ dependencyResolutionManagement {
         }
     }
 }
-rootProject.name = "WarpProtonDesktop"
+rootProject.name = "WPToolkitDesktop"

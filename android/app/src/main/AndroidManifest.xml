@@ -7,7 +7,7 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="WP Toolkit"
-        android:theme="@style/Theme.WarpProton">
+        android:theme="@style/Theme.WPToolkit">
         <activity
             android:name=".ConverterActivity"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout"

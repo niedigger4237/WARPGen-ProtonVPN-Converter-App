@@ -35,31 +35,31 @@ done:
     return result;
 }
 
-JNIEXPORT jint JNICALL Java_io_nekohasekai_sagernet_generator_warp_WindowsCiadpiDll_nativeStart
+JNIEXPORT jint JNICALL Java_com_niefigger_wptoolkit_generator_warp_WindowsCiadpiDll_nativeStart
   (JNIEnv *env, jclass cls, jobjectArray args) {
     (void)cls;
     return with_args(env, args, 1);
 }
 
-JNIEXPORT jboolean JNICALL Java_io_nekohasekai_sagernet_generator_warp_WindowsCiadpiDll_nativeSupports
+JNIEXPORT jboolean JNICALL Java_com_niefigger_wptoolkit_generator_warp_WindowsCiadpiDll_nativeSupports
   (JNIEnv *env, jclass cls, jobjectArray args) {
     (void)cls;
     return with_args(env, args, 0) == 1 ? JNI_TRUE : JNI_FALSE;
 }
 
-JNIEXPORT jint JNICALL Java_io_nekohasekai_sagernet_generator_warp_WindowsCiadpiDll_nativeValidate
+JNIEXPORT jint JNICALL Java_com_niefigger_wptoolkit_generator_warp_WindowsCiadpiDll_nativeValidate
   (JNIEnv *env, jclass cls, jobjectArray args) {
     (void)cls;
     return with_args(env, args, 2);
 }
 
-JNIEXPORT jint JNICALL Java_io_nekohasekai_sagernet_generator_warp_WindowsCiadpiDll_nativeStop
+JNIEXPORT jint JNICALL Java_com_niefigger_wptoolkit_generator_warp_WindowsCiadpiDll_nativeStop
   (JNIEnv *env, jclass cls) {
     (void)env; (void)cls;
     return ciadpi_stop();
 }
 
-JNIEXPORT jboolean JNICALL Java_io_nekohasekai_sagernet_generator_warp_WindowsCiadpiDll_nativeRunning
+JNIEXPORT jboolean JNICALL Java_com_niefigger_wptoolkit_generator_warp_WindowsCiadpiDll_nativeRunning
   (JNIEnv *env, jclass cls) {
     (void)env; (void)cls;
     return ciadpi_running() ? JNI_TRUE : JNI_FALSE;

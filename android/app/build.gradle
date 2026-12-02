@@ -12,7 +12,7 @@ def localVersion = providers.exec {
 }.standardOutput.asText.map { new groovy.json.JsonSlurper().parseText(it) }
 
 android {
-    namespace 'com.local.protonawg'
+    namespace 'com.niefigger.wptoolkit'
     compileSdk 35
     defaultConfig {
         applicationId 'com.niefigger.convgen'
