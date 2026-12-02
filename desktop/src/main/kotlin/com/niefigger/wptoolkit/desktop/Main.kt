@@ -39,7 +39,7 @@ fun main() = application {
         var tab by remember { mutableStateOf(0) }
         var message by remember { mutableStateOf("") }
         val dark = isSystemInDarkTheme()
-        val files = DesktopFiles(window, scope, { sources = it }, { message = it })
+        val files = remember(window, scope) { DesktopFiles(window, scope, { sources = it }, { message = it }) }
         MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
             Surface(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxSize()) {
