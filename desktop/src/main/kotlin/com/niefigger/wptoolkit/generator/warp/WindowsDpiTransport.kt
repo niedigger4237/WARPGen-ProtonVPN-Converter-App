@@ -11,7 +11,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import java.io.IOException
 import org.json.JSONObject
-import java.util.concurrent.CancellationException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -247,36 +246,6 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
             } finally {
                 engine.close()
                 log.write("Session closed; native=${engine.status()}")
-            }
-        }
-    }
-
-    private class RegistrationCalls {
-        @Volatile private var cancelled = false
-        private var active: Call? = null
-
-        fun checkCancelled() {
-            if (cancelled) throw CancellationException()
-        }
-
-        fun cancel() {
-            val call = synchronized(this) {
-                cancelled = true
-                active
-            }
-            call?.cancel()
-        }
-
-        fun <T> execute(call: Call, read: (okhttp3.Response) -> T): T {
-            synchronized(this) {
-                checkCancelled()
-                active = call
-            }
-            try {
-                return call.execute().use(read)
-            } finally {
-                synchronized(this) { active = null }
-                checkCancelled()
             }
         }
     }

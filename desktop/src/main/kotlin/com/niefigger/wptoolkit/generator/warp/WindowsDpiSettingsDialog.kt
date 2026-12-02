@@ -10,15 +10,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.util.UUID
 
 @Composable
 internal fun WindowsDpiSettingsDialog(store: WindowsDpiSettings, dismiss: () -> Unit) {
     val imported = remember(store) { store.imported }
-    var settings by remember(store) { mutableStateOf(store.settings()) }
+    val settingsState = remember(store) { mutableStateOf(store.settings()) }
+    var settings by settingsState
     var tlsMode by remember(store) { mutableStateOf(store.tlsMode()) }
     var httpMode by remember(store) { mutableStateOf(store.httpMode()) }
     var saveError by remember { mutableStateOf<String?>(null) }
@@ -74,44 +71,7 @@ internal fun WindowsDpiSettingsDialog(store: WindowsDpiSettings, dismiss: () -> 
                 TextButton(onClick = { forgetOnSave = true }, enabled = !forgetOnSave) {
                     Text(if (forgetOnSave) "History will be cleared on save" else "Clear strategy history on save")
                 }
-                OutlinedTextField(
-                    search, { search = it }, label = { Text("Search strategies") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth()
-                )
-                listOf("Built-in strategies" to DpiStrategyCatalog.strategies, "ByeDPIManager strategies" to imported)
-                    .forEach { (title, group) ->
-                        StrategyGroup(title, group.size, search, setAll = { enabled ->
-                            val ids = group.map { it.id }.toSet()
-                            settings = settings.copy(disabled =
-                                if (enabled) settings.disabled - ids else settings.disabled + ids)
-                        }) {
-                            group.filter { matches(search, it.name, it.arguments.joinToString(" ")) }.forEach { entry ->
-                                StrategyCard(entry.name, entry.arguments.joinToString(" "), entry.id !in settings.disabled, {
-                                    settings = settings.copy(disabled =
-                                        if (it) settings.disabled - entry.id else settings.disabled + entry.id)
-                                })
-                            }
-                        }
-                    }
-                StrategyGroup("Custom strategies", settings.custom.size, search, initiallyExpanded = true, setAll = { enabled ->
-                    settings = settings.copy(custom = settings.custom.map { it.copy(enabled = enabled) })
-                }) {
-                    settings.custom.filter { matches(search, it.name, it.args) }.forEach { item ->
-                        StrategyCard(item.name, item.args, item.enabled, { enabled ->
-                            settings = settings.copy(custom = settings.custom.map {
-                                if (it.id == item.id) it.copy(enabled = enabled) else it
-                            })
-                        }) {
-                            TextButton(onClick = { editing = item }) { Text("Edit") }
-                            TextButton(onClick = {
-                                settings = settings.copy(custom = settings.custom.filterNot { it.id == item.id })
-                            }) { Text("Delete") }
-                        }
-                    }
-                    OutlinedButton(onClick = {
-                        editing = DpiStrategyCatalog.Custom("custom-" + UUID.randomUUID(), "", "")
-                    }) { Text("Add strategy") }
-                }
+                DpiStrategyEditor(settingsState, imported, search, { search = it }, { editing = it })
                 TextButton(onClick = { confirmReset = true }) { Text("Reset to defaults") }
             }
         },
@@ -145,7 +105,7 @@ internal fun WindowsDpiSettingsDialog(store: WindowsDpiSettings, dismiss: () -> 
     }
     editing?.let { item ->
         key(item.id) {
-            CustomStrategyDialog(item, { editing = null }) { updated ->
+            CustomStrategyDialog(item, { editing = null }, WindowsCiadpiDll::validate) { updated ->
                 val existing = settings.custom.any { it.id == updated.id }
                 settings = settings.copy(custom = if (existing) {
                     settings.custom.map { if (it.id == updated.id) updated else it }
@@ -154,107 +114,4 @@ internal fun WindowsDpiSettingsDialog(store: WindowsDpiSettings, dismiss: () -> 
             }
         }
     }
-}
-
-private fun matches(search: String, name: String, arguments: String) =
-    name.contains(search.trim(), ignoreCase = true) || arguments.contains(search.trim(), ignoreCase = true)
-
-@Composable
-private fun StrategyGroup(
-    title: String,
-    count: Int,
-    search: String,
-    initiallyExpanded: Boolean = false,
-    setAll: (Boolean) -> Unit,
-    content: @Composable () -> Unit
-) {
-    var expanded by remember { mutableStateOf(initiallyExpanded) }
-    TextButton(onClick = { expanded = !expanded }) { Text("$title ($count)") }
-    if (expanded || search.isNotBlank()) {
-        if (count > 0) {
-            Row {
-                TextButton(onClick = { setAll(true) }) { Text("Enable all") }
-                TextButton(onClick = { setAll(false) }) { Text("Disable all") }
-            }
-        }
-        content()
-    }
-}
-
-@Composable
-private fun StrategyToggle(name: String, enabled: Boolean, toggle: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(name, Modifier.weight(1f))
-        Switch(enabled, onCheckedChange = toggle)
-    }
-}
-
-@Composable
-private fun StrategyCard(
-    name: String,
-    arguments: String,
-    enabled: Boolean,
-    toggle: (Boolean) -> Unit,
-    actions: (@Composable RowScope.() -> Unit)? = null
-) {
-    ElevatedCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp)) {
-            StrategyToggle(name, enabled, toggle)
-            Text(arguments.ifBlank { "No arguments" }, style = MaterialTheme.typography.bodySmall)
-            if (actions != null) Row(content = actions)
-        }
-    }
-}
-
-@Composable
-private fun CustomStrategyDialog(
-    item: DpiStrategyCatalog.Custom,
-    dismiss: () -> Unit,
-    save: (DpiStrategyCatalog.Custom) -> Unit
-) {
-    var name by remember { mutableStateOf(item.name) }
-    var arguments by remember { mutableStateOf(item.args) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var validating by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text("Custom strategy") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text("Name") }, enabled = !validating, singleLine = true)
-                OutlinedTextField(
-                    arguments, { arguments = it; error = null },
-                    label = { Text("ByeDPI arguments") }, enabled = !validating, isError = error != null,
-                    supportingText = { error?.let { Text(it) } }
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = !validating && name.isNotBlank() && arguments.isNotBlank(), onClick = {
-                validating = true
-                scope.launch {
-                    try {
-                        error = withContext(Dispatchers.Default) {
-                            try {
-                                val tokens = DpiStrategyArguments.tokenize(arguments)
-                                WindowsCiadpiDll.validate(tokens)
-                            } catch (e: IllegalArgumentException) {
-                                e.message ?: "Invalid ByeDPI arguments."
-                            } catch (e: java.io.IOException) {
-                                e.message ?: "ByeDPI validation is unavailable."
-                            } catch (e: IllegalStateException) {
-                                e.message ?: "ByeDPI validation is unavailable."
-                            }
-                        }
-                        if (error == null) save(item.copy(name = name.trim(), args = arguments.trim()))
-                    } finally {
-                        validating = false
-                    }
-                }
-            }) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } }
-    )
 }

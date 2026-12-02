@@ -24,12 +24,7 @@ internal class WindowsDpiSettings(private val directory: Path, readAsset: (Strin
         } finally { Files.deleteIfExists(temp) }
     }
     private fun decode(p: JSONObject): DpiStrategyCatalog.Settings {
-        val array = p.optJSONArray("custom") ?: JSONArray()
-        val custom = (0 until array.length()).mapNotNull {
-            val item = array.optJSONObject(it) ?: return@mapNotNull null
-            val id = item.optString("id").takeIf(String::isNotBlank) ?: return@mapNotNull null
-            DpiStrategyCatalog.Custom(id, item.optString("name"), item.optString("args"), item.optBoolean("enabled", true))
-        }
+        val custom = DpiSettingsCodec.decodeCustom(p.optJSONArray("custom"))
         val disabled = p.optJSONArray("disabled") ?: JSONArray()
         return DpiStrategyCatalog.Settings(p.optInt("timeout", 6).coerceIn(1, 120), custom,
             p.optBoolean("remember_successful", true),
@@ -76,8 +71,7 @@ internal class WindowsDpiSettings(private val directory: Path, readAsset: (Strin
         val old = read()
         val previous = decode(old)
         val preferred = old.takeIf { hasCurrentBackend(it) }?.optString("strategy")?.takeIf(String::isNotBlank)
-        val array = JSONArray()
-        updated.custom.forEach { array.put(JSONObject().put("id", it.id).put("name", it.name).put("args", it.args).put("enabled", it.enabled)) }
+        val array = DpiSettingsCodec.encodeCustom(updated.custom)
         val json = JSONObject().put("timeout", updated.timeout).put("custom", array)
             .put("tls_provider", tlsMode.name)
             .put("http_mode", httpMode.name)

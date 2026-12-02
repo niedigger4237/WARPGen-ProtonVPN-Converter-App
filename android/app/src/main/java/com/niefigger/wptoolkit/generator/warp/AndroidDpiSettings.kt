@@ -2,8 +2,6 @@ package com.niefigger.wptoolkit.generator.warp
 
 import android.content.Context
 import org.json.JSONArray
-import org.json.JSONObject
-import com.niefigger.wptoolkit.generator.warp.DpiStrategyCatalog.Custom
 import com.niefigger.wptoolkit.generator.warp.DpiStrategyCatalog.Settings
 
 internal object AndroidDpiSettings {
@@ -16,12 +14,7 @@ internal object AndroidDpiSettings {
     fun settings(context: Context): Settings {
         val p = prefs(context)
         val array = runCatching { JSONArray(p.getString("custom", "[]") ?: "[]") }.getOrNull()
-        val custom = (0 until (array?.length() ?: 0)).mapNotNull { index ->
-            val item = array?.optJSONObject(index) ?: return@mapNotNull null
-            val id = item.optString("id")
-            if (id.isEmpty()) return@mapNotNull null
-            Custom(id, item.optString("name"), item.optString("args"), item.optBoolean("enabled", true))
-        }
+        val custom = DpiSettingsCodec.decodeCustom(array)
         return Settings(
             p.getInt("timeout", 6).coerceIn(1, 120),
             custom,
@@ -36,11 +29,7 @@ internal object AndroidDpiSettings {
         val prefs = prefs(context)
         val previous = settings(context)
         val preferred = prefs.getString("strategy", null)
-        val array = JSONArray()
-        updated.custom.forEach {
-            array.put(JSONObject().put("id", it.id).put("name", it.name)
-                .put("args", it.args).put("enabled", it.enabled))
-        }
+        val array = DpiSettingsCodec.encodeCustom(updated.custom)
         val edit = prefs.edit().putInt("timeout", updated.timeout).putString("custom", array.toString())
             .putBoolean("remember_successful", updated.rememberSuccessful)
             .putStringSet("disabled", updated.disabled)

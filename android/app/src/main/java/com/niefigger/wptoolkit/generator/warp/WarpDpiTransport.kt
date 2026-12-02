@@ -6,14 +6,12 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import okhttp3.Call
 import okhttp3.ConnectionPool
 import okhttp3.Dns
 import okhttp3.OkHttpClient
 import java.net.InetAddress
 import java.net.Proxy
 import java.net.UnknownHostException
-import java.util.concurrent.CancellationException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -108,36 +106,6 @@ internal class WarpDpiTransport(private val context: Context) {
                 client.dispatcher.executorService.shutdown()
             } finally {
                 engine.close()
-            }
-        }
-    }
-
-    private class RegistrationCalls {
-        @Volatile private var cancelled = false
-        private var active: Call? = null
-
-        fun checkCancelled() {
-            if (cancelled) throw CancellationException()
-        }
-
-        fun cancel() {
-            val call = synchronized(this) {
-                cancelled = true
-                active
-            }
-            call?.cancel()
-        }
-
-        fun <T> execute(call: Call, read: (okhttp3.Response) -> T): T {
-            synchronized(this) {
-                checkCancelled()
-                active = call
-            }
-            try {
-                return call.execute().use(read)
-            } finally {
-                synchronized(this) { active = null }
-                checkCancelled()
             }
         }
     }
