@@ -1,5 +1,7 @@
 package com.niefigger.wptoolkit.generator.proton
 
+import com.niefigger.wptoolkit.generator.warp.WarpConfigValidation
+
 internal object ProtonConfExporter {
     enum class Format { AWG, WIRESOCK, CLASH, XRAY }
     enum class Junk { LIGHT, HEAVY, CUSTOM }
@@ -40,22 +42,53 @@ internal object ProtonConfExporter {
         require(o.port == null || o.port in 1..65535) { "Invalid endpoint port" }
         require(o.mtu == null || o.mtu in 576..65535) { "Invalid MTU" }
         require(o.keepalive == null || o.keepalive in 0..65535)
-        require(o.jc in 0..128 && o.jmin in 0..65534 && o.jmax in 0..65535)
+        if (o.junk == Junk.CUSTOM && !o.noJunk) {
+            require(o.jc in 0..128) { "Jc must be between 0 and 128" }
+            require(o.jmin in 0..65535 && o.jmax in o.jmin..65535) { "Jmin must not exceed Jmax" }
+        }
         require(o.i.size == 5)
-        require(o.ranges.keys.all { it in rangeKeys })
-        require(o.ranges.values.all { it.isBlank() || it.matches(Regex("[0-9]+(-[0-9]+)?")) })
+        if (o.awg3 && o.format != Format.XRAY) WarpConfigValidation.ranges(o.ranges)
     }
     internal fun awg(p: ProtonParser.Config, o: Options): Map<String, String> {
         val (jc, min, max) = when (o.junk) {
             Junk.LIGHT -> Triple(3, 1, 3)
             Junk.HEAVY -> Triple(30, 10, 30)
-            Junk.CUSTOM -> Triple(o.jc, o.jmin, maxOf(o.jmax, o.jmin + 1))
+            Junk.CUSTOM -> if (o.noJunk) Triple(0, 1, 3) else Triple(o.jc, o.jmin, o.jmax)
         }
         val result = linkedMapOf("jc" to jc.toString(), "jmin" to min.toString(),
-            "jmax" to max.toString(), "s1" to "0", "s2" to "0",
-            "h1" to "1", "h2" to "2", "h3" to "3", "h4" to "4")
-        result.keys.toList().forEach { key -> p.awg[key]?.let { result[key] = single(it) } }
+            "jmax" to max.toString())
+        // Junk and signature packets are client-side choices; padding/header
+        // settings must match the server, so keep them from the source.
+        require(p.awg["headerprotectionkey"].isNullOrBlank()) {
+            "Source HeaderProtectionKey is not supported by this converter"
+        }
+        require(p.awg["randomtrailers"].isNullOrBlank() ||
+            p.awg["randomtrailers"]?.lowercase(java.util.Locale.ROOT) in listOf("off", "false", "0")) {
+            "Source RandomTrailers requires matching server support and cannot be converted"
+        }
+        for (n in 1..4) {
+            result["s$n"] = ProtonAwgValidation.padding(p.awg["s$n"] ?: "0", "S$n")
+        }
+        val headers = (1..4).map { n ->
+            ProtonAwgValidation.header(p.awg["h$n"] ?: n.toString(), "H$n")
+        }
+        for (i in headers.indices) for (j in i + 1 until headers.size) {
+            require(headers[i].last < headers[j].first || headers[j].last < headers[i].first) {
+                "H1-H4 header ranges must not overlap"
+            }
+        }
+        headers.forEachIndexed { i, h ->
+            result["h${i + 1}"] = if (h.first == h.last) h.first.toString() else "${h.first}-${h.last}"
+        }
         if (o.noJunk) result["jc"] = "0"
+        if (o.format == Format.WIRESOCK && !o.noJunk) {
+            require(min in 0..1280 && max in 0..1280) { "WireSock junk sizes must be between 0 and 1280" }
+        }
+        if (o.format == Format.XRAY) {
+            require((1..4).all { result["s$it"] == "0" && result["h$it"] == it.toString() }) {
+                "Xray cannot preserve custom AmneziaWG padding or headers"
+            }
+        }
         return result
     }
     internal fun port(p: ProtonParser.Config, o: Options): Int = o.port ?: p.port
@@ -65,7 +98,20 @@ internal object ProtonConfExporter {
     internal fun endpoint(p: ProtonParser.Config, o: Options): String =
         (if (':' in p.host) "[${single(p.host)}]" else single(p.host)) + ":" + port(p, o)
 
-    internal fun i1(o: Options): String = single(o.i.first().ifBlank { o.defaultI1 })
+    internal fun signatures(p: ProtonParser.Config, o: Options): List<String> =
+        o.i.mapIndexed { n, value ->
+            val chosen = value.ifBlank { p.awg["i${n + 1}"].orEmpty() }
+                .ifBlank { if (n == 0) o.defaultI1 else "" }
+            if (chosen.isBlank()) "" else ProtonAwgValidation.signature(chosen, "I${n + 1}")
+        }.also { require(it.first().isNotBlank()) { "Missing I1 signature" } }
+
+    internal fun xrayI1(p: ProtonParser.Config, o: Options): String {
+        val value = o.i.first().ifBlank { p.awg["i1"].orEmpty() }.ifBlank { o.defaultI1 }
+        require((2..5).all { p.awg["i$it"].isNullOrBlank() }) {
+            "Xray cannot preserve source I2-I5 signatures"
+        }
+        return ProtonAwgValidation.staticHex(value)
+    }
 
     fun export(p: ProtonParser.Config, o: Options, index: Int = 0): Output {
         validate(o)
@@ -75,19 +121,20 @@ internal object ProtonConfExporter {
             "PrivateKey = ${single(p.privateKey)}",
             "Address = ${p.addresses.joinToString(", ", transform = ::single)}")
         if (p.dns.isNotEmpty()) lines += "DNS = ${p.dns.joinToString(", ", transform = ::single)}"
-        lines += listOf("MTU = ${mtu(p, o)}", "S1 = 0", "S2 = 0")
-        listOf("jc", "jmin", "jmax", "h1", "h2", "h3", "h4").zip(
-            listOf("Jc", "Jmin", "Jmax", "H1", "H2", "H3", "H4")).forEach { (key, label) ->
+        lines += "MTU = ${mtu(p, o)}"
+        listOf("jc", "jmin", "jmax", "s1", "s2", "s3", "s4", "h1", "h2", "h3", "h4").zip(
+            listOf("Jc", "Jmin", "Jmax", "S1", "S2", "S3", "S4", "H1", "H2", "H3", "H4")).forEach { (key, label) ->
             lines += "$label = ${a.getValue(key)}"
         }
         if (o.format == Format.AWG) {
-            lines += "I1 = ${i1(o)}"
-            o.i.drop(1).forEachIndexed { n, value -> if (value.isNotBlank()) lines += "I${n + 2} = ${single(value)}" }
+            signatures(p, o).forEachIndexed { n, value ->
+                if (value.isNotBlank()) lines += "I${n + 1} = $value"
+            }
         } else {
             lines += listOf("Id = ${single(o.wsDomain)}", "Ip = ${single(o.wsIp)}", "Ib = ${single(o.wsBrowser)}")
         }
-        if (o.awg3) rangeKeys.forEach { key ->
-            o.ranges[key]?.takeIf { it.isNotBlank() }?.let { lines += "$key = $it" }
+        if (o.awg3) WarpConfigValidation.ranges(o.ranges).forEach { (key, value) ->
+            lines += "$key = $value"
         }
         if (o.awg31) lines += "DisableCookies = on"
         lines += listOf("", "[Peer]", "PublicKey = ${single(p.publicKey)}")

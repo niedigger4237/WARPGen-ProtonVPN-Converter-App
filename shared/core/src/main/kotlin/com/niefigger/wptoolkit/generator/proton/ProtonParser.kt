@@ -24,7 +24,9 @@ internal object ProtonParser {
     ) {
         override fun toString() = "Config(redacted)"
     }
-    private val awgKeys = listOf("jc", "jmin", "jmax", "s1", "s2", "h1", "h2", "h3", "h4")
+    private val awgKeys = listOf("jc", "jmin", "jmax", "s1", "s2", "s3", "s4",
+        "h1", "h2", "h3", "h4", "i1", "i2", "i3", "i4", "i5",
+        "headerprotectionkey", "randomtrailers")
 
     private val interfaceLists = setOf("address", "dns")
     private val peerLists = setOf("allowedips")

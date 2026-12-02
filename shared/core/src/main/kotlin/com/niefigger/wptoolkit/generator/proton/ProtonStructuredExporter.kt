@@ -2,6 +2,7 @@ package com.niefigger.wptoolkit.generator.proton
 
 import org.json.JSONObject
 import org.json.JSONArray
+import com.niefigger.wptoolkit.generator.warp.WarpConfigValidation
 import com.niefigger.wptoolkit.generator.proton.ProtonConfExporter as Conf
 
 internal object ProtonStructuredExporter {
@@ -41,11 +42,14 @@ internal object ProtonStructuredExporter {
             Conf.keepalive(p, o)?.let { lines += "  persistent-keepalive: $it" }
             lines += listOf("  udp: true", "  mtu: ${Conf.mtu(p, o)}", "  remote-dns-resolve: true",
                 "  dns: [${p.dns.joinToString(", ", transform = ::quote)}]", "  amnezia-wg-option:", "    version: 3")
-            Conf.awg(p, o).forEach { (key, value) -> lines += "    $key: ${numeric(value)}" }
-            lines += "    i1: ${quote(Conf.i1(o))}"
-            o.i.drop(1).forEachIndexed { i, v -> if (v.isNotBlank()) lines += "    i${i + 2}: ${quote(v)}" }
-            if (o.awg3) Conf.rangeKeys.forEach { key ->
-                o.ranges[key]?.takeIf { it.isNotBlank() }?.let { lines += "    ${yamlKey(key)}: ${numeric(it)}" }
+            Conf.awg(p, o.copy(format = Conf.Format.CLASH)).forEach { (key, value) ->
+                lines += "    $key: ${if ('-' in value) quote(value) else numeric(value)}"
+            }
+            Conf.signatures(p, o).forEachIndexed { i, v ->
+                if (v.isNotBlank()) lines += "    i${i + 1}: ${quote(v)}"
+            }
+            if (o.awg3) WarpConfigValidation.ranges(o.ranges).forEach { (key, value) ->
+                lines += "    ${yamlKey(key)}: ${numeric(value)}"
             }
             if (o.awg31) lines += "    disable-cookies: true"
             lines += ""
@@ -64,13 +68,12 @@ internal object ProtonStructuredExporter {
 
     fun xray(p: ProtonParser.Config, o: Conf.Options, index: Int): Conf.Output {
         Conf.validate(o)
-        val a = Conf.awg(p, o)
-        val hex = Regex("0x([0-9a-fA-F]+)").find(Conf.i1(o))?.groupValues?.get(1).orEmpty()
-        require(hex.isNotEmpty() && hex.length % 2 == 0) { "Xray requires a hexadecimal I1 packet" }
-        val count = a.getValue("jc").toIntOrNull() ?: error("Invalid Jc")
+        val a = Conf.awg(p, o.copy(format = Conf.Format.XRAY))
+        val hex = Conf.xrayI1(p, o)
+        val count = a.getValue("jc").toIntOrNull() ?: throw IllegalArgumentException("Invalid Jc")
         require(count in 0..128) { "Jc out of range" }
-        val min = a.getValue("jmin").toIntOrNull() ?: error("Invalid Jmin")
-        val max = a.getValue("jmax").toIntOrNull() ?: error("Invalid Jmax")
+        val min = a.getValue("jmin").toIntOrNull() ?: throw IllegalArgumentException("Invalid Jmin")
+        val max = a.getValue("jmax").toIntOrNull() ?: throw IllegalArgumentException("Invalid Jmax")
         require(min in 0..65535 && max in min..65535)
         val noises = JSONArray().put(obj("delay" to "1-2", "packet" to hex, "type" to "hex"))
         repeat(count) { noises.put(obj("delay" to "1-3", "packet" to "$min-$max", "type" to "rand")) }

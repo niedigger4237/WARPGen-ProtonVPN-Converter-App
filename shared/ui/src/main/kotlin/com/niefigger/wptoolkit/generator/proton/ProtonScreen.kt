@@ -110,7 +110,7 @@ internal fun ProtonScreen(
                             change(s.copy(i = s.i.toMutableList().apply { set(index, v) }))
                         }
                     }
-                    Text("Empty I1 uses the bundled QUIC packet.", style = MaterialTheme.typography.bodySmall)
+                    Text("Empty signature fields use the source values; if I1 is absent, the bundled packet is used.", style = MaterialTheme.typography.bodySmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { change(presets.randomI1(s)) }, enabled = !busy) { Text("Randomize") }
                         TextButton(onClick = { domainDialog = true }, enabled = !busy) { Text("From domain") }
@@ -119,6 +119,9 @@ internal fun ProtonScreen(
             }
             if (s.format != Conf.Format.XRAY) {
                 ProtonCard("Advanced obfuscation") {
+                    if (s.format == Conf.Format.WIRESOCK) {
+                        Text("AWG 3.x options require a compatible WireSock version.", style = MaterialTheme.typography.bodySmall)
+                    }
                     ProtonToggle("AWG 3.0", s.awg3, !busy) { change(s.copy(awg3 = it)) }
                     if (s.awg3) {
                         Conf.rangeKeys.forEach { key ->
