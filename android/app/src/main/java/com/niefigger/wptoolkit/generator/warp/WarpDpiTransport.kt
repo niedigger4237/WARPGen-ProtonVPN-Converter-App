@@ -98,11 +98,20 @@ internal class WarpDpiTransport(private val context: Context) {
                 .writeTimeout(seconds, TimeUnit.SECONDS)
                 .callTimeout(seconds, TimeUnit.SECONDS)
                 .build()
-            WarpRateLimit.shared.check()
-            val call = probeClient.newCall(WarpApi.buildRequest("GET", "reg", null, null))
-            return calls.execute(call) {
-                WarpApi.checkRateLimit(it)
-                it.code in 200..499
+            return DpiProbe.repeat(calls::checkCancelled) {
+                WarpRateLimit.shared.check()
+                // Use a fresh private stream for each read-only probe.
+                val request = WarpApi.buildRequest("GET", "reg", null, null).newBuilder()
+                    .header("Connection", "close")
+                    .build()
+                calls.execute(probeClient.newCall(request)) { response ->
+                    WarpApi.checkRateLimit(response)
+                    if (!DpiProbe.acceptableStatus(response.code)) false
+                    else {
+                        DpiResponse.read(response) {}
+                        true
+                    }
+                }
             }
         }
 

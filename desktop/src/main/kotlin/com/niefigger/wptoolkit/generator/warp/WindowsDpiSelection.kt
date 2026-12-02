@@ -10,14 +10,8 @@ internal object WindowsDpiSelection {
 
     // Known API GET returns 404. Reject redirects, authentication/permission
     // errors, rate limits, and unrelated 4xx; no registration is performed.
-    fun acceptableProbeStatus(code: Int): Boolean = code in 200..299 || code == 404 || code == 405
+    fun acceptableProbeStatus(code: Int): Boolean = DpiProbe.acceptableStatus(code)
 
-    fun repeatProbe(checkCancelled: () -> Unit, probe: (Int) -> Boolean): Boolean {
-        for (attempt in 1..2) {
-            checkCancelled()
-            if (!probe(attempt)) return false
-        }
-        checkCancelled()
-        return true
-    }
+    fun repeatProbe(checkCancelled: () -> Unit, probe: (Int) -> Boolean): Boolean =
+        DpiProbe.repeat(checkCancelled, probe)
 }
