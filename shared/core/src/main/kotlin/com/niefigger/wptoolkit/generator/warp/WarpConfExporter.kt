@@ -28,9 +28,10 @@ internal object WarpConfExporter {
         return mutableListOf("[Interface]", "PrivateKey = ${single(account.privateKey)}",
             "Address = ${addresses.joinToString(", ", transform = ::single)}",
             "DNS = ${dns.joinToString(", ", transform = ::single)}", "MTU = ${o.mtu}",
-            "S1 = 0", "S2 = 0", "S3 = 0", "S4 = 0",
-            "Jc = ${if (o.noJunk) 0 else 4}", "Jmin = 40", "Jmax = 70",
-            "H1 = 1", "H2 = 2", "H3 = 3", "H4 = 4")
+            "S1 = 0", "S2 = 0", "S3 = 0", "S4 = 0").apply {
+            if (!o.noJunk) addAll(listOf("Jc = 4", "Jmin = 40", "Jmax = 70"))
+            addAll(listOf("H1 = 1", "H2 = 2", "H3 = 3", "H4 = 4"))
+        }
     }
     private fun peer(lines: MutableList<String>, account: WarpRegistration.Account, o: Options) {
         require(o.allowedIps.isNotEmpty())

@@ -29,7 +29,9 @@ class GeneratorRegressionTest {
         assertTrue(out.text.contains("Endpoint = 192.0.2.1:2408"))
         assertTrue(out.text.contains("MTU = 1300"))
         assertTrue(out.text.contains("PersistentKeepalive = 25"))
-        assertTrue(out.text.contains("Jc = 0"))
+        for (key in listOf("Jc", "Jmin", "Jmax")) {
+            assertFalse(out.text.lineSequence().any { it.startsWith("$key =") })
+        }
         assertTrue(out.text.contains("I1 = "))
         assertFalse(out.text.contains("2001:db8::2"))
         assertFalse(out.text.contains("::/0"))

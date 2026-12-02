@@ -51,9 +51,11 @@ internal object WarpStructuredExporter {
                 appendLine("  port: $port")
                 appendLine("  amnezia-wg-option:")
                 appendLine("   version: 3")
-                appendLine("   jc: ${if (o.noJunk) 0 else 4}")
-                appendLine("   jmin: 40")
-                appendLine("   jmax: 70")
+                if (!o.noJunk) {
+                    appendLine("   jc: 4")
+                    appendLine("   jmin: 40")
+                    appendLine("   jmax: 70")
+                }
                 packets.forEachIndexed { k, packet -> appendLine("   i${k + 1}: ${quote(packet)}") }
                 ranges.forEach { (key, yaml) ->
                     validatedRanges[key]?.let { appendLine("   $yaml: $it") }

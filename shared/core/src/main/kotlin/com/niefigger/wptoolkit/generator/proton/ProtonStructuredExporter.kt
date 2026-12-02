@@ -70,13 +70,15 @@ internal object ProtonStructuredExporter {
         Conf.validate(o)
         val a = Conf.awg(p, o.copy(format = Conf.Format.XRAY))
         val hex = Conf.xrayI1(p, o)
-        val count = a.getValue("jc").toIntOrNull() ?: throw IllegalArgumentException("Invalid Jc")
-        require(count in 0..128) { "Jc out of range" }
-        val min = a.getValue("jmin").toIntOrNull() ?: throw IllegalArgumentException("Invalid Jmin")
-        val max = a.getValue("jmax").toIntOrNull() ?: throw IllegalArgumentException("Invalid Jmax")
-        require(min in 0..65535 && max in min..65535)
         val noises = JSONArray().put(obj("delay" to "1-2", "packet" to hex, "type" to "hex"))
-        repeat(count) { noises.put(obj("delay" to "1-3", "packet" to "$min-$max", "type" to "rand")) }
+        if (!o.noJunk) {
+            val count = a.getValue("jc").toIntOrNull() ?: throw IllegalArgumentException("Invalid Jc")
+            require(count in 0..128) { "Jc out of range" }
+            val min = a.getValue("jmin").toIntOrNull() ?: throw IllegalArgumentException("Invalid Jmin")
+            val max = a.getValue("jmax").toIntOrNull() ?: throw IllegalArgumentException("Invalid Jmax")
+            require(min in 0..65535 && max in min..65535)
+            repeat(count) { noises.put(obj("delay" to "1-3", "packet" to "$min-$max", "type" to "rand")) }
+        }
         val peer = obj("allowedIPs" to arr(p.allowedIps), "endpoint" to Conf.endpoint(p, o), "publicKey" to p.publicKey)
         p.presharedKey?.let { peer.put("preSharedKey", it) }
         Conf.keepalive(p, o)?.let { peer.put("keepAlive", it) }

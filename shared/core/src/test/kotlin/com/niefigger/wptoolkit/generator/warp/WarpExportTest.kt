@@ -31,7 +31,7 @@ class WarpExportTest {
             assertTrue(output.fileName.endsWith(".conf"))
             for (line in listOf("Address = 192.0.2.2/32, 2001:db8::2/128",
                 "Endpoint = [2001:db8::1]:443", "PrivateKey = test-private", "PublicKey = test-public",
-                "MTU = 1400", "PersistentKeepalive = 25", "Jc = 0", "I1 = ",
+                "MTU = 1400", "PersistentKeepalive = 25", "I1 = ",
                 "ContentPaddingAddition = 27-97", "RandomTrailers = on", "DisableCookies = on")) {
                 assertTrue("Missing: $line", output.text.contains(line))
             }
@@ -44,7 +44,7 @@ class WarpExportTest {
         assertTrue(out.fileName.endsWith(".conf"))
         for (line in listOf("Address = 192.0.2.2/32, 2001:db8::2/128",
             "Endpoint = [2001:db8::1]:443", "Id = example.com", "Ip = DNS", "Ib = Firefox",
-            "Jc = 0", "PersistentKeepalive = 25")) {
+            "PersistentKeepalive = 25")) {
             assertTrue("Missing: $line", out.text.contains(line))
         }
         for (line in listOf("RandomTrailers", "DisableCookies", "ContentPaddingAddition", "I1 =")) {
@@ -112,6 +112,23 @@ class WarpExportTest {
                 awg3Enabled = false, awg31Enabled = false)).text
             for (field in listOf("ContentPaddingAddition", "content-padding-addition", "RandomTrailers",
                 "random-trailers", "DisableCookies", "disable-cookies")) assertFalse(output.contains(field))
+        }
+    }
+    @Test fun noJunkOmitsAllJunkFieldsAndKeepsSignatures() {
+        val keys = setOf("jc", "jmin", "jmax")
+        for (format in listOf(WarpGenerator.Format.AWG, WarpGenerator.Format.WIRESOCK, WarpGenerator.Format.CLASH)) {
+            val disabled = generator.render(account, seed, settings.copy(format = format, noJunk = true)).text
+            val enabled = generator.render(account, seed, settings.copy(format = format, noJunk = false)).text
+            fun fields(text: String) = text.lineSequence().map {
+                it.trim().substringBefore('=').substringBefore(':').trim().lowercase(java.util.Locale.ROOT)
+            }.filter { it in keys }.toSet()
+            assertTrue(fields(disabled).isEmpty())
+            assertEquals(keys, fields(enabled))
+            assertTrue(disabled.contains(when (format) {
+                WarpGenerator.Format.AWG -> "I1 = "
+                WarpGenerator.Format.WIRESOCK -> "Id = "
+                else -> "i1:"
+            }))
         }
     }
 }

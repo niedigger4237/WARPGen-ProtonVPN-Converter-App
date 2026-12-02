@@ -37,7 +37,7 @@ class ProtonAwgConversionTest {
         assertEquals("30", heavy["jmax"])
         val custom = options.copy(junk = Conf.Junk.CUSTOM, jc = 4, jmin = 10, jmax = 20)
         assertEquals("4", Conf.awg(p, custom)["jc"])
-        assertEquals("0", Conf.awg(p, custom.copy(noJunk = true))["jc"])
+        assertTrue(Conf.awg(p, custom.copy(noJunk = true)).keys.none { it in setOf("jc", "jmin", "jmax") })
         rejects { Conf.export(p, custom.copy(jmax = 9)) }
     }
 
@@ -114,5 +114,33 @@ class ProtonAwgConversionTest {
         val o = options.copy(format = Conf.Format.WIRESOCK, junk = Conf.Junk.CUSTOM, jc = 3, jmin = 100, jmax = 1281)
         rejects { Conf.export(source(), o) }
         assertTrue(Conf.export(source(), o.copy(jmax = 1280)).text.contains("Jmax = 1280"))
+    }
+    @Test fun noJunkOmitsAllJunkFieldsAndKeepsSignatures() {
+        val p = source("Jc = 99\nJmin = 100\nJmax = 200")
+        val keys = setOf("jc", "jmin", "jmax")
+        fun fields(text: String) = text.lineSequence().map {
+            it.trim().substringBefore('=').substringBefore(':').trim().lowercase(java.util.Locale.ROOT)
+        }.filter { it in keys }.toSet()
+        for (format in listOf(Conf.Format.AWG, Conf.Format.WIRESOCK, Conf.Format.CLASH)) {
+            fun render(noJunk: Boolean): String {
+                val o = options.copy(format = format, noJunk = noJunk)
+                return if (format == Conf.Format.CLASH) ProtonStructuredExporter.clash(listOf(p), o).text
+                else Conf.export(p, o).text
+            }
+            val disabled = render(true)
+            assertTrue(fields(disabled).isEmpty())
+            assertEquals(keys, fields(render(false)))
+            assertTrue(disabled.contains(when (format) {
+                Conf.Format.AWG -> "I1 = "
+                Conf.Format.WIRESOCK -> "Id = "
+                else -> "i1:"
+            }))
+        }
+        val o = options.copy(format = Conf.Format.XRAY, noJunk = true)
+        fun noises(noJunk: Boolean) = JSONObject(ProtonStructuredExporter.xray(p, o.copy(noJunk = noJunk), 0).text)
+            .getJSONArray("outbounds").getJSONObject(1).getJSONObject("settings").getJSONArray("noises")
+        assertEquals(1, noises(true).length())
+        assertEquals("hex", noises(true).getJSONObject(0).getString("type"))
+        assertEquals(4, noises(false).length())
     }
 }

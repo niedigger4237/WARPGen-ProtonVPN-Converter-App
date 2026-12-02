@@ -55,8 +55,12 @@ internal object ProtonConfExporter {
             Junk.HEAVY -> Triple(30, 10, 30)
             Junk.CUSTOM -> if (o.noJunk) Triple(0, 1, 3) else Triple(o.jc, o.jmin, o.jmax)
         }
-        val result = linkedMapOf("jc" to jc.toString(), "jmin" to min.toString(),
-            "jmax" to max.toString())
+        val result = linkedMapOf<String, String>()
+        if (!o.noJunk) {
+            result["jc"] = jc.toString()
+            result["jmin"] = min.toString()
+            result["jmax"] = max.toString()
+        }
         // Junk and signature packets are client-side choices; padding/header
         // settings must match the server, so keep them from the source.
         require(p.awg["headerprotectionkey"].isNullOrBlank()) {
@@ -80,7 +84,6 @@ internal object ProtonConfExporter {
         headers.forEachIndexed { i, h ->
             result["h${i + 1}"] = if (h.first == h.last) h.first.toString() else "${h.first}-${h.last}"
         }
-        if (o.noJunk) result["jc"] = "0"
         if (o.format == Format.WIRESOCK && !o.noJunk) {
             require(min in 0..1280 && max in 0..1280) { "WireSock junk sizes must be between 0 and 1280" }
         }
@@ -124,7 +127,7 @@ internal object ProtonConfExporter {
         lines += "MTU = ${mtu(p, o)}"
         listOf("jc", "jmin", "jmax", "s1", "s2", "s3", "s4", "h1", "h2", "h3", "h4").zip(
             listOf("Jc", "Jmin", "Jmax", "S1", "S2", "S3", "S4", "H1", "H2", "H3", "H4")).forEach { (key, label) ->
-            lines += "$label = ${a.getValue(key)}"
+            a[key]?.let { lines += "$label = $it" }
         }
         if (o.format == Format.AWG) {
             signatures(p, o).forEachIndexed { n, value ->
