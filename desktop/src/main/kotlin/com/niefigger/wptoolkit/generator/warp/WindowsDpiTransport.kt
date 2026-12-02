@@ -48,7 +48,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
         val backend = store.backend()
         log.write("Start: backend=${backend.name}, strategies=${candidates.size}, timeout=${settings.timeout}s, protocol=${httpMode.name}, encoding=okhttp-auto-gzip, fake-sni-placeholder=google.com, complete-body-check=true, probe-attempts=2")
         try {
-            WindowsDpiRateLimit.check()
+            WarpRateLimit.shared.check()
             val tls = WindowsDpiTls.select(tlsMode, httpMode, log::write)
             WindowsCiadpiDll.ensureLoaded()
             val recentFailures = store.recentFailures()
@@ -186,11 +186,11 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
             val maxAttempts = if (method == "PATCH") 2 else 1
             for (attempt in 1..maxAttempts) {
                 calls.checkCancelled()
+                WarpRateLimit.shared.check()
                 try {
                     val call = client.newCall(requestWithClose(method, endpoint, body, token))
                     return calls.execute(call) { response ->
-                        WindowsDpiRateLimit.rejectIfLimited(response.code, response.header("Retry-After"), method, log::write)
-                        check(response.isSuccessful) { "Cloudflare API HTTP ${response.code}" }
+                        WarpApi.checkStatus(response, log::write)
                         val data = WindowsDpiResponse.read(response) { log.write("$it; native=${engine.status()}") }
                         JSONObject(data.toString(Charsets.UTF_8))
                     }
@@ -217,9 +217,10 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                 val ok = WindowsDpiSelection.repeatProbe(calls::checkCancelled) { attempt ->
                     // Do not create accounts during strategy selection. Each
                     // independent GET must have an acceptable status and a full body.
+                    WarpRateLimit.shared.check()
                     val call = probeClient.newCall(requestWithClose("GET", "reg", null, null))
                     calls.execute(call) { response ->
-                        WindowsDpiRateLimit.rejectIfLimited(response.code, response.header("Retry-After"), "GET", log::write)
+                        WarpApi.checkRateLimit(response, log::write)
                         val accepted = WindowsDpiSelection.acceptableProbeStatus(response.code)
                         if (!accepted) {
                             log.write("Probe $attempt/2 rejected: HTTP ${response.code}")

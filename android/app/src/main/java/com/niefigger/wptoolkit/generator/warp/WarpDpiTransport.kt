@@ -41,6 +41,7 @@ internal class WarpDpiTransport(private val context: Context) {
         calls: RegistrationCalls,
         progress: (Int, Int, DpiStrategySelector.Strategy) -> Unit
     ): WarpRegistration.Account {
+        WarpRateLimit.shared.check()
         val settings = AndroidDpiSettings.settings(context)
         return DpiStrategySelector.withWorkingStrategy(
             AndroidDpiSettings.available(context, settings),
@@ -58,6 +59,7 @@ internal class WarpDpiTransport(private val context: Context) {
             ApiSession::probe
         ) { match, api ->
             val result = WarpRegistration.register { method, endpoint, body, token ->
+                WarpRateLimit.shared.check()
                 val call = api.client.newCall(WarpApi.buildRequest(method, endpoint, body, token))
                 calls.execute(call, WarpApi::readResponse)
             }
@@ -96,8 +98,12 @@ internal class WarpDpiTransport(private val context: Context) {
                 .writeTimeout(seconds, TimeUnit.SECONDS)
                 .callTimeout(seconds, TimeUnit.SECONDS)
                 .build()
+            WarpRateLimit.shared.check()
             val call = probeClient.newCall(WarpApi.buildRequest("GET", "reg", null, null))
-            return calls.execute(call) { it.code in 200..499 && it.code != 429 }
+            return calls.execute(call) {
+                WarpApi.checkRateLimit(it)
+                it.code in 200..499
+            }
         }
 
         override fun close() {

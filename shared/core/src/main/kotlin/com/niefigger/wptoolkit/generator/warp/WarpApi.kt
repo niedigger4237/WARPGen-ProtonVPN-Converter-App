@@ -8,7 +8,10 @@ import kotlin.coroutines.resumeWithException
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okio.BufferedSink
 import org.json.JSONObject
 import java.net.InetSocketAddress
 import java.net.Proxy
@@ -36,6 +39,7 @@ object WarpApi {
 
     fun request(method: String, endpoint: String, body: JSONObject?, token: String?,
                 connection: Connection): JSONObject {
+        WarpRateLimit.shared.check()
         return client(connection).newCall(buildRequest(method, endpoint, body, token)).execute().use(::readResponse)
     }
 
@@ -48,8 +52,10 @@ object WarpApi {
                 continuation.invokeOnCancellation { calls.cancel() }
                 try {
                     calls.checkCancelled()
+                    WarpRateLimit.shared.check()
                     val client = client(connection)
                     val account = WarpRegistration.register { method, endpoint, body, token ->
+                        WarpRateLimit.shared.check()
                         calls.execute(client.newCall(buildRequest(method, endpoint, body, token)), ::readResponse)
                     }
                     continuation.resume(account)
@@ -76,17 +82,35 @@ object WarpApi {
     internal fun buildRequest(method: String, endpoint: String, body: JSONObject?, token: String?): Request {
         require(method in setOf("POST", "PATCH", "GET"))
         require(endpoint.matches(Regex("reg(/[A-Za-z0-9_-]+)?")))
+        val payload = if (method == "GET") null else
+            (body?.toString() ?: "{}").toRequestBody("application/json".toMediaType())
+        // OkHttp must not replay POST even on HTTP follow-up responses.
+        val requestBody = if (method == "POST") object : RequestBody() {
+            private val delegate = requireNotNull(payload)
+            override fun contentType() = delegate.contentType()
+            override fun contentLength() = delegate.contentLength()
+            override fun isOneShot() = true
+            override fun writeTo(sink: BufferedSink) = delegate.writeTo(sink)
+        } else payload
         val request = Request.Builder()
             .url("https://$HOST/v0i1909051800/$endpoint")
             .header("User-Agent", "CloudflareWarp/1.0")
-            .method(method, if (method == "GET") null else
-                (body?.toString() ?: "{}").toRequestBody("application/json".toMediaType()))
+            .method(method, requestBody)
         if (!token.isNullOrEmpty()) request.header("Authorization", "Bearer $token")
         return request.build()
     }
 
-    internal fun readResponse(response: okhttp3.Response): JSONObject {
+    internal fun checkRateLimit(response: Response, log: (String) -> Unit = {}) {
+        WarpRateLimit.shared.rejectIfLimited(response.code, response.header("Retry-After"), response.request.method, log)
+    }
+
+    internal fun checkStatus(response: Response, log: (String) -> Unit = {}) {
+        checkRateLimit(response, log)
         check(response.isSuccessful) { "Cloudflare API HTTP ${response.code}" }
+    }
+
+    internal fun readResponse(response: Response): JSONObject {
+        checkStatus(response)
         return JSONObject(response.body?.string() ?: error("Empty Cloudflare response"))
     }
 }
