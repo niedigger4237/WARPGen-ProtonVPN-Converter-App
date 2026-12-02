@@ -25,14 +25,18 @@ internal object WarpStructuredExporter {
         WarpConfigValidation.network(o.mtu, o.keepalive, o.ipv6)
         val validatedRanges = WarpConfigValidation.ranges(o.awg3)
         val names = presets.indices.map { "Стандартный ${it + 1}" }
+        val endpoint = WarpConfigValidation.endpoint(o.endpoint)
+        val server = endpoint.substringBeforeLast(':').removeSurrounding("[", "]")
+        val port = endpoint.substringAfterLast(':').toInt()
+        val allowed = if (o.ipv6) listOf("0.0.0.0/0", "::/0") else listOf("0.0.0.0/0")
         val text = buildString {
             appendLine("warp-common: &warp-common")
             appendLine("  type: wireguard")
-            appendLine("  ip: ${quote(a.ipv4)}")
-            if (o.ipv6) appendLine("  ipv6: ${quote(a.ipv6)}")
+            appendLine("  ip: ${quote(a.ipv4.substringBefore('/'))}")
+            if (o.ipv6) appendLine("  ipv6: ${quote(a.ipv6.substringBefore('/'))}")
             appendLine("  private-key: ${quote(a.privateKey)}")
             appendLine("  public-key: ${quote(a.peerPublicKey)}")
-            appendLine("  allowed-ips: ['0.0.0.0/0']")
+            appendLine("  allowed-ips: [${allowed.joinToString(", ", transform = ::quote)}]")
             appendLine("  udp: true")
             appendLine("  mtu: ${o.mtu}")
             o.keepalive?.let { appendLine("  persistent-keepalive: $it") }
@@ -43,8 +47,8 @@ internal object WarpStructuredExporter {
             presets.forEachIndexed { index, packets ->
                 appendLine("- name: ${quote(names[index])}")
                 appendLine("  <<: *warp-common")
-                appendLine("  server: 162.159.192.1")
-                appendLine("  port: 4500")
+                appendLine("  server: ${quote(server)}")
+                appendLine("  port: $port")
                 appendLine("  amnezia-wg-option:")
                 appendLine("   version: 3")
                 appendLine("   jc: ${if (o.noJunk) 0 else 4}")
@@ -94,13 +98,13 @@ internal object WarpStructuredExporter {
             "log" to obj("loglevel" to "warning"), "meta" to null,
             "outbounds" to arr(
                 obj("protocol" to "wireguard", "settings" to obj("address" to addresses,
-                    "mtu" to o.mtu, "peers" to arr(peer), "secretKey" to a.privateKey),
+                    "mtu" to o.mtu, "peers" to arr(peer), "secretKey" to a.privateKey,
+                    "remoteDNS" to JSONArray(dns(o))),
                     "streamSettings" to obj("sockopt" to obj("dialerProxy" to "noise-out")), "tag" to "warp"),
                 obj("protocol" to "freedom", "settings" to obj("domainStrategy" to "AsIs", "noises" to noises),
                     "tag" to "noise-out")),
             "remarks" to "WARP",
             "routing" to obj("domainStrategy" to "IPIfNonMatch", "rules" to arr(
-                obj("outboundTag" to "noise-out", "port" to "53", "type" to "field"),
                 obj("network" to "tcp,udp", "outboundTag" to "warp", "type" to "field"))))
         return WarpConfExporter.Output("XrayWARP_$number.json", config.toString(4) + "\n")
     }

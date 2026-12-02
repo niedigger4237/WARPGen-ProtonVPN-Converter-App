@@ -21,7 +21,8 @@ internal object WarpConfExporter {
     }
     private fun common(account: WarpRegistration.Account, o: Options): MutableList<String> {
         WarpConfigValidation.network(o.mtu, o.keepalive, o.ipv6)
-        val addresses = listOf(account.ipv4) + if (o.ipv6) listOf(account.ipv6) else emptyList()
+        val addresses = listOf(account.ipv4.let { if ('/' in it) it else "$it/32" }) +
+            if (o.ipv6) listOf(account.ipv6.let { if ('/' in it) it else "$it/128" }) else emptyList()
         val dns = o.dns.filter { o.ipv6 || ':' !in it }
         require(dns.isNotEmpty())
         return mutableListOf("[Interface]", "PrivateKey = ${single(account.privateKey)}",

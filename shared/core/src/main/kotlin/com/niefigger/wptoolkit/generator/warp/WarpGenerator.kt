@@ -56,14 +56,22 @@ internal class WarpGenerator(readAsset: (String) -> String) {
                settings: Settings): WarpConfExporter.Output {
         val s = settings
         validate(s)
-        val domain = s.domain.trim().ifEmpty { seed.domain }
+        val domain = if (s.format == Format.WIRESOCK || s.format == Format.XRAY ||
+            (s.format == Format.AWG && s.variant == WarpConfExporter.Variant.DOMAIN))
+            WarpConfigValidation.domain(s.domain.trim().ifEmpty { seed.domain })
+        else seed.domain
+        val awg31 = s.awg31Enabled && (s.format == Format.AWG || s.format == Format.CLASH)
         val options = WarpConfExporter.Options(
             endpoint = WarpConfigValidation.endpoint(presets.endpoint(s.endpointMode, seed, s.customEndpoint)),
             dns = presets.dns.first { it.id == s.dnsId }.addresses,
-            allowedIps = presets.allowedIps(s.ipv6, s.excludeLan, s.sites),
+            // Structured clients perform their own routing; hidden split settings
+            // must not carry over from the .conf formats.
+            allowedIps = if (s.format == Format.AWG || s.format == Format.WIRESOCK)
+                presets.allowedIps(s.ipv6, s.excludeLan, s.sites)
+            else presets.allowedIps(s.ipv6, false, emptySet()),
             ipv6 = s.ipv6, mtu = s.mtu, keepalive = s.keepalive,
             noJunk = s.noJunk, awg3 = if (s.awg3Enabled && (s.format == Format.AWG || s.format == Format.CLASH)) WarpConfigValidation.ranges(s.awg3) else emptyMap(),
-            randomTrailers = s.awg31Enabled && s.randomTrailers, disableCookies = s.awg31Enabled && s.disableCookies
+            randomTrailers = awg31 && s.randomTrailers, disableCookies = awg31 && s.disableCookies
         )
         return when (s.format) {
             Format.AWG -> {
