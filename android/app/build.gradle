@@ -15,7 +15,7 @@ android {
     namespace 'com.niefigger.wptoolkit'
     compileSdk 35
     defaultConfig {
-        applicationId 'com.niefigger.convgen'
+        applicationId 'com.niefigger.wptoolkit'
         minSdk 23
         targetSdk 35
         versionName taggedName.orElse(localVersion.map { it.name }).get()
