@@ -9,14 +9,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Input
 import androidx.compose.material.icons.filled.*
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import com.niefigger.wptoolkit.generator.common.ConfigurationPreview
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.niefigger.wptoolkit.generator.proton.ProtonConfExporter as Conf
 import kotlinx.coroutines.Dispatchers
@@ -45,19 +46,14 @@ internal fun ProtonScreen(
     val s = options
     fun change(next: Conf.Options) { options = next; result = null; error = null }
     LaunchedEffect(sources) { result = null; error = null }
+    val batch = result
+    val reset = { onSources(emptyList()); result = null; error = null }
+    if (batch != null && batch.outputs.isNotEmpty()) {
+        ProtonResults(batch, s.format, onCopy, onSave, onImport, reset)
+    } else {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
-                Icon(Icons.Filled.Security, null, Modifier.padding(14.dp).size(28.dp), tint = MaterialTheme.colorScheme.primary)
-            }
-            Column(Modifier.weight(1f)) {
-                Text("ProtonVPN Converter", style = MaterialTheme.typography.headlineSmall)
-                Text("Convert Proton WireGuard configurations", style = MaterialTheme.typography.bodyMedium)
-            }
-        }
-        val hasResult = result?.outputs?.isNotEmpty() == true
-        if (!hasResult) {
+        ProtonHeader()
         ProtonCard("Source configuration", Icons.Filled.FolderOpen) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(onClick = onPick, enabled = !busy, modifier = Modifier.weight(1f)) { Icon(Icons.Filled.FolderOpen, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Select files") }
@@ -71,7 +67,7 @@ internal fun ProtonScreen(
                 }
             }
         }
-        ProtonChoice("Config Format", Conf.Format.values().toList(), s.format, !busy, { change(presets.selectFormat(s, it)) }) {
+        ProtonChoice("Config Format", Conf.Format.entries, s.format, !busy, { change(presets.selectFormat(s, it)) }) {
                 when (it) {
                     Conf.Format.AWG -> "AmneziaWG (.conf)"
                     Conf.Format.WIRESOCK -> "WireSock (.conf)"
@@ -85,7 +81,7 @@ internal fun ProtonScreen(
         ProtonTile("Advanced settings", if (advanced) "Hide advanced settings" else "Show advanced settings", Icons.Filled.Tune, !busy, advanced) { advanced = !advanced }
         if (advanced) {
             ProtonCard("Junk packets") {
-                ProtonChoice("Preset", Conf.Junk.values().toList(), s.junk, !busy, { change(s.copy(junk = it)) }) {
+                ProtonChoice("Preset", Conf.Junk.entries, s.junk, !busy, { change(s.copy(junk = it)) }) {
                     when (it) { Conf.Junk.LIGHT -> "Jc 3 · 1–3"; Conf.Junk.HEAVY -> "Jc 30 · 10–30"; Conf.Junk.CUSTOM -> "Custom" }
                 }
                 if (s.junk == Conf.Junk.CUSTOM) {
@@ -162,44 +158,13 @@ internal fun ProtonScreen(
                 Text("Select or paste Proton WireGuard files and choose the output format.", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
             }
         }
-        }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        result?.let { batch ->
-            batch.errors.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
-            if (batch.outputs.isNotEmpty()) {
-                Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.tertiaryContainer) {
-                    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.CheckCircle, null, Modifier.size(30.dp))
-                        Column { Text("Configuration generated", style = MaterialTheme.typography.titleMedium); Text(if (batch.errors.isEmpty()) "Ready to use" else "Some files failed") }
-                    }
-                }
-                ProtonCard("Generated configurations (${batch.outputs.size})") {
-                    if (batch.outputs.size > 1) {
-                        Row {
-                            TextButton(onClick = { onCopy(batch.outputs.joinToString("\n") { "### ${it.fileName}\n${it.text}" }) }) { Text("Copy all") }
-                            TextButton(onClick = { onSave(batch.outputs) }) { Text("Save all") }
-                        }
-                    }
-                    batch.outputs.forEach { output ->
-                        Text(output.fileName, style = MaterialTheme.typography.titleSmall)
-                        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant) {
-                            Text(output.text, Modifier.padding(12.dp).horizontalScroll(rememberScrollState()),
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), softWrap = false)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilledTonalButton(onClick = { onCopy(output.text) }) { Icon(Icons.Filled.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Copy") }
-                            FilledTonalButton(onClick = { onSave(listOf(output)) }) { Icon(Icons.Filled.FileDownload, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Save") }
-                            if (s.format == Conf.Format.AWG || s.format == Conf.Format.WIRESOCK)
-                                FilledTonalButton(onClick = { onImport(output.text) }) { Icon(Icons.AutoMirrored.Filled.Input, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Share") }
-                        }
-                    }
-                }
-            }
-        }
+        batch?.errors?.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
         OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            onClick = { onSources(emptyList()); result = null; error = null }) { Icon(Icons.Filled.Refresh, null); Spacer(Modifier.width(8.dp)); Text("Reset Configuration") }
+            onClick = reset) { Icon(Icons.Filled.Refresh, null); Spacer(Modifier.width(8.dp)); Text("Reset Configuration") }
+    }
     }
     if (paste) ProtonTextDialog("Paste configuration", "WireGuard configuration", true, { paste = false }) { value ->
         try {
@@ -217,6 +182,78 @@ internal fun ProtonScreen(
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { error = e.message ?: "I1 generation failed" }
             finally { busy = false }
+        }
+    }
+}
+
+@Composable private fun ProtonHeader() {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+            Icon(Icons.Filled.Security, null, Modifier.padding(14.dp).size(28.dp), tint = MaterialTheme.colorScheme.primary)
+        }
+        Column(Modifier.weight(1f)) {
+            Text("ProtonVPN Converter", style = MaterialTheme.typography.headlineSmall)
+            Text("Convert Proton WireGuard configurations", style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+@Composable
+private fun ProtonResults(
+    batch: ProtonStructuredExporter.Batch,
+    format: Conf.Format,
+    onCopy: (String) -> Unit,
+    onSave: (List<Conf.Output>) -> Unit,
+    onImport: (String) -> Unit,
+    reset: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item(key = "header") { ProtonHeader() }
+        items(batch.errors.size, key = { "error-$it" }) { index ->
+            Text(batch.errors[index], color = MaterialTheme.colorScheme.error)
+        }
+        item(key = "summary") {
+            Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.tertiaryContainer) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.CheckCircle, null, Modifier.size(30.dp))
+                    Column {
+                        Text("Configuration generated", style = MaterialTheme.typography.titleMedium)
+                        Text(if (batch.errors.isEmpty()) "Ready to use" else "Some files failed")
+                    }
+                }
+            }
+        }
+        item(key = "actions") {
+            ProtonCard("Generated configurations (${batch.outputs.size})") {
+                if (batch.outputs.size > 1) {
+                    Row {
+                        TextButton(onClick = { onCopy(batch.outputs.joinToString("\n") { "### ${it.fileName}\n${it.text}" }) }) { Text("Copy all") }
+                        TextButton(onClick = { onSave(batch.outputs) }) { Text("Save all") }
+                    }
+                }
+            }
+        }
+        items(batch.outputs, key = { "output:${it.fileName}" }) { output ->
+            ProtonCard(output.fileName) {
+                ConfigurationPreview(output.text)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = { onCopy(output.text) }) { Icon(Icons.Filled.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Copy") }
+                    FilledTonalButton(onClick = { onSave(listOf(output)) }) { Icon(Icons.Filled.FileDownload, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Save") }
+                    if (format == Conf.Format.AWG || format == Conf.Format.WIRESOCK)
+                        FilledTonalButton(onClick = { onImport(output.text) }) { Icon(Icons.AutoMirrored.Filled.Input, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Share") }
+                }
+            }
+        }
+        item(key = "reset") {
+            OutlinedButton(onClick = reset, modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                Icon(Icons.Filled.Refresh, null); Spacer(Modifier.width(8.dp)); Text("Reset Configuration")
+            }
         }
     }
 }

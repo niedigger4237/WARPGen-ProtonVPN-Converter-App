@@ -24,25 +24,33 @@ internal fun DpiStrategyEditor(
         search, onSearch, label = { Text("Search strategies") },
         singleLine = true, modifier = Modifier.fillMaxWidth()
     )
-    listOf("Built-in strategies" to DpiStrategyCatalog.strategies, "ByeDPIManager strategies" to imported)
-        .forEach { (title, group) ->
+    val groups = remember(imported) {
+        listOf("Built-in strategies" to DpiStrategyCatalog.strategies, "ByeDPIManager strategies" to imported)
+            .map { (title, group) -> title to group.map { it to it.arguments.joinToString(" ") } }
+    }
+    groups.forEach { (title, group) ->
             StrategyGroup(title, group.size, search, setAll = { enabled ->
-                val ids = group.map { it.id }.toSet()
+                val ids = group.map { it.first.id }.toSet()
                 settings = settings.copy(disabled =
                     if (enabled) settings.disabled - ids else settings.disabled + ids)
             }) {
-                group.filter { matches(search, it.name, it.arguments.joinToString(" ")) }.forEach { entry ->
-                    StrategyCard(entry.name, entry.arguments.joinToString(" "), entry.id !in settings.disabled, {
-                        settings = settings.copy(disabled =
-                            if (it) settings.disabled - entry.id else settings.disabled + entry.id)
-                    })
+                val visible = remember(group, search) { group.filter { (entry, args) -> matches(search, entry.name, args) } }
+                visible.forEach { (entry, args) ->
+                    key(entry.id) {
+                        StrategyCard(entry.name, args, entry.id !in settings.disabled, {
+                            settings = settings.copy(disabled =
+                                if (it) settings.disabled - entry.id else settings.disabled + entry.id)
+                        })
+                    }
                 }
             }
         }
     StrategyGroup("Custom strategies", settings.custom.size, search, initiallyExpanded = true, setAll = { enabled ->
         settings = settings.copy(custom = settings.custom.map { it.copy(enabled = enabled) })
     }) {
-        settings.custom.filter { matches(search, it.name, it.args) }.forEach { item ->
+        val visible = remember(settings.custom, search) { settings.custom.filter { matches(search, it.name, it.args) } }
+        visible.forEach { item ->
+            key(item.id) {
             StrategyCard(item.name, item.args, item.enabled, { enabled ->
                 settings = settings.copy(custom = settings.custom.map {
                     if (it.id == item.id) it.copy(enabled = enabled) else it
@@ -52,6 +60,7 @@ internal fun DpiStrategyEditor(
                 TextButton(onClick = {
                     settings = settings.copy(custom = settings.custom.filterNot { it.id == item.id })
                 }) { Text("Delete") }
+            }
             }
         }
         OutlinedButton(onClick = {

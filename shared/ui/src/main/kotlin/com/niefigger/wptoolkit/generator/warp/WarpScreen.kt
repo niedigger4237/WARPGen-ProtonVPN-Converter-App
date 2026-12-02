@@ -5,7 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.*
-import androidx.compose.foundation.horizontalScroll
+import com.niefigger.wptoolkit.generator.common.ConfigurationPreview
 import kotlin.random.Random
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -51,14 +51,14 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
         WarpTransportChoice(state.transport, enabled && state.accountAddress == null,
             model.availableTransports, model::transport, dpiSettings)
         state.strategyProgress?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-        WarpTileChoice("Config Format", Icons.Filled.Description, WarpGenerator.Format.values().toList(), s.format, enabled,
+        WarpTileChoice("Config Format", Icons.Filled.Description, WarpGenerator.Format.entries, s.format, enabled,
                 { model.settings(s.copy(format = it)) }, { format -> when (format) {
                     WarpGenerator.Format.AWG -> "AmneziaWG (.conf)"
                     WarpGenerator.Format.WIRESOCK -> "WireSock (.conf)"
                     WarpGenerator.Format.CLASH -> "Clash / Mihomo (.yaml)"
                     WarpGenerator.Format.XRAY -> "Xray (.json)"
                 } })
-        WarpTileChoice("Endpoint", Icons.Filled.Dns, WarpPresets.EndpointMode.values().toList(), s.endpointMode, enabled,
+        WarpTileChoice("Endpoint", Icons.Filled.Dns, WarpPresets.EndpointMode.entries, s.endpointMode, enabled,
                 { model.settings(s.copy(endpointMode = it)) })
             if (s.endpointMode == WarpPresets.EndpointMode.CUSTOM)
                 WarpField("Custom endpoint", s.customEndpoint, enabled) { model.settings(s.copy(customEndpoint = it)) }
@@ -66,7 +66,7 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
         if (advancedExpanded) {
         WarpCard("Configuration options") {
             if (s.format == WarpGenerator.Format.AWG)
-                WarpChoice("Variant", WarpConfExporter.Variant.values().toList(), s.variant, enabled,
+                WarpChoice("Variant", WarpConfExporter.Variant.entries, s.variant, enabled,
                     { model.settings(s.copy(variant = it)) })
             if (s.format == WarpGenerator.Format.WIRESOCK || s.format == WarpGenerator.Format.XRAY ||
                 (s.format == WarpGenerator.Format.AWG && s.variant == WarpConfExporter.Variant.DOMAIN))
@@ -164,9 +164,7 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
             }
             WarpCard("Configuration") {
                 Text(output.fileName)
-                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant) {
-                    Text(output.text, Modifier.padding(12.dp).horizontalScroll(rememberScrollState()), style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), softWrap = false)
-                }
+                ConfigurationPreview(output.text)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(onClick = { onCopy(output.text) }) { Icon(Icons.Filled.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Copy") }
                     FilledTonalButton(onClick = { onSave(output) }) { Icon(Icons.Filled.FileDownload, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Save") }
