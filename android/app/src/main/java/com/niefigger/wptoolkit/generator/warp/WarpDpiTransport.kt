@@ -59,9 +59,10 @@ internal class WarpDpiTransport(private val context: Context) {
             ApiSession::probe
         ) { match, api ->
             val result = WarpRegistration.register { method, endpoint, body, token ->
-                WarpRateLimit.shared.check()
-                val call = api.client.newCall(WarpApi.buildRequest(method, endpoint, body, token))
-                calls.execute(call, WarpApi::readResponse)
+                WarpRequestPolicy.execute(method, calls::checkCancelled, WarpRateLimit.shared::check) {
+                    val call = api.client.newCall(WarpApi.buildRequest(method, endpoint, body, token))
+                    calls.execute(call, WarpApi::readResponse)
+                }
             }
             calls.checkCancelled()
             if (settings.rememberSuccessful) AndroidDpiSettings.remember(context, match)

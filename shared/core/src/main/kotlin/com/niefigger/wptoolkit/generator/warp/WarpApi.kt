@@ -13,6 +13,10 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okio.BufferedSink
 import org.json.JSONObject
+import org.json.JSONException
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.util.concurrent.TimeUnit
@@ -55,8 +59,9 @@ object WarpApi {
                     WarpRateLimit.shared.check()
                     val client = client(connection)
                     val account = WarpRegistration.register { method, endpoint, body, token ->
-                        WarpRateLimit.shared.check()
-                        calls.execute(client.newCall(buildRequest(method, endpoint, body, token)), ::readResponse)
+                        WarpRequestPolicy.execute(method, calls::checkCancelled, WarpRateLimit.shared::check) {
+                            calls.execute(client.newCall(buildRequest(method, endpoint, body, token)), ::readResponse)
+                        }
                     }
                     continuation.resume(account)
                 } catch (e: Exception) {
@@ -109,8 +114,24 @@ object WarpApi {
         check(response.isSuccessful) { "Cloudflare API HTTP ${response.code}" }
     }
 
-    internal fun readResponse(response: Response): JSONObject {
-        checkStatus(response)
-        return JSONObject(response.body?.string() ?: error("Empty Cloudflare response"))
+    internal fun readResponse(response: Response, log: (String) -> Unit): JSONObject {
+        checkStatus(response, log)
+        val bytes = DpiResponse.read(response, log)
+        return try {
+            val text = Charsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes)).toString()
+            JSONObject(text)
+        } catch (_: CharacterCodingException) {
+            throw IllegalStateException("Invalid Cloudflare response encoding")
+        } catch (_: JSONException) {
+            // JSON parser exceptions can include parts of the response body.
+            throw IllegalStateException("Invalid Cloudflare JSON response")
+        } finally {
+            bytes.fill(0)
+        }
     }
+
+    internal fun readResponse(response: Response): JSONObject = readResponse(response) {}
 }

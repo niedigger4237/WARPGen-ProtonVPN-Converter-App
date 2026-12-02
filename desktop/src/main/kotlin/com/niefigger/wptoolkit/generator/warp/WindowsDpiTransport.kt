@@ -181,27 +181,21 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                 .build()
 
         fun request(method: String, endpoint: String, body: JSONObject?, token: String?): JSONObject {
-            // PATCH sets warp_enabled=true on the existing account; it never creates a new account.
-            // POST must not be replayed after any possible transmission.
-            val maxAttempts = if (method == "PATCH") 2 else 1
-            for (attempt in 1..maxAttempts) {
-                calls.checkCancelled()
-                WarpRateLimit.shared.check()
+            return WarpRequestPolicy.execute(method, calls::checkCancelled, WarpRateLimit.shared::check,
+                onRetry = { e ->
+                    log.write("Retrying PATCH on the same account after ${e.javaClass.simpleName}; native=${engine.status()}")
+                }
+            ) {
                 try {
                     val call = client.newCall(requestWithClose(method, endpoint, body, token))
-                    return calls.execute(call) { response ->
-                        WarpApi.checkStatus(response, log::write)
-                        val data = WindowsDpiResponse.read(response) { log.write("$it; native=${engine.status()}") }
-                        JSONObject(data.toString(Charsets.UTF_8))
+                    calls.execute(call) { response ->
+                        WarpApi.readResponse(response) { log.write("$it; native=${engine.status()}") }
                     }
                 } catch (e: IOException) {
                     log.write("$method read/transport failed: ${e.javaClass.simpleName}; native=${engine.status()}")
-                    calls.checkCancelled()
-                    if (attempt == maxAttempts) throw e
-                    log.write("Retrying PATCH on the same account, attempt ${attempt + 1}/$maxAttempts")
+                    throw e
                 }
             }
-            error("Unreachable")
         }
 
         fun probe(): Boolean {
