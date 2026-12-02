@@ -2,6 +2,7 @@ package com.niefigger.wptoolkit.generator.proton
 
 import org.json.JSONObject
 import org.json.JSONArray
+import java.util.Locale
 import com.niefigger.wptoolkit.generator.warp.WarpConfigValidation
 import com.niefigger.wptoolkit.generator.proton.ProtonConfExporter as Conf
 
@@ -17,49 +18,65 @@ internal object ProtonStructuredExporter {
         return s
     }
 
-    fun clash(configs: List<ProtonParser.Config>, o: Conf.Options): Conf.Output {
+    fun clash(configs: List<ProtonParser.Config>, o: Conf.Options): Conf.Output =
+        requireNotNull(clashBatch(configs.map { it.name to it }, o, null)) { "No valid Clash profiles" }
+
+    private fun clashBatch(configs: List<Pair<String, ProtonParser.Config>>, o: Conf.Options,
+                           errors: MutableList<String>?): Conf.Output? {
         Conf.validate(o)
-        require(configs.isNotEmpty())
         val lines = mutableListOf("proxies:")
-        val used = mutableSetOf<String>()
+        // Proxy names must not collide with group names or built-in outbounds.
+        val used = mutableSetOf("Proton", "Other", "DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE")
+            .map { it.lowercase(Locale.ROOT) }.toMutableSet()
         val proton = mutableListOf<String>()
         val other = mutableListOf<String>()
         val flags = mapOf("JP" to "🇯🇵", "US" to "🇺🇸", "NL" to "🇳🇱", "DE" to "🇩🇪", "FR" to "🇫🇷", "GB" to "🇬🇧", "CA" to "🇨🇦", "AU" to "🇦🇺", "RO" to "🇷🇴", "MX" to "🇲🇽", "NO" to "🇳🇴", "SG" to "🇸🇬", "CH" to "🇨🇭", "PL" to "🇵🇱")
-        configs.forEach { p ->
+        configs.forEach { (sourceName, p) ->
+            try {
+            val profile = mutableListOf<String>()
             val base = p.name.replace(Regex("FREE#?"), "").trimEnd('-').ifBlank { "Proton" }
+                .filterNot { it.isISOControl() }.take(128).ifBlank { "Proton" }
             val country = Regex("^([A-Z]{2})[-_]").find(base)?.groupValues?.get(1)
             val label = flags[country]?.let { "$it $base" } ?: base
             var name = label
             var n = 2
-            while (!used.add(name)) name = "$label ${n++}"
-            if (Regex("(^|[_-])([A-Z]{2})([-_]FREE)?([#_-]|$)", RegexOption.IGNORE_CASE).containsMatchIn(p.name)) proton += name else other += name
-            lines += listOf("- name: ${quote(name)}", "  type: wireguard", "  server: ${quote(p.host)}", "  port: ${Conf.port(p, o)}")
+            while (name.lowercase(Locale.ROOT) in used) name = "$label ${n++}"
+            profile += listOf("- name: ${quote(name)}", "  type: wireguard", "  server: ${quote(p.host)}", "  port: ${Conf.port(p, o)}")
             require(p.addresses.count { ':' !in it } <= 1 && p.addresses.count { ':' in it } <= 1) {
                 "Clash supports only one interface address per IP family"
             }
-            p.addresses.firstOrNull { ':' !in it }?.let { lines += "  ip: ${quote(it.substringBefore('/'))}" }
-            p.addresses.firstOrNull { ':' in it }?.let { lines += "  ipv6: ${quote(it.substringBefore('/'))}" }
-            lines += listOf("  private-key: ${quote(p.privateKey)}", "  public-key: ${quote(p.publicKey)}",
+            p.addresses.firstOrNull { ':' !in it }?.let { profile += "  ip: ${quote(it.substringBefore('/'))}" }
+            p.addresses.firstOrNull { ':' in it }?.let { profile += "  ipv6: ${quote(it.substringBefore('/'))}" }
+            profile += listOf("  private-key: ${quote(p.privateKey)}", "  public-key: ${quote(p.publicKey)}",
                 "  allowed-ips: [${p.allowedIps.joinToString(", ", transform = ::quote)}]")
-            p.presharedKey?.let { lines += "  pre-shared-key: ${quote(it)}" }
-            Conf.keepalive(p, o)?.let { lines += "  persistent-keepalive: $it" }
-            lines += listOf("  udp: true", "  mtu: ${Conf.mtu(p, o)}")
+            p.presharedKey?.let { profile += "  pre-shared-key: ${quote(it)}" }
+            Conf.keepalive(p, o)?.let { profile += "  persistent-keepalive: $it" }
+            profile += listOf("  udp: true", "  mtu: ${Conf.mtu(p, o)}")
             if (p.dns.isNotEmpty()) {
-                lines += listOf("  remote-dns-resolve: true", "  dns: [${p.dns.joinToString(", ", transform = ::quote)}]")
+                profile += listOf("  remote-dns-resolve: true", "  dns: [${p.dns.joinToString(", ", transform = ::quote)}]")
             }
-            lines += listOf("  amnezia-wg-option:", "    version: 3")
+            profile += listOf("  amnezia-wg-option:", "    version: 3")
             Conf.awg(p, o.copy(format = Conf.Format.CLASH)).forEach { (key, value) ->
-                lines += "    $key: ${if ('-' in value) quote(value) else numeric(value)}"
+                profile += "    $key: ${if ('-' in value) quote(value) else numeric(value)}"
             }
             Conf.signatures(p, o).forEachIndexed { i, v ->
-                if (v.isNotBlank()) lines += "    i${i + 1}: ${quote(v)}"
+                if (v.isNotBlank()) profile += "    i${i + 1}: ${quote(v)}"
             }
             if (o.awg3) WarpConfigValidation.ranges(o.ranges).forEach { (key, value) ->
-                lines += "    ${yamlKey(key)}: ${numeric(value)}"
+                profile += "    ${yamlKey(key)}: ${numeric(value)}"
             }
-            if (o.awg31) lines += "    disable-cookies: true"
-            lines += ""
+            if (o.awg31) profile += "    disable-cookies: true"
+            profile += ""
+            // Publish only fully rendered profiles, with matching group membership.
+            used.add(name.lowercase(Locale.ROOT))
+            lines += profile
+            if (Regex("(^|[_-])([A-Z]{2})([-_]FREE)?([#_-]|$)", RegexOption.IGNORE_CASE).containsMatchIn(p.name)) proton += name else other += name
+            } catch (e: IllegalArgumentException) {
+                if (errors == null) throw e
+                errors += "${sourceLabel(sourceName)}: ${e.message ?: "Invalid configuration"}"
+            }
         }
+        if (proton.isEmpty() && other.isEmpty()) return null
         lines += "proxy-groups:"
         fun group(name: String, members: List<String>) {
             if (members.isEmpty()) return
@@ -105,27 +122,49 @@ internal object ProtonStructuredExporter {
     }
 
     data class Batch(val outputs: List<Conf.Output>, val errors: List<String>)
+
+    private fun sourceLabel(name: String): String =
+        name.filterNot { it.isISOControl() }.take(160).ifBlank { "Unnamed configuration" }
+
     fun convert(sources: List<ProtonParser.Source>, o: Conf.Options): Batch {
         Conf.validate(o)
+        require(sources.size <= ProtonImport.MAX_FILES) { "Maximum 100 configurations" }
         val errors = mutableListOf<String>()
+        // Compare parsed fields except the display name. Preserve distinct
+        // credentials, endpoint ports, DNS, routes and obfuscation settings.
+        val seen = mutableSetOf<ProtonParser.Config>()
+        var remaining = ProtonImport.MAX_BATCH_BYTES
         val configs = sources.mapNotNull { source ->
-            try { ProtonParser.parse(source) } catch (e: IllegalArgumentException) {
-                errors += "${source.name}: ${e.message}"
+            try {
+                val size = ProtonImport.size(source.text)
+                require(size <= remaining) { "Combined import exceeds 16 MiB" }
+                remaining -= size
+                val p = ProtonParser.parse(source)
+                if (!seen.add(p.copy(name = ""))) {
+                    errors += "${sourceLabel(source.name)}: Duplicate configuration (skipped)"
+                    null
+                } else source.name to p
+            } catch (e: IllegalArgumentException) {
+                errors += "${sourceLabel(source.name)}: ${e.message ?: "Invalid configuration"}"
                 null
             }
         }
         if (configs.isEmpty()) return Batch(emptyList(), errors)
-        if (o.format == Conf.Format.CLASH) return Batch(listOf(clash(configs, o)), errors)
+        if (o.format == Conf.Format.CLASH) {
+            return Batch(listOfNotNull(clashBatch(configs, o, errors)), errors)
+        }
         val used = mutableSetOf<String>()
-        val outputs = configs.mapIndexedNotNull { index, p ->
+        val outputs = configs.mapIndexedNotNull { index, (sourceName, p) ->
             try {
                 val output = if (o.format == Conf.Format.XRAY) xray(p, o, index) else Conf.export(p, o, index)
                 var name = output.fileName
                 var suffix = 2
-                while (!used.add(name)) name = output.fileName.substringBeforeLast('.') + "_${suffix++}." + output.fileName.substringAfterLast('.')
+                while (!used.add(name.lowercase(Locale.ROOT))) {
+                    name = output.fileName.substringBeforeLast('.') + "_${suffix++}." + output.fileName.substringAfterLast('.')
+                }
                 output.copy(fileName = name)
             } catch (e: IllegalArgumentException) {
-                errors += "${p.name}: ${e.message}"
+                errors += "${sourceLabel(sourceName)}: ${e.message ?: "Invalid configuration"}"
                 null
             }
         }

@@ -154,7 +154,11 @@ internal object ProtonConfExporter {
     }
 
     internal fun fileName(p: ProtonParser.Config, index: Int, ext: String): String {
-        val base = p.name.replace("-FREE", "").replace(Regex("[^a-zA-Z0-9]+"), "_").trim('_')
-        return "${base.ifEmpty { "config_${index + 1}" }}.$ext"
+        val raw = p.name.replace("-FREE", "").replace(Regex("[^a-zA-Z0-9]+"), "_")
+            .trim('_').take(120).trimEnd('_').ifEmpty { "config_${index + 1}" }
+        // Windows reserves these basenames even when an extension is present.
+        val reserved = Regex("(?i:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])")
+        val base = if (reserved.matches(raw)) "config_$raw" else raw
+        return "$base.$ext"
     }
 }
