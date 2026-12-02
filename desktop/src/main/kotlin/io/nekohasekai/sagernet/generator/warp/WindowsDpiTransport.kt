@@ -49,9 +49,9 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
         val backend = store.backend()
         log.write("Start: backend=${backend.name}, strategies=${candidates.size}, timeout=${settings.timeout}s, protocol=${httpMode.name}, encoding=okhttp-auto-gzip, fake-sni-placeholder=google.com, complete-body-check=true, probe-attempts=2")
         try {
+            WindowsDpiRateLimit.check()
             val tls = WindowsDpiTls.select(tlsMode, httpMode, log::write)
-            if (backend == WindowsDpiBackend.ORIGINAL) WindowsCiadpi.requireExecutable()
-            if (backend == WindowsDpiBackend.DLL) WindowsCiadpiDll.ensureLoaded()
+            WindowsCiadpiDll.ensureLoaded()
             val recentFailures = store.recentFailures()
             val validated = candidates.mapNotNull { original ->
                 calls.checkCancelled()
@@ -60,17 +60,16 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                     log.write("Adapted strategy ${original.id}: removed unsupported Linux-only flags")
                 }
                 val error = when {
-                    backend == WindowsDpiBackend.DLL && !WindowsCiadpiDll.supports(strategy) -> "Experimental DLL: unsupported or out-of-range options"
-                    backend == WindowsDpiBackend.DLL && strategy.id.startsWith("custom-") -> WindowsCiadpiDll.validate(strategy.arguments)
-                    strategy.arguments.isEmpty() || backend == WindowsDpiBackend.DLL -> null
-                    else -> WindowsCiadpiArguments.error(strategy.arguments)
+                    !WindowsCiadpiDll.supports(strategy) -> "Unsupported or out-of-range DLL options"
+                    strategy.id.startsWith("custom-") -> WindowsCiadpiDll.validate(strategy.arguments)
+                    else -> null
                 }
                 if (error != null) log.write("Skipped incompatible strategy ${strategy.id}: ${error.take(180)}")
                 if (error == null) strategy else null
             }.distinctBy { it.id }
             val compatible = WindowsDpiSelection.order(validated, store.preferred(settings), recentFailures)
             log.write("Compatible strategies=${compatible.size}/${candidates.size}; recent registration failures=${recentFailures.size}")
-            if (backend == WindowsDpiBackend.DLL && compatible.isEmpty()) throw IOException("Enable a compatible catalog strategy, or select Original ciadpi (EXE).")
+            if (compatible.isEmpty()) throw IOException("Enable a compatible ByeDPI strategy.")
             var offset = 0
             var safeFailures = 0
             while (offset < compatible.size) {
@@ -79,7 +78,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                     return DpiStrategySelector.withWorkingStrategy(
                         compatible.drop(offset), null,
                         { strategy ->
-                            val engine = try { WindowsDpiSession.open(backend, strategy, log::write) } catch (e: IOException) {
+                            val engine = try { WindowsCiadpiDll.open(strategy, log::write) } catch (e: IOException) {
                                 log.write("Initialization failed: ${e.message.orEmpty().take(180)}")
                                 throw e
                             }
@@ -172,7 +171,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                     log.write("HTTP ${response.code}; wire_encoding=${response.header("Content-Encoding")?.take(40) ?: "identity"}; wire_length=${response.header("Content-Length")?.take(24) ?: "unknown"}; ${engine.status()}")
                 }
             })
-            // Both original engines use the same SOCKS5 route.
+            // Original embedded ciadpi SOCKS5 route.
             .fastFallback(false)
             .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
             .build()
@@ -191,6 +190,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                 try {
                     val call = client.newCall(requestWithClose(method, endpoint, body, token))
                     return calls.execute(call) { response ->
+                        WindowsDpiRateLimit.rejectIfLimited(response.code, response.header("Retry-After"), method, log::write)
                         check(response.isSuccessful) { "Cloudflare API HTTP ${response.code}" }
                         val data = WindowsDpiResponse.read(response) { log.write("$it; native=${engine.status()}") }
                         JSONObject(data.toString(Charsets.UTF_8))
@@ -220,6 +220,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                     // independent GET must have an acceptable status and a full body.
                     val call = probeClient.newCall(requestWithClose("GET", "reg", null, null))
                     calls.execute(call) { response ->
+                        WindowsDpiRateLimit.rejectIfLimited(response.code, response.header("Retry-After"), "GET", log::write)
                         val accepted = WindowsDpiSelection.acceptableProbeStatus(response.code)
                         if (!accepted) {
                             log.write("Probe $attempt/2 rejected: HTTP ${response.code}")

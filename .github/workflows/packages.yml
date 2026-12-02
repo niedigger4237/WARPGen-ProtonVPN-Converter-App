@@ -201,7 +201,7 @@ jobs:
         with:
           msystem: MINGW64
           install: git make mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja
-      - name: Build original ciadpi (pinned upstream)
+      - name: Fetch original ciadpi (pinned upstream)
         shell: msys2 {0}
         run: |
           set -euo pipefail
@@ -211,8 +211,6 @@ jobs:
           git -C "$upstream" fetch --depth 1 https://github.com/hufrea/byedpi e2684772fbda45f2ff4fc220922a010370534216
           git -C "$upstream" checkout --detach FETCH_HEAD
           test "$(git -C "$upstream" rev-parse HEAD)" = e2684772fbda45f2ff4fc220922a010370534216
-          make -C "$upstream" windows CC=gcc
-          cp "$upstream/ciadpi.exe" desktop/build/ciadpi/
           cp "$upstream/LICENSE" desktop/build/ciadpi/
       - name: Build original ciadpi DLL
         shell: msys2 {0}

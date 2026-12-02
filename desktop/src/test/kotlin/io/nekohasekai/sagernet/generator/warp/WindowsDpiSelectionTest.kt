@@ -27,7 +27,7 @@ class WindowsDpiSelectionTest {
         for (code in listOf(200, 404, 405)) assertTrue(WindowsDpiSelection.acceptableProbeStatus(code))
     }
 
-    @Test fun retiredBackendDoesNotCarryStrategyHistoryIntoExe() {
+    @Test fun retiredBackendDoesNotCarryStrategyHistoryIntoDll() {
         val directory = java.nio.file.Files.createTempDirectory("warp-retired-engine-test")
         try {
             val file = directory.resolve("warp-dpi.json")
@@ -36,7 +36,7 @@ class WindowsDpiSelectionTest {
                 .put("recent_registration_failures", org.json.JSONObject().put("none", System.currentTimeMillis()))
             java.nio.file.Files.writeString(file, old.toString())
             val store = WindowsDpiSettings(directory) { "" }
-            assertEquals(WindowsDpiBackend.ORIGINAL, store.backend())
+            assertEquals(WindowsDpiBackend.DLL, store.backend())
             assertNull(store.preferred(store.settings()))
             assertTrue(store.recentFailures().isEmpty())
             store.save(store.settings())

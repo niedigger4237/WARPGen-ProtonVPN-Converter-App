@@ -37,11 +37,9 @@ compose.desktop {
     }
 }
 
-val ciadpiExe = layout.buildDirectory.file("ciadpi/ciadpi.exe")
 val ciadpiDll = layout.buildDirectory.file("ciadpi/ciadpi.dll")
 val ciadpiLicense = layout.buildDirectory.file("ciadpi/LICENSE")
 tasks.withType<Test>().configureEach {
-    systemProperty("warp.ciadpi.executable", ciadpiExe.get().asFile.absolutePath)
     systemProperty("warp.ciadpi.library", ciadpiDll.get().asFile.absolutePath)
 }
 
@@ -50,8 +48,7 @@ tasks.register<Zip>("portableZip") {
     dependsOn("createDistributable")
     val image = layout.buildDirectory.dir("compose/binaries/main/app/WPToolkit")
     from(image) { into("WPToolkit") }
-    exclude("**/warp_dpi_windows.dll")
-    from(ciadpiExe) { into("WPToolkit/app") }
+    exclude("**/warp_dpi_windows.dll", "**/ciadpi.exe")
     from(ciadpiDll) { into("WPToolkit/app") }
     from(ciadpiLicense) { into("WPToolkit/app"); rename { "ciadpi-LICENSE.txt" } }
     destinationDirectory.set(layout.buildDirectory.dir("portable"))
@@ -60,7 +57,7 @@ tasks.register<Zip>("portableZip") {
     isReproducibleFileOrder = true
     doFirst {
         require(ciadpiDll.get().asFile.isFile) { "Experimental original ciadpi DLL missing" }
-        require(ciadpiExe.get().asFile.isFile && ciadpiLicense.get().asFile.isFile) { "Original ciadpi executable or license missing" }
+        require(ciadpiLicense.get().asFile.isFile) { "Original ciadpi license missing" }
         require(image.get().file("WPToolkit.exe").asFile.isFile) { "Windows launcher missing" }
         require(image.get().file("runtime/bin/java.dll").asFile.isFile) { "Bundled Java runtime missing" }
     }
