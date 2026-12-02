@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Input
 import androidx.compose.material.icons.filled.Settings
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
@@ -26,7 +27,12 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
     val state by model.state.collectAsState()
     val s = state.settings
     val enabled = !state.busy
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+    val scrollState = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    // Keep expansion state outside the conditional editor so it survives
+    // transitions between generated output and settings.
+    var advancedExpanded by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().verticalScroll(scrollState).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Surface(shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
@@ -56,7 +62,6 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                 { model.settings(s.copy(endpointMode = it)) })
             if (s.endpointMode == WarpPresets.EndpointMode.CUSTOM)
                 WarpField("Custom endpoint", s.customEndpoint, enabled) { model.settings(s.copy(customEndpoint = it)) }
-        var advancedExpanded by remember { mutableStateOf(false) }
         WarpTile("Advanced settings", if (advancedExpanded) "Hide advanced settings" else "Show advanced settings", Icons.Filled.Tune, true, { advancedExpanded = !advancedExpanded }, advancedExpanded)
         if (advancedExpanded) {
         WarpCard("Configuration options") {
@@ -169,7 +174,11 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                         FilledTonalButton(onClick = { onImport(output.text) }) { Icon(Icons.AutoMirrored.Filled.Input, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Share") }
                 }
             }
-            OutlinedButton(onClick = model::editConfiguration, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = {
+                advancedExpanded = true
+                model.editConfiguration()
+                scope.launch { scrollState.animateScrollTo(0) }
+            }, modifier = Modifier.fillMaxWidth()) {
                 Text("Edit configuration")
             }
             OutlinedButton(onClick = model::regenerate, modifier = Modifier.fillMaxWidth()) {
