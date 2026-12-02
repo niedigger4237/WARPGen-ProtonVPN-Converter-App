@@ -64,7 +64,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                     log.write("Adapted strategy ${original.id}: removed unsupported Linux-only flags")
                 }
                 val error = when {
-                    backend == WindowsDpiBackend.DLL && !WindowsCiadpiDll.supports(strategy) -> "Experimental DLL supports only Direct and tlsrec"
+                    backend == WindowsDpiBackend.DLL && !WindowsCiadpiDll.supports(strategy) -> "Experimental DLL: Fake, custom or unsupported options are deferred"
                     strategy.arguments.isEmpty() || backend == WindowsDpiBackend.DLL -> null
                     else -> WindowsByeDpi.validate(strategy.arguments)
                 }
@@ -73,7 +73,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
             }.distinctBy { it.id }
             val compatible = WindowsDpiSelection.order(validated, store.preferred(settings), recentFailures)
             log.write("Compatible strategies=${compatible.size}/${candidates.size}; recent registration failures=${recentFailures.size}")
-            if (backend == WindowsDpiBackend.DLL && compatible.isEmpty()) throw IOException("Enable Direct or tlsrec for the experimental DLL, or select Original ciadpi (EXE).")
+            if (backend == WindowsDpiBackend.DLL && compatible.isEmpty()) throw IOException("Enable a compatible non-Fake catalog strategy, or select Original ciadpi (EXE).")
             var offset = 0
             var safeFailures = 0
             while (offset < compatible.size) {

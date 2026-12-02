@@ -11,7 +11,12 @@ class WindowsCiadpiDllTest {
         val direct = DpiStrategySelector.Strategy("none", emptyList())
         val tlsrec = DpiStrategySelector.Strategy("tlsrec", listOf("--tlsrec", "1+s"))
         assertFalse(WindowsCiadpiDll.supports(DpiStrategySelector.Strategy("fake", listOf("--fake", "-1"))))
-        for (strategy in listOf(direct, tlsrec, direct)) {
+        assertFalse(WindowsCiadpiDll.supports(DpiStrategySelector.Strategy("fake-short", listOf("-f-1"))))
+        assertFalse(WindowsCiadpiDll.supports(DpiStrategySelector.Strategy("restricted", listOf("--port", "1080"))))
+        assertFalse(WindowsCiadpiDll.supports(DpiStrategySelector.Strategy("custom-test", listOf("--split", "1"))))
+        val split = DpiStrategySelector.Strategy("s1", listOf("--split", "1+s"))
+        val auto = DpiStrategySelector.Strategy("manager-43", listOf("-s1", "-d3+s", "-a1", "-At,r,s,c", "-r1+s", "-a1"))
+        for (strategy in listOf(direct, tlsrec, split, auto, direct)) {
             val session = WindowsCiadpiDll.open(strategy) {}
             try {
                 assertEquals("ciadpi-dll-running", session.status())

@@ -45,21 +45,20 @@ internal class WindowsCiadpiDll private constructor(internal val port: Int) : Wi
 
         fun ensureLoaded() { check(loaded) }
 
-        private fun mode(strategy: DpiStrategySelector.Strategy): Int = when {
-            strategy.arguments.isEmpty() -> 0
-            strategy.arguments == listOf("--tlsrec", "1+s") -> 1
-            else -> -1
+        // Custom strategies remain in EXE until upstream argument and
+        // resource validation are complete. Catalog options are checked again
+        // by the native allowlist, independently of the strategy ID.
+        fun supports(strategy: DpiStrategySelector.Strategy): Boolean {
+            if (strategy.id.startsWith("custom-")) return false
+            ensureLoaded()
+            return nativeSupports(strategy.arguments.toTypedArray())
         }
-
-        fun supports(strategy: DpiStrategySelector.Strategy) = mode(strategy) >= 0
 
         fun open(strategy: DpiStrategySelector.Strategy, log: (String) -> Unit): WindowsCiadpiDll =
             synchronized(lifecycle) {
                 if (poisoned) throw IllegalStateException("Restart WP Toolkit after the DLL stop timeout")
-                val mode = mode(strategy)
-                if (mode < 0) throw IOException("Unsupported experimental DLL strategy")
-                ensureLoaded()
-                val port = nativeStart(mode)
+                if (!supports(strategy)) throw IOException("Unsupported experimental DLL strategy")
+                val port = nativeStart(strategy.arguments.toTypedArray())
                 if (port !in 1..65535) throw IOException("Original ciadpi DLL initialization failed")
                 val session = WindowsCiadpiDll(port)
                 if (!nativeRunning()) {
@@ -75,7 +74,8 @@ internal class WindowsCiadpiDll private constructor(internal val port: Int) : Wi
                 }
             }
 
-        @JvmStatic private external fun nativeStart(mode: Int): Int
+        @JvmStatic private external fun nativeStart(args: Array<String>): Int
+        @JvmStatic private external fun nativeSupports(args: Array<String>): Boolean
         @JvmStatic private external fun nativeStop(): Int
         @JvmStatic private external fun nativeRunning(): Boolean
     }

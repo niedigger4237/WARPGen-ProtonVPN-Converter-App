@@ -6,10 +6,12 @@
 #define CIADPI_API __declspec(dllimport)
 #endif
 /* Experimental lifecycle API. Serialized callers only.
-   Only direct and tlsrec are exposed until Fake cleanup is audited.
+   TCP Fake and process-level options remain excluded until audited.
    start returns the loopback port, or -1; stop returns 0 or -1.
    Never unload the DLL after a failed stop. */
 CIADPI_API int ciadpi_start(int tlsrec);
+CIADPI_API int ciadpi_start_args(int count, char **tokens);
+CIADPI_API int ciadpi_supports(int count, char **tokens);
 CIADPI_API int ciadpi_stop(void);
 CIADPI_API int ciadpi_running(void);
 #endif

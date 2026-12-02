@@ -12,7 +12,8 @@ endif()
 if(NOT EXISTS "${JAVA_HOME}/include/jni.h" OR NOT EXISTS "${JAVA_HOME}/include/win32/jni_md.h")
     message(FATAL_ERROR "Set JAVA_HOME to a Windows JDK")
 endif()
-add_library(ciadpi SHARED embedded.c ciadpi_jni.c
+get_filename_component(SHARED_NATIVE "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../shared/native" ABSOLUTE)
+add_library(ciadpi SHARED embedded.c ciadpi_jni.c "${SHARED_NATIVE}/warp_dpi_arguments.c"
     "${CIADPI_UPSTREAM}/main.c"
     "${CIADPI_UPSTREAM}/win_service.c"
     "${CIADPI_UPSTREAM}/packets.c"
@@ -20,7 +21,7 @@ add_library(ciadpi SHARED embedded.c ciadpi_jni.c
     "${CIADPI_UPSTREAM}/desync.c"
     "${CIADPI_UPSTREAM}/mpool.c"
     "${CIADPI_UPSTREAM}/extend.c")
-target_include_directories(ciadpi PRIVATE "${CIADPI_UPSTREAM}" "${JAVA_HOME}/include" "${JAVA_HOME}/include/win32")
+target_include_directories(ciadpi PRIVATE "${SHARED_NATIVE}" "${CIADPI_UPSTREAM}" "${JAVA_HOME}/include" "${JAVA_HOME}/include/win32")
 target_compile_definitions(ciadpi PRIVATE CIADPI_BUILD _DEFAULT_SOURCE main=ciadpi_upstream_main)
 set_target_properties(ciadpi PROPERTIES PREFIX "" C_STANDARD 99 C_STANDARD_REQUIRED YES)
 target_link_libraries(ciadpi PRIVATE ws2_32 mswsock)
