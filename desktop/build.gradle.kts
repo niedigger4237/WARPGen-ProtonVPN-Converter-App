@@ -56,7 +56,7 @@ tasks.register<Zip>("portableZip") {
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
     doFirst {
-        require(ciadpiDll.get().asFile.isFile) { "Experimental original ciadpi DLL missing" }
+        require(ciadpiDll.get().asFile.isFile) { "Original ciadpi DLL missing" }
         require(ciadpiLicense.get().asFile.isFile) { "Original ciadpi license missing" }
         require(image.get().file("WPToolkit.exe").asFile.isFile) { "Windows launcher missing" }
         require(image.get().file("runtime/bin/java.dll").asFile.isFile) { "Bundled Java runtime missing" }

@@ -1,17 +1,9 @@
-# WP Toolkit — Compose Desktop preview
+# WP Toolkit — Compose Desktop
 
-Run on Windows with JDK 17 or 21 from the repository root:
-```bat
-android\gradlew.bat -p desktop run
-android\gradlew.bat -p desktop portableZip
-```
+Windows CI builds the portable ZIP with JDK 17, MinGW and CMake. It checks out the pinned hufrea/byedpi revision and builds the embedded ciadpi DLL before running native lifecycle and resource tests, Gradle tests and packaging. See `../.github/workflows/packages.yml` for the exact build commands.
 
-This preview shares the Kotlin generators and Material 3 screens with Android. Direct WARP, local SOCKS5 transport (127.0.0.1:10808) and experimental embedded Windows ByeDPI are available. Build the JNI DLL with the x64 MinGW CMake target before packaging; it is included in the portable ZIP. Windows native runtime and Cloudflare registration still require verification. The Share action copies text on desktop. File selection, clipboard, and export use desktop APIs. The previous Electron implementation is isolated in `legacy/electron/` until Windows parity testing is complete.
+The ZIP contains WPToolkit.exe, application libraries, ciadpi.dll, its license and a bundled Java runtime. Extract the entire archive and run WPToolkit.exe. No separate Java installation or administrator privileges are normally required. Keep the folder writable; retain the data folder when updating. ByeDPI settings are stored in data/warp-dpi.json. Generated keys and configurations are not saved there automatically.
 
-## Portable distribution
+Windows supports Direct WARP, local SOCKS5 and integrated ByeDPI using an ephemeral IPv4 loopback SOCKS5 listener inside the JVM. The listener closes after each strategy. Conscrypt and Java JSSE are available. Linux-only flags are removed from bundled presets; unsupported custom options are rejected. Fake behavior depends on network conditions. No separate ciadpi.exe or retired private-stream DLL is included.
 
-The `WPToolkit-<version>-windows-x64.zip` archive in `desktop/build/portable/` contains the launcher, application libraries and bundled Java runtime. Extract the entire folder and start `WPToolkit.exe`. No installer, separate Java installation or administrator privileges are normally needed. Keep the folder somewhere writable. The application follows the system light/dark theme. ByeDPI preferences are stored in `data/warp-dpi.json` beside the launcher; no generated keys or configurations are saved there automatically. In development, the data folder is relative to the working directory. To update, extract the new package and retain your data folder. Preview CI uploads the portable ZIP inside the `WPToolkit-windows` GitHub Actions artifact. The legacy Electron build remains available during migration.
-
-Both targets compile the same generator and UI sources from `shared/core` and `shared/ui`. The shared core test suite runs in both Gradle builds.
-
-Windows uses a short-lived IPv4 loopback bridge to the ordinary JVM TLS socket; there is no persistent SOCKS listener or external process. Linux-only `--md5sig`, `--drop-sack` and `--wait-send` strategies are rejected, not silently modified. The 78 original presets remain in the shared catalog. Runtime validation on Windows is still required.
+Both platforms compile shared generator and UI sources. The historical Electron code under legacy/electron is not part of CI or the portable package.

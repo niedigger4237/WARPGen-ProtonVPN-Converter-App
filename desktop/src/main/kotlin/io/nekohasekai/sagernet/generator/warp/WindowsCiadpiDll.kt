@@ -67,7 +67,7 @@ internal class WindowsCiadpiDll private constructor(internal val port: Int) : Wi
         fun open(strategy: DpiStrategySelector.Strategy, log: (String) -> Unit): WindowsCiadpiDll =
             synchronized(lifecycle) {
                 if (poisoned) throw IllegalStateException("Restart WP Toolkit after the DLL stop timeout")
-                if (!supports(strategy)) throw IOException("Unsupported experimental DLL strategy")
+                if (!supports(strategy)) throw IOException("Unsupported ciadpi DLL strategy")
                 val port = nativeStart(strategy.arguments.toTypedArray())
                 if (port !in 1..65535) throw IOException("Original ciadpi DLL initialization failed")
                 val session = WindowsCiadpiDll(port)

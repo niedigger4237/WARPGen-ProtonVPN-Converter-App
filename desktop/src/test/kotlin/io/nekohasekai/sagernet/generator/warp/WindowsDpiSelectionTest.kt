@@ -47,6 +47,24 @@ class WindowsDpiSelectionTest {
         }
     }
 
+    @Test fun firstDllFailureDoesNotReviveOldExePreference() {
+        val directory = java.nio.file.Files.createTempDirectory("warp-exe-migration-test")
+        try {
+            val old = org.json.JSONObject().put("backend", "ORIGINAL")
+                .put("strategy", "oob")
+                .put("recent_registration_failures", org.json.JSONObject().put("none", System.currentTimeMillis()))
+            java.nio.file.Files.writeString(directory.resolve("warp-dpi.json"), old.toString())
+            val store = WindowsDpiSettings(directory) { "" }
+            val settings = store.settings()
+            val strategy = store.available(settings).first { it.id == "tlsrec" }
+            assertTrue(store.recordFailure(strategy, settings, store.tlsMode(), store.httpMode()))
+            assertNull(store.preferred(settings))
+            assertEquals(setOf("tlsrec"), store.recentFailures())
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
     @Test fun failedStrategyHistoryPersistsAndCanBeCleared() {
         val directory = java.nio.file.Files.createTempDirectory("warp-selection-test")
         try {

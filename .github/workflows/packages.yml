@@ -6,9 +6,6 @@ on:
       platform:
         type: string
         default: all
-      legacy_windows:
-        type: boolean
-        default: false
       release:
         type: boolean
         default: false
@@ -49,72 +46,6 @@ jobs:
         env:
           RELEASE_VERSION: ${{ inputs.version }}
         run: python3 tools/version.py --platform windows ${{ inputs.release && '--release' || '' }}
-
-  # Windows uses the standalone executable; Android builds JNI via CMake.
-  byedpi:
-    if: ${{ inputs.platform != 'android' && inputs.legacy_windows && !inputs.release }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: mkdir -p out/win
-      - name: Исходники ByeDPI
-        run: |
-          git init src-byedpi
-          git -C src-byedpi fetch --depth 1 https://github.com/hufrea/byedpi e2684772fbda45f2ff4fc220922a010370534216
-          git -C src-byedpi checkout --detach FETCH_HEAD
-      - name: Windows (mingw)
-        run: |
-          sudo apt-get update -y && sudo apt-get install -y gcc-mingw-w64-x86-64
-          cd src-byedpi
-          make windows CC=x86_64-w64-mingw32-gcc
-          cp ciadpi.exe ../out/win/
-      - run: find out -type f
-      - uses: actions/upload-artifact@v4
-        with:
-          name: byedpi-bin
-          path: out
-          if-no-files-found: error
-
-  windows:
-    if: ${{ inputs.platform != 'android' && inputs.legacy_windows && !inputs.release }}
-    needs: [version, byedpi]
-    runs-on: windows-latest
-    defaults:
-      run:
-        working-directory: legacy/electron
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 20 }
-      - uses: actions/setup-python@v5
-        with: { python-version: '3.12' }
-      - uses: actions/download-artifact@v4
-        with:
-          name: byedpi-bin
-          path: byedpi-dl
-      - name: Положить ciadpi.exe в сборку
-        shell: pwsh
-        run: |
-          Copy-Item ../../byedpi-dl/win/ciadpi.exe byedpi-bin/ciadpi.exe -ErrorAction Stop
-      - run: npm ci
-      - run: python tools/build.py
-      - name: Set Windows package version
-        env:
-          BUILD_VERSION: ${{ needs.version.outputs.windows_semver }}
-        run: npm pkg set "version=$env:BUILD_VERSION"
-        shell: pwsh
-      - run: npm run dist:win
-      - name: Check packaged Windows engine
-        shell: pwsh
-        run: |
-          $engine = Get-Item dist/win-unpacked/resources/byedpi/ciadpi.exe -ErrorAction Stop
-          if ($engine.Length -eq 0) { throw "Empty packaged ByeDPI executable" }
-          & $engine.FullName --version
-      - uses: actions/upload-artifact@v4
-        with:
-          name: WarpProtonAWG-windows
-          path: legacy/electron/dist/*.exe
-          if-no-files-found: error
 
   android:
     if: ${{ inputs.platform != 'windows' }}
@@ -181,7 +112,7 @@ jobs:
           path: WPToolkit-${{ env.APK_VERSION }}-android.apk
           if-no-files-found: error
   
-  # Portable Compose Desktop; the old Electron job remains preview-only during migration.
+  # Portable Compose Desktop with embedded ciadpi.
   desktop-preview:
     if: ${{ inputs.platform != 'android' }}
     needs: [version]
@@ -200,7 +131,7 @@ jobs:
       - uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
-          install: git make mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja
+          install: git mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja
       - name: Fetch original ciadpi (pinned upstream)
         shell: msys2 {0}
         run: |
@@ -229,6 +160,9 @@ jobs:
           DESKTOP_PACKAGE_VERSION: ${{ needs.version.outputs.windows_semver }}
           DESKTOP_VERSION: ${{ inputs.release && needs.version.outputs.windows_name || format('{0}-preview', needs.version.outputs.windows_name) }}
         run: python tools/gradle_ci.py desktop
+      - name: Verify portable Windows package
+        shell: pwsh
+        run: python tools/check_windows_package.py
       - name: Upload portable Windows package
         uses: actions/upload-artifact@v4
         with:

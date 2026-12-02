@@ -65,9 +65,9 @@ internal class WindowsDpiSettings(private val directory: Path, readAsset: (Strin
         if (!sameContext(p, settings, tlsMode, httpMode, backend) || !available(settings).contains(strategy)) return false
         val failures = activeFailures(p).toMutableMap()
         failures[strategy.id] = System.currentTimeMillis()
+        if (!hasCurrentBackend(p) || p.optString("strategy") == strategy.id) p.remove("strategy")
         p.put("backend", backend.name)
         p.put("recent_registration_failures", JSONObject(failures))
-        if (p.optString("strategy") == strategy.id) p.remove("strategy")
         return runCatching { write(p) }.isSuccess
     }
 

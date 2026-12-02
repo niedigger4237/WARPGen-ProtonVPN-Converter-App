@@ -1,5 +1,5 @@
-# Native ByeDPI source of truth
+# Native ByeDPI sources
 
-The vendored C sources and WARP strategy argument parser are shared here, without modifications. The Android CMake build and native lifecycle tests refer to this directory. The Android JNI, POSIX stream pair, pthread/eventfd engine remain platform-specific. Windows needs a separate Winsock stream and cancellation implementation, pointer-width-safe SOCKET handling and JVM TLS integration; do not compile the POSIX adapter on Windows or ship a placeholder DLL.
+Android compiles the vendored C sources and shared argument parser here using its own JNI/POSIX adapter and lifecycle tests. Windows uses the shared argument normalization code, but builds the pinned original hufrea/byedpi sources from a separate checkout via desktop/src/main/cpp/ciadpi. The Windows wrapper owns the SOCKS5 listener, worker lifecycle, parser reset and DLL-specific TransmitFile overlay. The standalone EXE and retired private-stream Windows engine are not built or shipped.
 
-The Windows adapter now lives in `desktop/src/main/cpp/warp_dpi`. Socket descriptors are pointer-width on Windows and remain `int` on POSIX. The Winsock bridge and async resolver are experimental until tested on Windows; the Android adapter is retained.
+The Windows DLL uses a restricted argument policy, loopback binding and disabled UDP. Its native tests cover start/stop, local SOCKS forwarding, overlapped I/O and repeated resource cycles. Android retains its own native engine. See the platform CMake targets and packages.yml for build details.
