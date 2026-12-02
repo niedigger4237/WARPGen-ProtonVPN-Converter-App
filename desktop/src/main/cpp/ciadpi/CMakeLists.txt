@@ -7,8 +7,10 @@ set(CIADPI_UPSTREAM "" CACHE PATH "Pinned upstream checkout")
 if(NOT EXISTS "${CIADPI_UPSTREAM}/main.c")
     message(FATAL_ERROR "Missing pinned upstream source")
 endif()
-# Compile original network sources without altering their contents.
+# Keep the upstream forwarding loop. Generate a DLL-only source overlay
+# for TransmitFile ownership; the standalone upstream EXE stays untouched.
 # proxy.c is included by the lifecycle wrapper to access static on_accept.
+include("${CMAKE_CURRENT_SOURCE_DIR}/fake_overlay.cmake")
 if(NOT EXISTS "${JAVA_HOME}/include/jni.h" OR NOT EXISTS "${JAVA_HOME}/include/win32/jni_md.h")
     message(FATAL_ERROR "Set JAVA_HOME to a Windows JDK")
 endif()
@@ -17,12 +19,12 @@ add_library(ciadpi SHARED embedded.c ciadpi_jni.c "${SHARED_NATIVE}/warp_dpi_arg
     "${CIADPI_UPSTREAM}/main.c"
     "${CIADPI_UPSTREAM}/win_service.c"
     "${CIADPI_UPSTREAM}/packets.c"
-    "${CIADPI_UPSTREAM}/conev.c"
-    "${CIADPI_UPSTREAM}/desync.c"
+    "${CMAKE_CURRENT_BINARY_DIR}/conev_embedded.c"
+    "${CMAKE_CURRENT_BINARY_DIR}/desync_embedded.c"
     "${CIADPI_UPSTREAM}/mpool.c"
     "${CIADPI_UPSTREAM}/extend.c")
-target_include_directories(ciadpi PRIVATE "${SHARED_NATIVE}" "${CIADPI_UPSTREAM}" "${JAVA_HOME}/include" "${JAVA_HOME}/include/win32")
-target_compile_definitions(ciadpi PRIVATE CIADPI_BUILD _DEFAULT_SOURCE main=ciadpi_upstream_main)
+target_include_directories(ciadpi PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${SHARED_NATIVE}" "${CIADPI_UPSTREAM}" "${JAVA_HOME}/include" "${JAVA_HOME}/include/win32")
+target_compile_definitions(ciadpi PRIVATE CIADPI_BUILD _WIN32_WINNT=0x0602 _DEFAULT_SOURCE main=ciadpi_upstream_main)
 set_target_properties(ciadpi PROPERTIES PREFIX "" C_STANDARD 99 C_STANDARD_REQUIRED YES)
 target_link_libraries(ciadpi PRIVATE ws2_32 mswsock)
 target_link_options(ciadpi PRIVATE -static-libgcc)

@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include "embedded.h"
 #include "warp_dpi_arguments.h"
+#include "fake_lifecycle.h"
 /* Keep the original accept callback, SOCKS parsing, connection handlers
    and forwarding logic. The only additional pool event is a stop socket. */
 #include "proxy.c"
@@ -120,6 +121,7 @@ static unsigned __stdcall embedded_worker(void *arg) {
     struct poolhd *pool = arg;
     loop_event(pool);
     destroy_pool(pool);
+    ciadpi_fake_drain();
     /* Keep Winsock and parser state owned until the worker has joined. */
     return 0;
 }
@@ -129,7 +131,7 @@ int ciadpi_start_args(int count, char **tokens) {
     SOCKET listener = INVALID_SOCKET, reader = INVALID_SOCKET;
     struct poolhd *pool = NULL;
     AcquireSRWLockExclusive(&lifecycle_lock);
-    if (worker || prepare_nonfake(count, tokens, &arguments)) goto done;
+    if (worker || ciadpi_fake_pending() || prepare_nonfake(count, tokens, &arguments)) goto done;
     if (!defaults_saved) { defaults = params; defaults_saved = 1; }
     WSADATA wsa;
     if (WSAStartup(MAKEWORD(2, 2), &wsa)) { warp_arguments_free(&arguments); goto done; }
@@ -204,8 +206,16 @@ int ciadpi_stop(void) {
             CloseHandle(worker);
             worker = NULL;
             reset_upstream();
+            if (ciadpi_fake_pending()) result = -1;
         }
     }
     ReleaseSRWLockExclusive(&lifecycle_lock);
     return result;
+}
+
+int ciadpi_test_fake_lifecycle(void) {
+    AcquireSRWLockExclusive(&lifecycle_lock);
+    int rc = worker ? -1 : ciadpi_fake_test_deferred();
+    ReleaseSRWLockExclusive(&lifecycle_lock);
+    return rc;
 }

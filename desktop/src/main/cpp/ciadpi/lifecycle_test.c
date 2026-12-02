@@ -112,7 +112,9 @@ int main(void) {
     CHECK(!WSAStartup(MAKEWORD(2, 2), &wsa));
     CHECK(ciadpi_start(-1) < 0);
     CHECK(!ciadpi_stop());
+    CHECK(ciadpi_test_fake_lifecycle() == 0);
     for (int i = 0; i < 4; ++i) roundtrip(i % 2);
+    CHECK(ciadpi_test_fake_lifecycle() == 0);
     WSACleanup();
     return 0;
 }
