@@ -107,9 +107,21 @@ static void roundtrip(int tlsrec) {
     closesocket(client); closesocket(peer); closesocket(target);
     printf("Original ciadpi DLL mode %d passed\n", tlsrec);
 }
-int main(void) {
+int main(int argc, char **argv) {
     WSADATA wsa;
     CHECK(!WSAStartup(MAKEWORD(2, 2), &wsa));
+    if (argc == 2 && !strcmp(argv[1], "overlapped")) {
+        for (int i = 0; i < 8; ++i) {
+            CHECK(ciadpi_test_fake_io(0) == 0);
+            CHECK(ciadpi_test_fake_io(1) == 0);
+        }
+        CHECK(ciadpi_test_fake_lifecycle() == 0);
+        roundtrip(0);
+        roundtrip(1);
+        WSACleanup();
+        puts("Real TransmitFile completion, close and restart passed");
+        return 0;
+    }
     CHECK(ciadpi_start(-1) < 0);
     CHECK(!ciadpi_stop());
     CHECK(ciadpi_test_fake_lifecycle() == 0);

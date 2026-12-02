@@ -169,6 +169,58 @@ int ciadpi_fake_test_deferred(void)
     return retained ? 0 : 8;
 }
 
+/* Real overlapped I/O test on a private local socket pair. Unlike the
+   simulated completion test this submits a TransmitFile operation to Windows.
+   The sender is owned by this function; the caller owns the receiver. */
+int ciadpi_fake_test_io(int sender, int receiver, int close_early)
+{
+    int rc = 1;
+    struct tf_s *s = getTFE();
+    if (!s) goto close_sender;
+    s->tfile = openTempFile();
+    if (!s->tfile) goto close_sender;
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa)) goto release_unqueued;
+    s->winsock_ref = true;
+    s->socket = (SOCKET)sender;
+    static const char sample[] = "ciadpi lifecycle test";
+    DWORD written = 0;
+    if (!WriteFile(s->tfile, sample, sizeof(sample), &written, NULL) ||
+        written != sizeof(sample) ||
+        SetFilePointer(s->tfile, 0, NULL, FILE_BEGIN) == INVALID_SET_FILE_POINTER)
+        goto release_unqueued;
+    s->ov.hEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
+    if (!s->ov.hEvent) goto release_unqueued;
+    BOOL immediate = TransmitFile((SOCKET)sender, s->tfile, sizeof(sample), 0,
+        &s->ov, NULL, TF_USE_KERNEL_APC | TF_WRITE_BEHIND);
+    if (!immediate && WSAGetLastError() != WSA_IO_PENDING)
+        goto release_unqueued;
+    s->socket_open = true;
+
+    if (!close_early) {
+        char received[sizeof(sample)];
+        size_t total = 0;
+        while (total < sizeof(received)) {
+            int n = recv((SOCKET)receiver, received + total,
+                (int)(sizeof(received) - total), 0);
+            if (n <= 0) goto close_sender;
+            total += n;
+        }
+        if (memcmp(sample, received, sizeof(sample))) goto close_sender;
+        if (!reap_tf(s, 2000)) goto close_sender;
+    }
+    rc = 0;
+    goto close_sender;
+release_unqueued:
+    release_tf(s);
+close_sender:
+    ciadpi_fake_before_socket_close(sender);
+    closesocket((SOCKET)sender);
+    ciadpi_fake_drain();
+    if (ciadpi_fake_pending()) return 2;
+    return rc;
+}
+
 static ssize_t send_fake(struct eval *val, const char *buffer,
         long pos, const struct desync_params *opt, struct packet pkt)
 {

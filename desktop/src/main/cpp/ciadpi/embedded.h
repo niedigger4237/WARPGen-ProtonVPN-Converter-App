@@ -15,4 +15,5 @@ CIADPI_API int ciadpi_supports(int count, char **tokens);
 CIADPI_API int ciadpi_stop(void);
 CIADPI_API int ciadpi_running(void);
 CIADPI_API int ciadpi_test_fake_lifecycle(void);
+CIADPI_API int ciadpi_test_fake_io(int close_early);
 #endif

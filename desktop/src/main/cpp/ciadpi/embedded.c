@@ -219,3 +219,26 @@ int ciadpi_test_fake_lifecycle(void) {
     ReleaseSRWLockExclusive(&lifecycle_lock);
     return rc;
 }
+
+/* Native CI only: submit actual overlapped I/O without enabling Fake strategies. */
+int ciadpi_test_fake_io(int close_early) {
+    int rc = -1;
+    SOCKET reader = INVALID_SOCKET, writer = INVALID_SOCKET;
+    AcquireSRWLockExclusive(&lifecycle_lock);
+    if (worker || ciadpi_fake_pending()) goto done;
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa)) goto done;
+    if (!wake_pair(&reader, &writer)) {
+        DWORD timeout = 3000;
+        if (!setsockopt(reader, SOL_SOCKET, SO_RCVTIMEO, (const char *)&timeout, sizeof(timeout))) {
+            rc = ciadpi_fake_test_io((int)writer, (int)reader, close_early);
+            writer = INVALID_SOCKET;
+        }
+    }
+    close_if_valid(reader);
+    close_if_valid(writer);
+    WSACleanup();
+done:
+    ReleaseSRWLockExclusive(&lifecycle_lock);
+    return rc;
+}
