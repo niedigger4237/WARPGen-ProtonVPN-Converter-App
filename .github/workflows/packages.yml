@@ -143,27 +143,17 @@ jobs:
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
-          install: git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
-      - name: Fetch original ciadpi (pinned upstream)
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+      - name: Build vendored ciadpi DLL
         shell: msys2 {0}
         run: |
           set -euo pipefail
           mkdir -p desktop/build/ciadpi
-          upstream="$(cygpath -u "$RUNNER_TEMP")/ciadpi-upstream"
-          git init "$upstream"
-          git -C "$upstream" fetch --depth 1 https://github.com/hufrea/byedpi e2684772fbda45f2ff4fc220922a010370534216
-          git -C "$upstream" checkout --detach FETCH_HEAD
-          test "$(git -C "$upstream" rev-parse HEAD)" = e2684772fbda45f2ff4fc220922a010370534216
-          cp "$upstream/LICENSE" desktop/build/ciadpi/
-      - name: Build original ciadpi DLL
-        shell: msys2 {0}
-        run: |
-          set -euo pipefail
-          upstream="$(cygpath -u "$RUNNER_TEMP")/ciadpi-upstream"
-          cmake -S desktop/src/main/cpp/ciadpi -B desktop/build/ciadpi-dll -G Ninja -DCMAKE_BUILD_TYPE=Release -DCIADPI_UPSTREAM="$(cygpath -m "$upstream")" -DJAVA_HOME="$(cygpath -m "$JAVA_HOME")"
+          cp shared/native/byedpi-windows/LICENSE desktop/build/ciadpi/
+          cmake -S desktop/src/main/cpp/ciadpi -B desktop/build/ciadpi-dll -G Ninja -DCMAKE_BUILD_TYPE=Release -DJAVA_HOME="$(cygpath -m "$JAVA_HOME")"
           cmake --build desktop/build/ciadpi-dll
           cp desktop/build/ciadpi-dll/ciadpi.dll desktop/build/ciadpi/
-      - name: Test original ciadpi DLL lifecycle
+      - name: Test vendored ciadpi DLL lifecycle
         shell: msys2 {0}
         run: ctest --test-dir desktop/build/ciadpi-dll --output-on-failure --no-tests=error -V
       - name: Compile and package portable Compose Desktop

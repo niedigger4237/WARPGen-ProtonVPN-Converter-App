@@ -1,0 +1,4 @@
+https://github.com/hufrea/byedpi
+e2684772fbda45f2ff4fc220922a010370534216
+
+Pinned Windows source snapshot. C and header files and LICENSE are copied unchanged from the upstream commit. The WP Toolkit DLL integration and build-time overlays live in desktop/src/main/cpp/ciadpi. Update this snapshot manually and run the native lifecycle and desktop package tests before merging.

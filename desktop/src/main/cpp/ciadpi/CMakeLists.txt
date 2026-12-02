@@ -3,18 +3,20 @@ project(ciadpi_embedded C)
 if(NOT WIN32 OR NOT MINGW)
     message(FATAL_ERROR "The embedded upstream build requires MinGW Windows")
 endif()
-set(CIADPI_UPSTREAM "" CACHE PATH "Pinned upstream checkout")
+get_filename_component(SHARED_NATIVE "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../shared/native" ABSOLUTE)
+set(CIADPI_UPSTREAM "${SHARED_NATIVE}/byedpi-windows")
 if(NOT EXISTS "${CIADPI_UPSTREAM}/main.c")
-    message(FATAL_ERROR "Missing pinned upstream source")
+    message(FATAL_ERROR "Missing vendored Windows ByeDPI source")
 endif()
 # Keep the upstream forwarding loop. Generate a DLL-only source overlay
-# for TransmitFile ownership; the standalone upstream EXE stays untouched.
+# for TransmitFile ownership; the vendored source stays untouched.
 # proxy.c is included by the lifecycle wrapper to access static on_accept.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CIADPI_UPSTREAM}/desync.c" "${CIADPI_UPSTREAM}/conev.c")
 include("${CMAKE_CURRENT_SOURCE_DIR}/fake_overlay.cmake")
 if(NOT EXISTS "${JAVA_HOME}/include/jni.h" OR NOT EXISTS "${JAVA_HOME}/include/win32/jni_md.h")
     message(FATAL_ERROR "Set JAVA_HOME to a Windows JDK")
 endif()
-get_filename_component(SHARED_NATIVE "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../shared/native" ABSOLUTE)
 add_library(ciadpi SHARED embedded.c ciadpi_jni.c "${SHARED_NATIVE}/warp_dpi_arguments.c"
     "${CIADPI_UPSTREAM}/main.c"
     "${CIADPI_UPSTREAM}/win_service.c"
