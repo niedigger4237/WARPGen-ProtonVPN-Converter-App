@@ -22,20 +22,21 @@ internal object WarpRegistration {
             val tos = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
                 timeZone = TimeZone.getTimeZone("UTC")
             }.format(Date())
-            val registration = request("POST", "reg", JSONObject()
+            val registration = WarpAccountValidation.result(request("POST", "reg", JSONObject()
                 .put("install_id", "").put("tos", tos).put("key", pub)
-                .put("fcm_token", "").put("type", "ios").put("locale", "en_US"), null)
-                .getJSONObject("result")
-            val id = registration.getString("id")
-            val token = registration.getString("token")
-            require(id.matches(Regex("[A-Za-z0-9_-]+")) && token.isNotBlank())
-            val config = request("PATCH", "reg/$id", JSONObject().put("warp_enabled", true), token)
-                .getJSONObject("result").getJSONObject("config")
-            val peer = config.getJSONArray("peers").getJSONObject(0).getString("public_key")
-            require(Base64.decode(peer).size == 32)
-            val addresses = config.getJSONObject("interface").getJSONObject("addresses")
-            return Account(Base64.toBase64String(secret), peer,
-                addresses.getString("v4"), addresses.getString("v6"))
+                .put("fcm_token", "").put("type", "ios").put("locale", "en_US"), null))
+            val id = WarpAccountValidation.id(WarpAccountValidation.stringField(registration, "id"))
+            val token = WarpAccountValidation.token(WarpAccountValidation.stringField(registration, "token"))
+            val result = WarpAccountValidation.result(request("PATCH", "reg/$id", JSONObject().put("warp_enabled", true), token))
+            val config = WarpAccountValidation.objectField(result, "config")
+            val peerObject = requireNotNull(config.optJSONArray("peers")?.optJSONObject(0)) {
+                "Missing or invalid WARP peer"
+            }
+            val peer = WarpAccountValidation.peerKey(WarpAccountValidation.stringField(peerObject, "public_key"), key)
+            val addresses = WarpAccountValidation.objectField(WarpAccountValidation.objectField(config, "interface"), "addresses")
+            val ipv4 = WarpAccountValidation.ipv4(WarpAccountValidation.stringField(addresses, "v4"))
+            val ipv6 = WarpAccountValidation.ipv6(WarpAccountValidation.stringField(addresses, "v6"))
+            return Account(Base64.toBase64String(secret), peer, ipv4, ipv6)
         } finally {
             secret.fill(0)
         }
