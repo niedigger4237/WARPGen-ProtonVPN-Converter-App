@@ -28,7 +28,14 @@ private fun asset(name: String): String =
     requireNotNull(Assets::class.java.classLoader.getResourceAsStream(name)) { "Missing resource: $name" }
         .bufferedReader(Charsets.UTF_8).use { it.readText() }
 
-fun main() = application {
+fun main(args: Array<String>) {
+    if (args.contentEquals(arrayOf("--package-self-test"))) {
+        kotlin.system.exitProcess(PackageSelfTest.run(::asset))
+    }
+    launchApplication()
+}
+
+private fun launchApplication() = application {
     val icon = remember {
         requireNotNull(Assets::class.java.getResourceAsStream("/icon.png")) { "Missing window icon" }.use {
             BitmapPainter(ImageIO.read(it).toComposeImageBitmap())

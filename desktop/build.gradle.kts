@@ -27,6 +27,13 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "com.niefigger.wptoolkit.desktop.MainKt"
+        buildTypes.release.proguard {
+            // First shrink unused code only. Keep bytecode transformations and
+            // renaming out of the initial rollout for native/reflection safety.
+            obfuscate.set(false)
+            optimize.set(false)
+            configurationFiles.from(project.file("compose-desktop.pro"))
+        }
         nativeDistributions {
             packageName = "WPToolkit"
             packageVersion = providers.environmentVariable("DESKTOP_PACKAGE_VERSION").orElse("2.0.0").get()
@@ -46,10 +53,15 @@ tasks.withType<Test>().configureEach {
 }
 
 // Package the application image, not an installer. The bundled runtime travels with the EXE.
+val shrinkPortable = providers.gradleProperty("wptoolkit.shrinkPortable")
+    .map { it.toBooleanStrict() }.orElse(true)
 tasks.register<Zip>("portableZip") {
-    dependsOn("createDistributable")
+    val shrink = shrinkPortable.get()
+    dependsOn(if (shrink) "createReleaseDistributable" else "createDistributable")
     duplicatesStrategy = DuplicatesStrategy.FAIL
-    val image = layout.buildDirectory.dir("compose/binaries/main/app/WPToolkit")
+    val image = layout.buildDirectory.dir(
+        if (shrink) "compose/binaries/main-release/app/WPToolkit" else "compose/binaries/main/app/WPToolkit"
+    )
     from(image)
     exclude("**/warp_dpi_windows.dll", "**/ciadpi.exe")
     from(ciadpiDll) { into("app") }

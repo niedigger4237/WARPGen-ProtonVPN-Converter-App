@@ -174,6 +174,23 @@ jobs:
           python -m unittest discover -s tools -p test_check_windows_package.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tools/check_windows_package.py
+      - name: Smoke test packaged Windows executable
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem desktop/build/portable/*.zip | Select-Object -First 1
+          if (-not $zip) { throw "Missing portable ZIP" }
+          $dir = Join-Path $env:RUNNER_TEMP "wptoolkit-smoke"
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dir -Force
+          $env:WPTOOLKIT_PACKAGE_SMOKE = Join-Path $dir "smoke-result.txt"
+          $process = Start-Process -FilePath (Join-Path $dir "WPToolkit.exe") -ArgumentList "--package-self-test" -WorkingDirectory $dir -PassThru
+          if (-not $process.WaitForExit(90000)) {
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+            throw "Packaged smoke test timed out"
+          }
+          if (-not (Test-Path $env:WPTOOLKIT_PACKAGE_SMOKE)) { throw "Packaged smoke test did not run" }
+          $result = Get-Content $env:WPTOOLKIT_PACKAGE_SMOKE -Raw
+          Write-Host $result
+          if ($process.ExitCode -ne 0 -or $result.Trim() -ne "OK") { throw "Packaged smoke test failed" }
       - name: Upload portable Windows preview (single ZIP)
         if: ${{ !inputs.release }}
         uses: actions/upload-artifact@v7
