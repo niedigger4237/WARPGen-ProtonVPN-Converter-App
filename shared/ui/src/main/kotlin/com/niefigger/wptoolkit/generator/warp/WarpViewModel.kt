@@ -1,6 +1,7 @@
 package com.niefigger.wptoolkit.generator.warp
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -53,12 +54,9 @@ internal class WarpViewModel(
     }
 
     fun cancel() {
+        // All transports now cancel their active call. Keep the UI busy until
+        // the registration has unwound; another POST must not overlap it.
         job?.cancel()
-        if (mutableState.value.transport != Transport.BYEDPI) {
-            revision++
-            job = null
-            mutableState.value = mutableState.value.copy(busy = false)
-        }
     }
 
     fun resetAccount() {
@@ -74,7 +72,7 @@ internal class WarpViewModel(
         val existing = account
         val previousSeed = seed
         mutableState.value = snapshot.copy(busy = true, error = null, output = null)
-        job = scope.launch {
+        job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 val current = existing ?: if (snapshot.transport == Transport.BYEDPI) {
                     requireNotNull(registerDpi) { "Native ByeDPI is not available on this platform" }.invoke { index, count, strategy ->
@@ -82,12 +80,10 @@ internal class WarpViewModel(
                             state.copy(strategyProgress = "ByeDPI strategy $index/$count · ${strategy.name}")
                         }
                     }
-                } else withContext(Dispatchers.IO) {
+                } else {
                     val connection = if (snapshot.transport == Transport.LOCAL_PROXY)
                         WarpApi.Connection.LocalProxy else WarpApi.Connection.Direct
-                    WarpRegistration.register { method, endpoint, body, token ->
-                        WarpApi.request(method, endpoint, body, token, connection)
-                    }
+                    WarpApi.register(connection)
                 }
                 if (id != revision) return@launch
                 account = current
@@ -104,7 +100,10 @@ internal class WarpViewModel(
                 if (id == revision) mutableState.value = mutableState.value.copy(
                     error = e.message ?: "WARP generation failed", output = null)
             } finally {
-                if (id == revision) mutableState.value = mutableState.value.copy(busy = false, strategyProgress = null)
+                if (id == revision) {
+                    job = null
+                    mutableState.value = mutableState.value.copy(busy = false, strategyProgress = null)
+                }
             }
         }
     }

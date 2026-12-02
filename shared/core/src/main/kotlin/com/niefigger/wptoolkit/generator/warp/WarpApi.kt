@@ -1,5 +1,10 @@
 package com.niefigger.wptoolkit.generator.warp
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -31,6 +36,30 @@ object WarpApi {
 
     fun request(method: String, endpoint: String, body: JSONObject?, token: String?,
                 connection: Connection): JSONObject {
+        return client(connection).newCall(buildRequest(method, endpoint, body, token)).execute().use(::readResponse)
+    }
+
+    /** Reuse one client for the registration, and cancel its active HTTP call
+     * when the owning coroutine is cancelled. Never replay an ambiguous POST. */
+    internal suspend fun register(connection: Connection): WarpRegistration.Account =
+        withContext(Dispatchers.IO) {
+            suspendCancellableCoroutine { continuation ->
+                val calls = RegistrationCalls()
+                continuation.invokeOnCancellation { calls.cancel() }
+                try {
+                    calls.checkCancelled()
+                    val client = client(connection)
+                    val account = WarpRegistration.register { method, endpoint, body, token ->
+                        calls.execute(client.newCall(buildRequest(method, endpoint, body, token)), ::readResponse)
+                    }
+                    continuation.resume(account)
+                } catch (e: Exception) {
+                    continuation.resumeWithException(e)
+                }
+            }
+        }
+
+    private fun client(connection: Connection): OkHttpClient {
         val proxy = when (connection) {
             Connection.Direct -> Proxy.NO_PROXY
             Connection.LocalProxy -> Proxy(Proxy.Type.SOCKS,
@@ -41,8 +70,7 @@ object WarpApi {
                 Proxy(connection.type, InetSocketAddress.createUnresolved(connection.host, connection.port))
             }
         }
-        val client = base.newBuilder().proxy(proxy).build()
-        return client.newCall(buildRequest(method, endpoint, body, token)).execute().use(::readResponse)
+        return base.newBuilder().proxy(proxy).build()
     }
 
     internal fun buildRequest(method: String, endpoint: String, body: JSONObject?, token: String?): Request {
