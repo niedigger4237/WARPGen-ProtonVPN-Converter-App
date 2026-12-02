@@ -144,7 +144,7 @@ internal fun ProtonScreen(
                     ProtonNumber("Keepalive (seconds, 0 = off)", it, !busy) { n -> change(s.copy(keepalive = n)) }
                 }
                 if (s.format == Conf.Format.AWG || s.format == Conf.Format.WIRESOCK)
-                    ProtonToggle("Exclude LAN", s.splitAllowedIps != null, !busy) { change(presets.excludeLan(s, it)) }
+                    ProtonToggle("Exclude LAN", s.excludeLan, !busy) { change(presets.excludeLan(s, it)) }
             }
         }
         Button(enabled = !busy && sources.isNotEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), onClick = {

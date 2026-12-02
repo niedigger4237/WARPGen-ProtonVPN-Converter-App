@@ -34,14 +34,20 @@ internal object ProtonStructuredExporter {
             while (!used.add(name)) name = "$label ${n++}"
             if (Regex("(^|[_-])([A-Z]{2})([-_]FREE)?([#_-]|$)", RegexOption.IGNORE_CASE).containsMatchIn(p.name)) proton += name else other += name
             lines += listOf("- name: ${quote(name)}", "  type: wireguard", "  server: ${quote(p.host)}", "  port: ${Conf.port(p, o)}")
-            p.addresses.firstOrNull { ':' !in it }?.let { lines += "  ip: ${quote(it)}" }
-            p.addresses.firstOrNull { ':' in it }?.let { lines += "  ipv6: ${quote(it)}" }
+            require(p.addresses.count { ':' !in it } <= 1 && p.addresses.count { ':' in it } <= 1) {
+                "Clash supports only one interface address per IP family"
+            }
+            p.addresses.firstOrNull { ':' !in it }?.let { lines += "  ip: ${quote(it.substringBefore('/'))}" }
+            p.addresses.firstOrNull { ':' in it }?.let { lines += "  ipv6: ${quote(it.substringBefore('/'))}" }
             lines += listOf("  private-key: ${quote(p.privateKey)}", "  public-key: ${quote(p.publicKey)}",
                 "  allowed-ips: [${p.allowedIps.joinToString(", ", transform = ::quote)}]")
             p.presharedKey?.let { lines += "  pre-shared-key: ${quote(it)}" }
             Conf.keepalive(p, o)?.let { lines += "  persistent-keepalive: $it" }
-            lines += listOf("  udp: true", "  mtu: ${Conf.mtu(p, o)}", "  remote-dns-resolve: true",
-                "  dns: [${p.dns.joinToString(", ", transform = ::quote)}]", "  amnezia-wg-option:", "    version: 3")
+            lines += listOf("  udp: true", "  mtu: ${Conf.mtu(p, o)}")
+            if (p.dns.isNotEmpty()) {
+                lines += listOf("  remote-dns-resolve: true", "  dns: [${p.dns.joinToString(", ", transform = ::quote)}]")
+            }
+            lines += listOf("  amnezia-wg-option:", "    version: 3")
             Conf.awg(p, o.copy(format = Conf.Format.CLASH)).forEach { (key, value) ->
                 lines += "    $key: ${if ('-' in value) quote(value) else numeric(value)}"
             }
@@ -86,11 +92,12 @@ internal object ProtonStructuredExporter {
         val inbounds = arr(listOf(
             obj("listen" to "127.0.0.1", "port" to 10808, "protocol" to "socks", "settings" to obj("auth" to "noauth", "udp" to true), "sniffing" to sniff, "tag" to "socks-in"),
             obj("listen" to "127.0.0.1", "port" to 10809, "protocol" to "http", "settings" to obj(), "sniffing" to sniff, "tag" to "http-in")))
+        val dns = p.dns.ifEmpty { listOf("1.1.1.1", "1.0.0.1") }
         val outbounds = arr(listOf(
-            obj("protocol" to "wireguard", "settings" to obj("address" to arr(p.addresses), "mtu" to Conf.mtu(p, o), "peers" to arr(listOf(peer)), "secretKey" to p.privateKey),
+            obj("protocol" to "wireguard", "settings" to obj("address" to arr(p.addresses), "mtu" to Conf.mtu(p, o), "peers" to arr(listOf(peer)), "secretKey" to p.privateKey, "remoteDNS" to arr(dns)),
                 "streamSettings" to obj("sockopt" to obj("dialerProxy" to "noise-out")), "tag" to "proton"),
             obj("protocol" to "freedom", "settings" to obj("domainStrategy" to "AsIs", "noises" to noises), "tag" to "noise-out")))
-        val result = obj("dns" to obj("servers" to arr(p.dns.ifEmpty { listOf("1.1.1.1", "1.0.0.1") })),
+        val result = obj("dns" to obj("servers" to arr(dns)),
             "inbounds" to inbounds, "log" to obj("loglevel" to "warning"), "meta" to null,
             "outbounds" to outbounds, "remarks" to p.name.replace("-FREE", "").replace(Regex("[^a-zA-Z0-9]"), "_"),
             "routing" to obj("domainStrategy" to "AsIs", "rules" to arr(listOf(obj("network" to "tcp,udp", "outboundTag" to "proton", "type" to "field")))))

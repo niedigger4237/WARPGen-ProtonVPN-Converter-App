@@ -1,7 +1,6 @@
 package com.niefigger.wptoolkit.generator.proton
 
 import com.niefigger.wptoolkit.generator.common.QuicI1Generator
-import com.niefigger.wptoolkit.generator.warp.WarpPresets
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.random.Random
@@ -15,7 +14,6 @@ internal class ProtonPresets(readAsset: (String) -> String) {
         val a = JSONObject(it).getJSONArray("domains")
         List(a.length()) { n -> a.getString(n) }
     }
-    private val network = WarpPresets(readAsset)
 
     fun defaults() = ProtonConfExporter.Options(
         defaultI1 = packets.first(), wsIp = "quic", wsBrowser = "curl",
@@ -58,5 +56,5 @@ internal class ProtonPresets(readAsset: (String) -> String) {
     }
 
     fun excludeLan(o: ProtonConfExporter.Options, enabled: Boolean) =
-        o.copy(splitAllowedIps = if (enabled) network.allowedIps(true, true, emptySet()) else null)
+        o.copy(excludeLan = enabled)
 }

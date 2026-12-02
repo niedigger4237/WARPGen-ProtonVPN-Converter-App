@@ -106,8 +106,9 @@ internal object ProtonParser {
         }
         val endpoint = WarpConfigValidation.endpoint(required(peer, "endpoint", "Endpoint"))
         val host = endpoint.substringBeforeLast(':').removeSurrounding("[", "]")
-        val addresses = split(required(iface, "address", "Address"), "Address")
-        val allowed = split(required(peer, "allowedips", "AllowedIPs"), "AllowedIPs")
+        val addresses = split(required(iface, "address", "Address"), "Address").map(ProtonNetwork::address).distinct()
+        val allowed = split(required(peer, "allowedips", "AllowedIPs"), "AllowedIPs").map(ProtonNetwork::route).distinct()
+        val dns = split(iface["dns"].orEmpty(), "DNS").map(ProtonNetwork::dns).distinct()
         require(addresses.isNotEmpty() && allowed.isNotEmpty()) { "Empty Address or AllowedIPs" }
         val name = peerName ?: Regex("#\\s*([A-Z]{2}-FREE#?\\d+)").find(source.text)?.groupValues?.get(1)
             ?: source.name.replace(Regex("\\.conf$", RegexOption.IGNORE_CASE), "")
@@ -122,7 +123,7 @@ internal object ProtonParser {
         return Config(name, wireGuardKey(required(iface, "privatekey", "PrivateKey"), "PrivateKey"),
             wireGuardKey(required(peer, "publickey", "PublicKey"), "PublicKey"),
             peer["presharedkey"]?.let { wireGuardKey(it, "PresharedKey", allowZero = true) },
-            addresses, split(iface["dns"].orEmpty(), "DNS"), allowed, host,
+            addresses, dns, allowed, host,
             awgKeys.mapNotNull { key -> (iface[key]?.takeIf { it.isNotBlank() } ?: peer[key]?.takeIf { it.isNotBlank() })?.let { key to it } }.toMap(),
             port = endpoint.substringAfterLast(':').toInt(),
             mtu = number(iface, "mtu", "MTU", 576..65535),

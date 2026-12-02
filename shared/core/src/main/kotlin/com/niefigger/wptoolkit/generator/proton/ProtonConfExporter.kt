@@ -25,7 +25,7 @@ internal object ProtonConfExporter {
         val awg3: Boolean = false,
         val awg31: Boolean = false,
         val ranges: Map<String, String> = emptyMap(),
-        val splitAllowedIps: List<String>? = null
+        val excludeLan: Boolean = false
     )
     data class Output(val fileName: String, val text: String) {
         override fun toString() = "Output(redacted)"
@@ -95,7 +95,10 @@ internal object ProtonConfExporter {
         return result
     }
     internal fun port(p: ProtonParser.Config, o: Options): Int = o.port ?: p.port
-    internal fun mtu(p: ProtonParser.Config, o: Options): Int = o.mtu ?: p.mtu ?: 1420
+    internal fun mtu(p: ProtonParser.Config, o: Options): Int =
+        (o.mtu ?: p.mtu ?: 1420).also {
+            WarpConfigValidation.network(it, keepalive(p, o), p.addresses.any { address -> ':' in address })
+        }
     internal fun keepalive(p: ProtonParser.Config, o: Options): Int? = o.keepalive ?: p.keepalive
 
     internal fun endpoint(p: ProtonParser.Config, o: Options): String =
@@ -142,8 +145,8 @@ internal object ProtonConfExporter {
         if (o.awg31) lines += "DisableCookies = on"
         lines += listOf("", "[Peer]", "PublicKey = ${single(p.publicKey)}")
         p.presharedKey?.let { lines += "PresharedKey = ${single(it)}" }
-        val allowed = o.splitAllowedIps ?: p.allowedIps
-        require(allowed.isNotEmpty())
+        val allowed = if (o.excludeLan) ProtonNetwork.excludeLan(p.allowedIps, p.dns) else p.allowedIps
+        require(allowed.isNotEmpty()) { "No AllowedIPs remain after excluding LAN" }
         lines += "AllowedIPs = ${allowed.joinToString(", ", transform = ::single)}"
         lines += "Endpoint = ${endpoint(p, o)}"
         keepalive(p, o)?.let { lines += "PersistentKeepalive = $it" }
