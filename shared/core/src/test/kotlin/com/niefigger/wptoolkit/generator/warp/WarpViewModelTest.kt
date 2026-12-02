@@ -128,4 +128,33 @@ class WarpViewModelTest {
         assertNotNull(idle(model).output)
         assertEquals(2, attempts)
     }
+    @Test fun editingNoJunkBothWaysKeepsAccountAndEndpoint() = runBlocking {
+        var registrations = 0
+        val model = WarpViewModel(::asset, this, registerNetwork = { account(++registrations) })
+        model.generate()
+        val first = requireNotNull(idle(model).output)
+        val keys = setOf("Jc", "Jmin", "Jmax")
+        fun junk(text: String) = text.lineSequence().map { it.substringBefore('=').trim() }
+            .filter { it in keys }.toSet()
+        fun unchanged(text: String) = text.lineSequence().filter {
+            it.substringBefore('=').trim() !in keys
+        }.toList()
+        assertEquals(keys, junk(first.text))
+
+        model.editConfiguration()
+        model.settings(model.state.value.settings.copy(noJunk = true))
+        model.generate()
+        val disabled = requireNotNull(idle(model).output)
+        assertEquals(first.fileName, disabled.fileName)
+        assertTrue(junk(disabled.text).isEmpty())
+        assertEquals(unchanged(first.text), unchanged(disabled.text))
+
+        model.editConfiguration()
+        model.settings(model.state.value.settings.copy(noJunk = false))
+        model.generate()
+        val restored = requireNotNull(idle(model).output)
+        assertEquals(first.fileName, restored.fileName)
+        assertEquals(first.text, restored.text)
+        assertEquals(1, registrations)
+    }
 }

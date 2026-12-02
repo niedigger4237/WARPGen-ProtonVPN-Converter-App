@@ -131,4 +131,14 @@ class WarpExportTest {
             }))
         }
     }
+    @Test fun junkFieldsPrecedePaddingAndHeadersInConfFormats() {
+        val expected = listOf("Jc = 4", "Jmin = 40", "Jmax = 70",
+            "S1 = 0", "S2 = 0", "S3 = 0", "S4 = 0",
+            "H1 = 1", "H2 = 2", "H3 = 3", "H4 = 4")
+        for (format in listOf(WarpGenerator.Format.AWG, WarpGenerator.Format.WIRESOCK)) {
+            val output = generator.render(account, seed, settings.copy(format = format, noJunk = false)).text
+            val fields = output.lineSequence().filter { it in expected }.toList()
+            assertEquals(expected, fields)
+        }
+    }
 }
