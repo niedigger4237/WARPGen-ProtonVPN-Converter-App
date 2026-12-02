@@ -4,7 +4,7 @@
 - `core/src/main/resources`: canonical generator presets, packaged as Android assets and desktop JVM resources.
 - `core/src/test/kotlin`: JVM regression tests compiled and run on both targets.
 - `ui/src/main/kotlin`: shared Material 3 screens and coroutine-based presentation state.
-- `android/app`: Android lifecycle, SAF, clipboard, preferences, and JNI adapter.
-- `desktop`: desktop window, platform file and preferences adapters, bundled runtime.
+- `../android/app`: Android lifecycle, SAF, clipboard, preferences and JNI adapter.
+- `../desktop`: Compose Desktop window, platform file and preferences adapters, TLS providers and bundled runtime.
 
-These are shared source sets rather than separately published libraries; keep core independent of UI/platform APIs. The canonical C sources and strategy argument parser live in `shared/native`. POSIX engine/stream lifecycle and Android JNI remain under `android/app/src/main/cpp/warp_dpi`; the Winsock adapter is not implemented yet. Electron remains until Windows parity is proven.
+These are shared source sets rather than separately published libraries; keep core independent of UI/platform APIs. Android compiles the vendored native ByeDPI sources and argument parser from `native` using its platform-specific JNI/POSIX adapter. Windows compiles the pinned upstream ciadpi sources with its embedded Winsock lifecycle adapter under `../desktop/src/main/cpp/ciadpi`, reusing the argument normalization code. See `native/README.md` for native build details.

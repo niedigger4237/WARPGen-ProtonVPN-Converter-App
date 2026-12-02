@@ -6,4 +6,4 @@ The ZIP contains WPToolkit.exe, application libraries, ciadpi.dll, its license a
 
 Windows supports Direct WARP, local SOCKS5 and integrated ByeDPI using an ephemeral IPv4 loopback SOCKS5 listener inside the JVM. The listener closes after each strategy. Conscrypt and Java JSSE are available. Linux-only flags are removed from bundled presets; unsupported custom options are rejected. Fake behavior depends on network conditions. No separate ciadpi.exe or retired private-stream DLL is included.
 
-Both platforms compile shared generator and UI sources. The historical Electron code under legacy/electron is not part of CI or the portable package.
+Both platforms compile shared generator and UI sources. The desktop application uses Kotlin/JVM and Compose Desktop.
