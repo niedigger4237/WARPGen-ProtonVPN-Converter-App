@@ -1,15 +1,45 @@
-"""Verify the portable Windows artifact contains only the active DPI engine."""
+"""Verify the portable Windows artifact contains the active DLL and JVM only."""
 from pathlib import Path
 from zipfile import ZipFile
 
-packages = list(Path("desktop/build/portable").glob("*.zip"))
-assert packages, "No portable Windows package"
-for path in packages:
+REQUIRED = (
+    "WPToolkit/WPToolkit.exe",
+    "WPToolkit/app/ciadpi.dll",
+    "WPToolkit/app/ciadpi-LICENSE.txt",
+    "WPToolkit/runtime/bin/java.dll",
+)
+FORBIDDEN = {
+    "ciadpi.exe", "warp_dpi_windows.dll", "electron.exe",
+    "app.asar", "electron.asar", "default_app.asar",
+}
+
+
+def verify(path):
     with ZipFile(path) as archive:
-        names = set(archive.namelist())
-        for required in ("WPToolkit/WPToolkit.exe", "WPToolkit/app/ciadpi.dll",
-                         "WPToolkit/app/ciadpi-LICENSE.txt", "WPToolkit/runtime/bin/java.dll"):
-            assert required in names and archive.getinfo(required).file_size > 0, required
-        forbidden = {"ciadpi.exe", "warp_dpi_windows.dll"}
-        assert not any(name.rsplit("/", 1)[-1].lower() in forbidden for name in names), "Retired engine found"
-    print(f"Verified {path.name}: embedded DLL only")
+        entries = archive.namelist()
+        names = set(entries)
+        if len(entries) != len(names):
+            raise ValueError("Duplicate ZIP entries")
+        for required in REQUIRED:
+            if required not in names or archive.getinfo(required).file_size == 0:
+                raise ValueError(f"Missing or empty package file: {required}")
+        for name in names:
+            parts = name.lower().split("/")
+            if parts[-1] in FORBIDDEN or "node_modules" in parts or "app.asar.unpacked" in parts:
+                raise ValueError(f"Retired engine or Electron content found: {name}")
+        corrupt = archive.testzip()
+        if corrupt is not None:
+            raise ValueError(f"Corrupt ZIP entry: {corrupt}")
+
+
+def main():
+    packages = sorted(Path("desktop/build/portable").glob("*.zip"))
+    if not packages:
+        raise SystemExit("No portable Windows package")
+    for path in packages:
+        verify(path)
+        print(f"Verified {path.name}: embedded DLL and JVM, no Electron")
+
+
+if __name__ == "__main__":
+    main()

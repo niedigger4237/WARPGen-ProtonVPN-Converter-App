@@ -40,12 +40,14 @@ compose.desktop {
 val ciadpiDll = layout.buildDirectory.file("ciadpi/ciadpi.dll")
 val ciadpiLicense = layout.buildDirectory.file("ciadpi/LICENSE")
 tasks.withType<Test>().configureEach {
+    inputs.file(ciadpiDll).withPathSensitivity(PathSensitivity.NONE)
     systemProperty("warp.ciadpi.library", ciadpiDll.get().asFile.absolutePath)
 }
 
 // Package the application image, not an installer. The bundled runtime travels with the EXE.
 tasks.register<Zip>("portableZip") {
     dependsOn("createDistributable")
+    duplicatesStrategy = DuplicatesStrategy.FAIL
     val image = layout.buildDirectory.dir("compose/binaries/main/app/WPToolkit")
     from(image) { into("WPToolkit") }
     exclude("**/warp_dpi_windows.dll", "**/ciadpi.exe")
