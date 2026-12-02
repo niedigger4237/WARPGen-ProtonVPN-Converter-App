@@ -22,7 +22,7 @@ internal object ProtonStructuredExporter {
         requireNotNull(clashBatch(configs.map { it.name to it }, o, null)) { "No valid Clash profiles" }
 
     private fun clashBatch(configs: List<Pair<String, ProtonParser.Config>>, o: Conf.Options,
-                           errors: MutableList<String>?): Conf.Output? {
+                           errors: MutableList<String>?, checkCancelled: () -> Unit = {}): Conf.Output? {
         Conf.validate(o)
         val lines = mutableListOf("proxies:")
         // Proxy names must not collide with group names or built-in outbounds.
@@ -32,6 +32,7 @@ internal object ProtonStructuredExporter {
         val other = mutableListOf<String>()
         val flags = mapOf("JP" to "🇯🇵", "US" to "🇺🇸", "NL" to "🇳🇱", "DE" to "🇩🇪", "FR" to "🇫🇷", "GB" to "🇬🇧", "CA" to "🇨🇦", "AU" to "🇦🇺", "RO" to "🇷🇴", "MX" to "🇲🇽", "NO" to "🇳🇴", "SG" to "🇸🇬", "CH" to "🇨🇭", "PL" to "🇵🇱")
         configs.forEach { (sourceName, p) ->
+            checkCancelled()
             try {
             val profile = mutableListOf<String>()
             val base = p.name.replace(Regex("FREE#?"), "").trimEnd('-').ifBlank { "Proton" }
@@ -76,6 +77,7 @@ internal object ProtonStructuredExporter {
                 errors += "${sourceLabel(sourceName)}: ${e.message ?: "Invalid configuration"}"
             }
         }
+        checkCancelled()
         if (proton.isEmpty() && other.isEmpty()) return null
         lines += "proxy-groups:"
         fun group(name: String, members: List<String>) {
@@ -126,7 +128,9 @@ internal object ProtonStructuredExporter {
     private fun sourceLabel(name: String): String =
         name.filterNot { it.isISOControl() }.take(160).ifBlank { "Unnamed configuration" }
 
-    fun convert(sources: List<ProtonParser.Source>, o: Conf.Options): Batch {
+    fun convert(sources: List<ProtonParser.Source>, o: Conf.Options,
+                checkCancelled: () -> Unit = {}): Batch {
+        checkCancelled()
         Conf.validate(o)
         require(sources.size <= ProtonImport.MAX_FILES) { "Maximum 100 configurations" }
         val errors = mutableListOf<String>()
@@ -135,6 +139,7 @@ internal object ProtonStructuredExporter {
         val seen = mutableSetOf<ProtonParser.Config>()
         var remaining = ProtonImport.MAX_BATCH_BYTES
         val configs = sources.mapNotNull { source ->
+            checkCancelled()
             try {
                 val size = ProtonImport.size(source.text)
                 require(size <= remaining) { "Combined import exceeds 16 MiB" }
@@ -149,14 +154,22 @@ internal object ProtonStructuredExporter {
                 null
             }
         }
+        checkCancelled()
         if (configs.isEmpty()) return Batch(emptyList(), errors)
         if (o.format == Conf.Format.CLASH) {
-            return Batch(listOfNotNull(clashBatch(configs, o, errors)), errors)
+            val output = clashBatch(configs, o, errors, checkCancelled)
+            checkCancelled()
+            return Batch(listOfNotNull(output), errors)
         }
         val used = mutableSetOf<String>()
+        // Most Proton profiles share their route set. Reuse only the last
+        // result within this batch; never retain imported data globally.
+        val routes = ProtonNetwork.RouteMemo()
         val outputs = configs.mapIndexedNotNull { index, (sourceName, p) ->
+            checkCancelled()
             try {
-                val output = if (o.format == Conf.Format.XRAY) xray(p, o, index) else Conf.export(p, o, index)
+                val output = if (o.format == Conf.Format.XRAY) xray(p, o, index)
+                    else Conf.exportWithRoutes(p, o, index, routes::resolve)
                 var name = output.fileName
                 var suffix = 2
                 while (!used.add(name.lowercase(Locale.ROOT))) {
@@ -168,6 +181,7 @@ internal object ProtonStructuredExporter {
                 null
             }
         }
+        checkCancelled()
         return Batch(outputs, errors)
     }
 }

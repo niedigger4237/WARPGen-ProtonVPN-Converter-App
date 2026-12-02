@@ -28,6 +28,12 @@ internal object ProtonParser {
         "h1", "h2", "h3", "h4", "i1", "i2", "i3", "i4", "i5",
         "headerprotectionkey", "randomtrailers")
 
+    private val fieldName = Regex("[a-z][a-z0-9_-]*")
+    private val unsignedNumber = Regex("[0-9]{1,5}")
+    private val keyPattern = Regex("[A-Za-z0-9+/]{43}=")
+    private val freeName = Regex("#\\s*([A-Z]{2}-FREE#?\\d+)")
+    private val confSuffix = Regex("\\.conf$", RegexOption.IGNORE_CASE)
+
     private val interfaceLists = setOf("address", "dns")
     private val peerLists = setOf("allowedips")
     private val interfaceFields = interfaceLists + setOf("privatekey", "mtu", "listenport", "table")
@@ -77,7 +83,7 @@ internal object ProtonParser {
             val eq = line.indexOf('=')
             require(eq > 0) { "Expected key = value at line $lineNumber" }
             val key = line.substring(0, eq).trim().lowercase(Locale.ROOT)
-            require(key.matches(Regex("[a-z][a-z0-9_-]*"))) { "Invalid field name at line $lineNumber" }
+            require(key.matches(fieldName)) { "Invalid field name at line $lineNumber" }
             val value = line.substring(eq + 1).trim()
             require(value.none { it.isISOControl() && it != '\t' }) { "Invalid field value at line $lineNumber" }
             val target = if (section == "interface") iface else peer
@@ -110,12 +116,12 @@ internal object ProtonParser {
         val allowed = split(required(peer, "allowedips", "AllowedIPs"), "AllowedIPs").map(ProtonNetwork::route).distinct()
         val dns = split(iface["dns"].orEmpty(), "DNS").map(ProtonNetwork::dns).distinct()
         require(addresses.isNotEmpty() && allowed.isNotEmpty()) { "Empty Address or AllowedIPs" }
-        val name = peerName ?: Regex("#\\s*([A-Z]{2}-FREE#?\\d+)").find(source.text)?.groupValues?.get(1)
-            ?: source.name.replace(Regex("\\.conf$", RegexOption.IGNORE_CASE), "")
+        val name = peerName ?: freeName.find(source.text)?.groupValues?.get(1)
+            ?: source.name.replace(confSuffix, "")
         fun number(map: Map<String, String>, key: String, label: String, range: IntRange): Int? {
             val raw = map[key] ?: return null
             val value = raw.toIntOrNull()
-            require(raw.matches(Regex("[0-9]{1,5}")) && value != null && value in range) {
+            require(raw.matches(unsignedNumber) && value != null && value in range) {
                 "Invalid $label"
             }
             return value
@@ -130,7 +136,7 @@ internal object ProtonParser {
             keepalive = number(peer, "persistentkeepalive", "PersistentKeepalive", 0..65535))
     }
     private fun wireGuardKey(value: String, label: String, allowZero: Boolean = false): String {
-        require(value.matches(Regex("[A-Za-z0-9+/]{43}="))) { "Invalid $label" }
+        require(value.matches(keyPattern)) { "Invalid $label" }
         val bytes = Base64.decode(value)
         try {
             require(bytes.size == 32 && Base64.toBase64String(bytes) == value &&

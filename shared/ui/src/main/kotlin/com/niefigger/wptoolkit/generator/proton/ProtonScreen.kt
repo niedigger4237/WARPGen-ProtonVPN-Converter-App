@@ -24,6 +24,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
 
 @Composable
 internal fun ProtonScreen(
@@ -146,7 +148,12 @@ internal fun ProtonScreen(
         Button(enabled = !busy && sources.isNotEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), onClick = {
             busy = true; result = null; error = null
             scope.launch {
-                try { result = withContext(Dispatchers.Default) { ProtonStructuredExporter.convert(sources, s) } }
+                try {
+                    result = withContext(Dispatchers.Default) {
+                        val context = currentCoroutineContext()
+                        ProtonStructuredExporter.convert(sources, s) { context.ensureActive() }
+                    }
+                }
                 catch (e: CancellationException) { throw e }
                 catch (e: Exception) { error = e.message ?: "Conversion failed" }
                 finally { busy = false }

@@ -119,7 +119,11 @@ internal object ProtonConfExporter {
         return ProtonAwgValidation.staticHex(value)
     }
 
-    fun export(p: ProtonParser.Config, o: Options, index: Int = 0): Output {
+    fun export(p: ProtonParser.Config, o: Options, index: Int = 0): Output =
+        exportWithRoutes(p, o, index, ProtonNetwork::excludeLan)
+
+    internal fun exportWithRoutes(p: ProtonParser.Config, o: Options, index: Int,
+                                  resolveRoutes: (List<String>, List<String>) -> List<String>): Output {
         validate(o)
         require(o.format == Format.AWG || o.format == Format.WIRESOCK)
         val a = awg(p, o)
@@ -145,7 +149,7 @@ internal object ProtonConfExporter {
         if (o.awg31) lines += "DisableCookies = on"
         lines += listOf("", "[Peer]", "PublicKey = ${single(p.publicKey)}")
         p.presharedKey?.let { lines += "PresharedKey = ${single(it)}" }
-        val allowed = if (o.excludeLan) ProtonNetwork.excludeLan(p.allowedIps, p.dns) else p.allowedIps
+        val allowed = if (o.excludeLan) resolveRoutes(p.allowedIps, p.dns) else p.allowedIps
         require(allowed.isNotEmpty()) { "No AllowedIPs remain after excluding LAN" }
         lines += "AllowedIPs = ${allowed.joinToString(", ", transform = ::single)}"
         lines += "Endpoint = ${endpoint(p, o)}"

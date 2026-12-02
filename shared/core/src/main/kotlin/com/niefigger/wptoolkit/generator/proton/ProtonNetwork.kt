@@ -4,6 +4,24 @@ import java.math.BigInteger
 
 /** Numeric IP parsing and route subtraction without DNS lookups. */
 internal object ProtonNetwork {
+    private val ipv4Part = Regex("0|[1-9][0-9]{0,2}")
+    private val ipv6Part = Regex("[0-9a-fA-F]{1,4}")
+    private val prefixLength = Regex("[0-9]{1,3}")
+
+    internal class RouteMemo(private val compute: (List<String>, List<String>) -> List<String> = ProtonNetwork::excludeLan) {
+        private var previous: Pair<List<String>, List<String>>? = null
+        private var result: List<String> = emptyList()
+
+        fun resolve(routes: List<String>, dns: List<String>): List<String> {
+            val key = routes to dns
+            if (previous != key) {
+                result = compute(routes, dns)
+                previous = key
+            }
+            return result
+        }
+    }
+
     private data class Ip(val bits: Int, val number: BigInteger)
     private data class Prefix(val bits: Int, val number: BigInteger, val length: Int) {
         fun contains(other: Prefix): Boolean = bits == other.bits && length <= other.length &&
@@ -33,7 +51,7 @@ internal object ProtonNetwork {
         if (':' !in value) {
             val parts = value.split('.')
             if (parts.size != 4 || parts.any {
-                !it.matches(Regex("0|[1-9][0-9]{0,2}")) || it.toInt() !in 0..255
+                !it.matches(ipv4Part) || it.toInt() !in 0..255
             }) fail()
             return Ip(32, parts.fold(BigInteger.ZERO) { a, b -> a.shiftLeft(8).or(BigInteger.valueOf(b.toLong())) })
         }
@@ -43,7 +61,7 @@ internal object ProtonNetwork {
         if (halves.size != (if (compressed) 2 else 1)) fail()
         val groups = halves.map { if (it.isEmpty()) emptyList() else it.split(':') }
         val explicit = groups.flatten()
-        if (explicit.any { !it.matches(Regex("[0-9a-fA-F]{1,4}")) } ||
+        if (explicit.any { !it.matches(ipv6Part) } ||
             (if (compressed) explicit.size >= 8 else explicit.size != 8)) fail()
         val words = if (compressed) groups[0] + List(8 - explicit.size) { "0" } + groups[1] else explicit
         val number = words.fold(BigInteger.ZERO) { a, b -> a.shiftLeft(16).or(BigInteger.valueOf(b.toLong(16))) }
@@ -56,7 +74,7 @@ internal object ProtonNetwork {
         require(parts.size in 1..2) { "Invalid $field prefix" }
         val ip = ip(parts[0], field)
         val length = if (parts.size == 1) ip.bits else {
-            require(parts[1].matches(Regex("[0-9]{1,3}"))) { "Invalid $field prefix" }
+            require(parts[1].matches(prefixLength)) { "Invalid $field prefix" }
             parts[1].toInt()
         }
         require(length in 0..ip.bits) { "Invalid $field prefix" }

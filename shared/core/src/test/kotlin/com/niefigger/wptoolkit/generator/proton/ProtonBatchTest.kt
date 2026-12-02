@@ -107,4 +107,44 @@ class ProtonBatchTest {
         assertTrue(batch.outputs.all { it.fileName.length <= 130 })
         assertTrue(batch.outputs.all { it.fileName.matches(Regex("[A-Za-z0-9_]+\\.conf")) })
     }
+    @Test fun repeatedRouteCalculationIsLocalAndIncludesDnsInKey() {
+        var calls = 0
+        val memo = ProtonNetwork.RouteMemo { routes, dns ->
+            calls++
+            ProtonNetwork.excludeLan(routes, dns)
+        }
+        val routes = listOf("0.0.0.0/0")
+        val first = memo.resolve(routes, listOf("10.2.0.1"))
+        assertSame(first, memo.resolve(routes.toList(), listOf("10.2.0.1")))
+        assertEquals(1, calls)
+        assertNotEquals(first, memo.resolve(routes, listOf("10.2.0.2")))
+        assertEquals(2, calls)
+        memo.resolve(routes, listOf("10.2.0.1"))
+        assertEquals(3, calls)
+    }
+
+    @Test fun batchRouteReusePreservesExportText() {
+        val sources = (1..10).map { source("node_$it.conf", "192.0.2.$it:51820") }
+        val settings = options.copy(excludeLan = true)
+        val batch = ProtonStructuredExporter.convert(sources, settings)
+        assertTrue(batch.errors.isEmpty())
+        assertEquals(sources.mapIndexed { index, src ->
+            Conf.export(ProtonParser.parse(src), settings, index)
+        }, batch.outputs)
+    }
+
+    @Test fun cancellationAbortsParsingAndRenderingForAllFormats() {
+        val sources = (1..10).map { source("node_$it.conf", "192.0.2.$it:51820") }
+        for (format in Conf.Format.entries) {
+            for (stopAt in listOf(3, 14)) {
+                var checks = 0
+                assertThrows(java.util.concurrent.CancellationException::class.java) {
+                    ProtonStructuredExporter.convert(sources, options.copy(format = format)) {
+                        if (++checks == stopAt) throw java.util.concurrent.CancellationException()
+                    }
+                }
+                assertEquals(stopAt, checks)
+            }
+        }
+    }
 }
