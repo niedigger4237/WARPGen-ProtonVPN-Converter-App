@@ -12,7 +12,7 @@ import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 
 internal enum class WindowsDpiBackend(val label: String) {
-    ORIGINAL("Original ciadpi (EXE)"), DLL("Original ciadpi (DLL, experimental)"), JNI("Native JNI (private stream)");
+    ORIGINAL("Original ciadpi (EXE)"), DLL("Original ciadpi (DLL, experimental)");
     companion object {
         fun parse(value: String) = entries.firstOrNull { it.name == value } ?: ORIGINAL
     }
@@ -21,19 +21,12 @@ internal enum class WindowsDpiBackend(val label: String) {
 /** A/B transport seam. TLS, request validation, and registration logic remain shared. */
 internal interface WindowsDpiSession : Closeable {
     val proxy: Proxy
-    val privateEngine: WindowsByeDpi? get() = null
     fun status(): String
     companion object {
         fun open(backend: WindowsDpiBackend, strategy: DpiStrategySelector.Strategy, log: (String) -> Unit): WindowsDpiSession =
             when (backend) {
                 WindowsDpiBackend.ORIGINAL -> WindowsCiadpi.open(strategy, log)
                 WindowsDpiBackend.DLL -> WindowsCiadpiDll.open(strategy, log)
-                WindowsDpiBackend.JNI -> object : WindowsDpiSession {
-                    override val privateEngine = WindowsByeDpi.open(strategy)
-                    override val proxy = Proxy.NO_PROXY
-                    override fun status() = privateEngine.status()
-                    override fun close() = privateEngine.close()
-                }
             }
     }
 }

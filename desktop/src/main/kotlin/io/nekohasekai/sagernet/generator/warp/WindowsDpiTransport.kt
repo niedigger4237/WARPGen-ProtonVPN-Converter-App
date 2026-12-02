@@ -7,14 +7,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.Call
 import okhttp3.ConnectionPool
-import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import java.io.IOException
 import org.json.JSONObject
-import java.net.InetAddress
-import java.net.Proxy
-import java.net.UnknownHostException
 import java.util.concurrent.CancellationException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -176,19 +172,8 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                     log.write("HTTP ${response.code}; wire_encoding=${response.header("Content-Encoding")?.take(40) ?: "identity"}; wire_length=${response.header("Content-Length")?.take(24) ?: "unknown"}; ${engine.status()}")
                 }
             })
-            // The native engine owns one private stream; never race TCP routes.
+            // Both original engines use the same SOCKS5 route.
             .fastFallback(false)
-            .apply { engine.privateEngine?.let { native ->
-                socketFactory(WindowsDpiSocketFactory(native))
-                dns(object : Dns {
-                override fun lookup(hostname: String): List<InetAddress> {
-                    if (hostname != WarpApi.HOST) throw UnknownHostException(hostname)
-                    // OkHttp needs a route address. Native code resolves the only
-                    // permitted upstream. This address is never used for TCP.
-                    return listOf(InetAddress.getByAddress(hostname, byteArrayOf(127, 0, 0, 1)))
-                }
-                })
-            } }
             .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
             .build()
 

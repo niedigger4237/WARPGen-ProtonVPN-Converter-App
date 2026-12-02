@@ -27,6 +27,26 @@ class WindowsDpiSelectionTest {
         for (code in listOf(200, 404, 405)) assertTrue(WindowsDpiSelection.acceptableProbeStatus(code))
     }
 
+    @Test fun retiredBackendDoesNotCarryStrategyHistoryIntoExe() {
+        val directory = java.nio.file.Files.createTempDirectory("warp-retired-engine-test")
+        try {
+            val file = directory.resolve("warp-dpi.json")
+            val old = org.json.JSONObject().put("backend", "JNI")
+                .put("strategy", "tlsrec")
+                .put("recent_registration_failures", org.json.JSONObject().put("none", System.currentTimeMillis()))
+            java.nio.file.Files.writeString(file, old.toString())
+            val store = WindowsDpiSettings(directory) { "" }
+            assertEquals(WindowsDpiBackend.ORIGINAL, store.backend())
+            assertNull(store.preferred(store.settings()))
+            assertTrue(store.recentFailures().isEmpty())
+            store.save(store.settings())
+            assertNull(store.preferred(store.settings()))
+            assertTrue(store.recentFailures().isEmpty())
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
     @Test fun failedStrategyHistoryPersistsAndCanBeCleared() {
         val directory = java.nio.file.Files.createTempDirectory("warp-selection-test")
         try {
