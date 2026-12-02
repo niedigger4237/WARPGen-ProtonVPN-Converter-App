@@ -46,12 +46,16 @@ internal object DpiStrategyCatalog {
         return updated.enabled && updated.args == prior.args
     }
 
+    internal fun validCustomId(id: String): Boolean =
+        id.startsWith("custom-") && id.length in 8..128 &&
+            id.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-' || it == '_' }
+
     fun available(imported: List<DpiStrategySelector.Strategy>, settings: Settings) =
         (strategies + imported).filterNot { it.id in settings.disabled } +
-            settings.custom.filter { it.enabled }.mapNotNull {
-                runCatching { DpiStrategyArguments.tokenize(it.args) }.getOrNull()
-                    ?.takeIf { args -> args.isNotEmpty() }
-                    ?.let { args -> DpiStrategySelector.Strategy(it.id, args, it.name) }
-            }
+            settings.custom.filter { validCustomId(it.id) }.distinctBy { it.id }
+                .filter { it.enabled && it.id !in settings.disabled }.mapNotNull {
+                    runCatching { DpiStrategyArguments.customTokens(it.args) }.getOrNull()
+                        ?.let { args -> DpiStrategySelector.Strategy(it.id, args, it.name) }
+                }
 
 }

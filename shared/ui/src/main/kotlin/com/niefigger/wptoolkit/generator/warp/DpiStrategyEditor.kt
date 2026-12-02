@@ -117,14 +117,14 @@ internal fun CustomStrategyDialog(
     validate: (List<String>) -> String?,
     save: (DpiStrategyCatalog.Custom) -> Unit
 ) {
-    var name by remember { mutableStateOf(item.name) }
-    var arguments by remember { mutableStateOf(item.args) }
+    var name by remember(item.id) { mutableStateOf(item.name) }
+    var arguments by remember(item.id) { mutableStateOf(item.args) }
     var error by remember { mutableStateOf<String?>(null) }
     var validating by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     AlertDialog(
-        onDismissRequest = dismiss,
+        onDismissRequest = { if (!validating) dismiss() },
         title = { Text("Custom strategy") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -143,7 +143,7 @@ internal fun CustomStrategyDialog(
                     try {
                         error = withContext(Dispatchers.Default) {
                             try {
-                                val tokens = DpiStrategyArguments.tokenize(arguments)
+                                val tokens = DpiStrategyArguments.customTokens(arguments)
                                 validate(tokens)
                             } catch (e: IllegalArgumentException) {
                                 e.message ?: "Invalid ByeDPI arguments."
@@ -160,6 +160,6 @@ internal fun CustomStrategyDialog(
                 }
             }) { Text("Save") }
         },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = dismiss, enabled = !validating) { Text("Cancel") } }
     )
 }

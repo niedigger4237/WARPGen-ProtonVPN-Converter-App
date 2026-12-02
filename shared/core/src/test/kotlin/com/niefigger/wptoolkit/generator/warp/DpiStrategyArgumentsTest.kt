@@ -37,4 +37,26 @@ class DpiStrategyArgumentsTest {
         assertFalse(DpiStrategyCatalog.retainPreferred(item.id, previous, previous.copy(custom = emptyList())))
         assertFalse(DpiStrategyCatalog.retainPreferred("manager-11", previous, previous.copy(disabled = setOf("manager-11"))))
     }
+    @Test fun customTokensMatchNativeLimits() {
+        assertEquals(listOf("-e", " "), DpiStrategyArguments.customTokens("-e \" \""))
+        assertEquals(256, DpiStrategyArguments.customTokens(List(256) { "-s1" }.joinToString(" ")).size)
+        for (raw in listOf("", "-n \"\"", List(257) { "-s1" }.joinToString(" "),
+            "x".repeat(2049), List(8) { "x".repeat(2047) }.joinToString(" ") + "x")) {
+            assertThrows(IllegalArgumentException::class.java) { DpiStrategyArguments.customTokens(raw) }
+        }
+    }
+
+    @Test fun invalidCustomEntriesCannotShadowBundledStrategies() {
+        val settings = DpiStrategyCatalog.Settings(custom = listOf(
+            DpiStrategyCatalog.Custom("tlsrec", "Collision", "-s2"),
+            DpiStrategyCatalog.Custom("custom-good", "First", "-s1"),
+            DpiStrategyCatalog.Custom("custom-good", "Duplicate", "-s2"),
+            DpiStrategyCatalog.Custom("custom-bad", "Invalid", "-n \"\""),
+            DpiStrategyCatalog.Custom("custom-disabled", "Disabled", "-s1", false)
+        ))
+        val available = DpiStrategyCatalog.available(emptyList(), settings)
+        assertEquals(DpiStrategyCatalog.strategies.size + 1, available.size)
+        assertEquals(listOf("-s1"), available.single { it.id == "custom-good" }.arguments)
+        assertEquals(listOf("--tlsrec", "1+s"), available.single { it.id == "tlsrec" }.arguments)
+    }
 }

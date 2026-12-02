@@ -18,7 +18,18 @@ class DpiSettingsCodecTest {
         val entries = JSONArray().put(JSONObject()).put("invalid")
             .put(JSONObject().put("id", " "))
             .put(JSONObject().put("id", "valid").put("args", "--split 1"))
-        assertEquals(listOf(DpiStrategyCatalog.Custom("valid", "", "--split 1")), DpiSettingsCodec.decodeCustom(entries))
+        assertEquals(listOf(DpiStrategyCatalog.Custom("custom-valid", "", "--split 1")), DpiSettingsCodec.decodeCustom(entries))
         assertTrue(DpiSettingsCodec.decodeCustom(null).isEmpty())
+    }
+    @Test fun migratesLegacyIdsAndKeepsFirstDuplicate() {
+        fun entry(id: String, args: String) = JSONObject().put("id", id).put("args", args)
+        val decoded = DpiSettingsCodec.decodeCustom(JSONArray()
+            .put(entry("tlsrec", "-s1"))
+            .put(entry("custom-tlsrec", "-s2"))
+            .put(entry("custom-unique", "-r1"))
+            .put(entry("custom-invalid/id", "-s1")))
+        assertEquals(listOf("custom-tlsrec", "custom-unique"), decoded.map { it.id })
+        assertEquals("-s1", decoded.first().args)
+        assertEquals(decoded, DpiSettingsCodec.decodeCustom(DpiSettingsCodec.encodeCustom(decoded)))
     }
 }
