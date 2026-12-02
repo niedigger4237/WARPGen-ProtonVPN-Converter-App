@@ -55,7 +55,7 @@ internal fun WindowsDpiSettingsDialog(store: WindowsDpiSettings, dismiss: () -> 
                         Text(mode.label, Modifier.weight(1f))
                     }
                 }
-                Text("Original ciadpi EXE is the default. Experimental DLL runs the original SOCKS5 loop inside the JVM, supporting compatible non-Fake catalog strategies; Fake and custom strategies remain EXE-only. The old JNI engine uses a private stream. Changing engines clears strategy history.", style = MaterialTheme.typography.bodySmall)
+                Text("Original ciadpi EXE is the default. Experimental DLL runs the original SOCKS5 loop inside the JVM, supporting compatible catalog strategies including experimental Fake; custom strategies remain EXE-only. The old JNI engine uses a private stream. Changing engines clears strategy history.", style = MaterialTheme.typography.bodySmall)
                 Text("TLS provider", style = MaterialTheme.typography.titleSmall)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(selected = tlsMode == WindowsDpiTls.Mode.CONSCRYPT, onClick = { tlsMode = WindowsDpiTls.Mode.CONSCRYPT })

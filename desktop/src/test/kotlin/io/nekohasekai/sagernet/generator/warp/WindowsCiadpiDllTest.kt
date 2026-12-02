@@ -10,13 +10,14 @@ class WindowsCiadpiDllTest {
     @Test fun nativeLibraryStartsAndStopsThroughJni() {
         val direct = DpiStrategySelector.Strategy("none", emptyList())
         val tlsrec = DpiStrategySelector.Strategy("tlsrec", listOf("--tlsrec", "1+s"))
-        assertFalse(WindowsCiadpiDll.supports(DpiStrategySelector.Strategy("fake", listOf("--fake", "-1"))))
-        assertFalse(WindowsCiadpiDll.supports(DpiStrategySelector.Strategy("fake-short", listOf("-f-1"))))
+        assertTrue(WindowsCiadpiDll.supports(DpiStrategySelector.Strategy("fake", listOf("--fake", "-1"))))
+        assertTrue(WindowsCiadpiDll.supports(DpiStrategySelector.Strategy("fake-short", listOf("-f-1"))))
         assertFalse(WindowsCiadpiDll.supports(DpiStrategySelector.Strategy("restricted", listOf("--port", "1080"))))
         assertFalse(WindowsCiadpiDll.supports(DpiStrategySelector.Strategy("custom-test", listOf("--split", "1"))))
         val split = DpiStrategySelector.Strategy("s1", listOf("--split", "1+s"))
         val auto = DpiStrategySelector.Strategy("manager-43", listOf("-s1", "-d3+s", "-a1", "-At,r,s,c", "-r1+s", "-a1"))
-        for (strategy in listOf(direct, tlsrec, split, auto, direct)) {
+        val fake = DpiStrategySelector.Strategy("f8", listOf("--fake", "-1", "--ttl", "8"))
+        for (strategy in listOf(direct, tlsrec, split, auto, fake, direct)) {
             val session = WindowsCiadpiDll.open(strategy) {}
             try {
                 assertEquals("ciadpi-dll-running", session.status())
@@ -32,6 +33,20 @@ class WindowsCiadpiDllTest {
             }
             assertEquals("ciadpi-dll-stopped", session.status())
             session.close()
+        }
+    }
+
+    @Test fun everyAdaptedCatalogStrategyStartsAndStops() {
+        val imported = requireNotNull(javaClass.classLoader.getResourceAsStream("generator/byedpi-manager/strategies.tsv"))
+            .bufferedReader().use { DpiStrategyCatalog.imported(it.readText()) }
+        val catalog = DpiStrategyCatalog.strategies + imported
+        assertEquals(78, catalog.size)
+        for (original in catalog) {
+            val strategy = WindowsDpiCompatibility.adapt(original)
+            assertTrue("Unsupported catalog strategy: ${strategy.id}", WindowsCiadpiDll.supports(strategy))
+            WindowsCiadpiDll.open(strategy) {}.use { session ->
+                assertEquals(strategy.id, "ciadpi-dll-running", session.status())
+            }
         }
     }
 }

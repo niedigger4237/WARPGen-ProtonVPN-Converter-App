@@ -22,12 +22,13 @@ static SOCKET wake_writer = INVALID_SOCKET;
 static SRWLOCK lifecycle_lock = SRWLOCK_INIT;
 static struct warp_arguments arguments;
 
-/* Only options whose TCP path cannot enter TransmitFile. UDP is disabled
-   unconditionally, so catalog udp-fake counters are inert. */
+/* Restricted catalog options only. TCP Fake uses the DLL-owned
+   completion slots; UDP remains disabled unconditionally. */
 static int allowed(const char *arg) {
     static const char *names[] = {"split", "disorder", "oob", "disoob",
         "tlsrec", "tlsminor", "ttl", "def-ttl", "oob-data", "mod-http",
-        "auto", "auto-mode", "cache-ttl", "proto", "pf", "round", "udp-fake"};
+        "auto", "auto-mode", "cache-ttl", "proto", "pf", "round", "udp-fake",
+        "fake", "fake-offset", "fake-tls-mod", "fake-sni"};
     for (size_t i = 0; i < sizeof(names)/sizeof(names[0]); ++i) {
         size_t len = strlen(names[i]);
         if (!strncmp(arg, "--", 2) && !strncmp(arg + 2, names[i], len)
@@ -36,7 +37,7 @@ static int allowed(const char *arg) {
     return 0;
 }
 
-static int prepare_nonfake(int count, char **tokens, struct warp_arguments *out) {
+static int prepare_catalog(int count, char **tokens, struct warp_arguments *out) {
     char error[WARP_DPI_ERROR_SIZE] = {0};
     if (warp_arguments_prepare(count, tokens, out, error)) return -1;
     for (int i = 2; i < out->count; ++i) {
@@ -50,7 +51,7 @@ static int prepare_nonfake(int count, char **tokens, struct warp_arguments *out)
 
 int ciadpi_supports(int count, char **tokens) {
     struct warp_arguments candidate = {0};
-    if (prepare_nonfake(count, tokens, &candidate)) return 0;
+    if (prepare_catalog(count, tokens, &candidate)) return 0;
     warp_arguments_free(&candidate);
     return 1;
 }
@@ -131,7 +132,7 @@ int ciadpi_start_args(int count, char **tokens) {
     SOCKET listener = INVALID_SOCKET, reader = INVALID_SOCKET;
     struct poolhd *pool = NULL;
     AcquireSRWLockExclusive(&lifecycle_lock);
-    if (worker || ciadpi_fake_pending() || prepare_nonfake(count, tokens, &arguments)) goto done;
+    if (worker || ciadpi_fake_pending() || prepare_catalog(count, tokens, &arguments)) goto done;
     if (!defaults_saved) { defaults = params; defaults_saved = 1; }
     WSADATA wsa;
     if (WSAStartup(MAKEWORD(2, 2), &wsa)) { warp_arguments_free(&arguments); goto done; }
@@ -139,10 +140,6 @@ int ciadpi_start_args(int count, char **tokens) {
     optind = 0;
     opterr = 0;
     if (parse_args(arguments.count, arguments.argv) || init() < 0) goto fail;
-    /* Defense in depth: even a future parser change cannot enable TCP Fake. */
-    for (struct desync_params *dp = params.dp; dp; dp = dp->next)
-        for (int i = 0; i < dp->parts_n; ++i)
-            if (dp->parts[i].m == DESYNC_FAKE) goto fail;
     params.laddr.in.sin_family = AF_INET;
     params.laddr.in.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     params.laddr.in.sin_port = 0;
@@ -206,9 +203,9 @@ int ciadpi_stop(void) {
             CloseHandle(worker);
             worker = NULL;
             reset_upstream();
-            if (ciadpi_fake_pending()) result = -1;
         }
     }
+    if (!worker && ciadpi_fake_pending()) result = -1;
     ReleaseSRWLockExclusive(&lifecycle_lock);
     return result;
 }
