@@ -83,4 +83,21 @@ class ProtonImportTest {
             // expected
         }
     }
+    @Test fun utf8SizeMatchesEncodingWithoutCopyingPayload() {
+        for (text in listOf("", "ASCII", "\uFEFF", "кириллица", "日本語", "\uD83D\uDE00",
+            "aé日本\uD83D\uDE00\r\n", "é".repeat(ProtonImport.MAX_BYTES / 2))) {
+            assertEquals(text.toByteArray(Charsets.UTF_8).size, ProtonImport.size(text))
+        }
+        for (invalid in listOf("\uD800", "\uDC00", "x\uD800y")) {
+            assertThrows(IllegalArgumentException::class.java) { ProtonImport.size(invalid) }
+        }
+    }
+
+    @Test fun importRejectsNonProgressingStream() {
+        val input = object : java.io.InputStream() {
+            override fun read(): Int = 0
+            override fun read(b: ByteArray, off: Int, len: Int): Int = 0
+        }
+        assertThrows(IllegalArgumentException::class.java) { ProtonImport.read(input) }
+    }
 }

@@ -80,7 +80,7 @@ internal class WarpViewModel(
 
     private fun render(newSeed: Boolean) {
         val id = ++revision
-        val snapshot = mutableState.value
+        val snapshot = mutableState.value.copy(output = null)
         try {
             generator.validate(snapshot.settings)
         } catch (e: IllegalArgumentException) {
@@ -90,7 +90,7 @@ internal class WarpViewModel(
         val existing = account
         val previousSeed = seed
         mutableState.value = snapshot.copy(busy = true, error = null, output = null)
-        job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        val started = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 val current = existing ?: if (snapshot.transport == Transport.BYEDPI) {
                     requireNotNull(registerDpi) { "Native ByeDPI is not available on this platform" }.invoke { index, count, strategy ->
@@ -124,5 +124,8 @@ internal class WarpViewModel(
                 }
             }
         }
+        // An undispatched coroutine can fail synchronously before assignment.
+        // Do not retain its completed job (or captured state) while idle.
+        job = started.takeUnless { it.isCompleted }
     }
 }

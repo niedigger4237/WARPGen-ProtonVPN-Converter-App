@@ -19,6 +19,7 @@ internal object ProtonImport {
         while (true) {
             val n = input.read(buffer)
             if (n < 0) break
+            require(n > 0) { "Import stream made no progress" }
             require(bytes.size() + n <= limit) { "Import size limit exceeded" }
             bytes.write(buffer, 0, n)
         }
@@ -31,9 +32,26 @@ internal object ProtonImport {
 
     fun size(text: String): Int {
         require(text.length <= MAX_BYTES) { "Configuration exceeds 1 MiB" }
-        return text.toByteArray(Charsets.UTF_8).size.also {
-            require(it <= MAX_BYTES) { "Configuration exceeds 1 MiB" }
+        // Count UTF-8 bytes without allocating another full copy of the file.
+        // Reject malformed UTF-16 instead of silently replacing a surrogate.
+        var bytes = 0
+        var index = 0
+        while (index < text.length) {
+            val c = text[index++]
+            bytes += when {
+                c.code <= 0x7f -> 1
+                c.code <= 0x7ff -> 2
+                c.isHighSurrogate() -> {
+                    require(index < text.length && text[index].isLowSurrogate()) { "Invalid Unicode in configuration" }
+                    index++
+                    4
+                }
+                c.isLowSurrogate() -> throw IllegalArgumentException("Invalid Unicode in configuration")
+                else -> 3
+            }
+            require(bytes <= MAX_BYTES) { "Configuration exceeds 1 MiB" }
         }
+        return bytes
     }
 
     fun append(sources: List<ProtonParser.Source>, source: ProtonParser.Source): List<ProtonParser.Source> {

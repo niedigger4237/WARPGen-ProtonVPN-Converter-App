@@ -7,6 +7,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.ConnectionPool
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -44,7 +45,12 @@ object WarpApi {
     fun request(method: String, endpoint: String, body: JSONObject?, token: String?,
                 connection: Connection): JSONObject {
         WarpRateLimit.shared.check()
-        return client(connection).newCall(buildRequest(method, endpoint, body, token)).execute().use(::readResponse)
+        val client = client(connection)
+        return try {
+            client.newCall(buildRequest(method, endpoint, body, token)).execute().use(::readResponse)
+        } finally {
+            client.connectionPool.evictAll()
+        }
     }
 
     /** Reuse one client for the registration, and cancel its active HTTP call
@@ -58,10 +64,14 @@ object WarpApi {
                     calls.checkCancelled()
                     WarpRateLimit.shared.check()
                     val client = client(connection)
-                    val account = WarpRegistration.register { method, endpoint, body, token ->
-                        WarpRequestPolicy.execute(method, calls::checkCancelled, WarpRateLimit.shared::check) {
-                            calls.execute(client.newCall(buildRequest(method, endpoint, body, token)), ::readResponse)
+                    val account = try {
+                        WarpRegistration.register { method, endpoint, body, token ->
+                            WarpRequestPolicy.execute(method, calls::checkCancelled, WarpRateLimit.shared::check) {
+                                calls.execute(client.newCall(buildRequest(method, endpoint, body, token)), ::readResponse)
+                            }
                         }
+                    } finally {
+                        client.connectionPool.evictAll()
                     }
                     continuation.resume(account)
                 } catch (e: Exception) {
@@ -81,7 +91,9 @@ object WarpApi {
                 Proxy(connection.type, InetSocketAddress.createUnresolved(connection.host, connection.port))
             }
         }
-        return base.newBuilder().proxy(proxy).build()
+        // Reuse TLS setup, but isolate the pool to one operation. POST and PATCH
+        // may reuse their connection; no idle socket remains owned afterward.
+        return base.newBuilder().proxy(proxy).connectionPool(ConnectionPool()).build()
     }
 
     internal fun buildRequest(method: String, endpoint: String, body: JSONObject?, token: String?): Request {
