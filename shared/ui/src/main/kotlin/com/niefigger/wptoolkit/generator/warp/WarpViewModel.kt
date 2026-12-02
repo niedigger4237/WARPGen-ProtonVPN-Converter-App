@@ -14,7 +14,8 @@ import kotlinx.coroutines.flow.update
 internal class WarpViewModel(
     readAsset: (String) -> String,
     private val scope: CoroutineScope,
-    private val registerDpi: (suspend ((Int, Int, DpiStrategySelector.Strategy) -> Unit) -> WarpRegistration.Account)? = null
+    private val registerDpi: (suspend ((Int, Int, DpiStrategySelector.Strategy) -> Unit) -> WarpRegistration.Account)? = null,
+    private val registerNetwork: suspend (WarpApi.Connection) -> WarpRegistration.Account = WarpApi::register
 ) {
     val availableTransports get() = if (registerDpi == null)
         listOf(Transport.DIRECT, Transport.LOCAL_PROXY) else Transport.entries.toList()
@@ -39,18 +40,29 @@ internal class WarpViewModel(
 
     // UI entry points must be called on the main thread.
     fun settings(value: WarpGenerator.Settings) {
-        if (mutableState.value.busy) return
+        if (mutableState.value.busy || mutableState.value.settings == value) return
         mutableState.value = mutableState.value.copy(settings = value, error = null, output = null)
-        if (account != null && seed != null) render(false)
     }
 
     fun transport(value: Transport) {
-        if (!mutableState.value.busy && value in availableTransports)
+        if (!mutableState.value.busy && account == null && value in availableTransports)
             mutableState.value = mutableState.value.copy(transport = value)
     }
 
+    fun editConfiguration() {
+        if (!mutableState.value.busy) {
+            mutableState.value = mutableState.value.copy(output = null, error = null)
+        }
+    }
+
     fun generate() {
-        if (!mutableState.value.busy) render(true)
+        // First generation needs a seed; editing reuses the current one.
+        if (!mutableState.value.busy) render(false)
+    }
+
+    fun regenerate() {
+        // Randomize configuration parameters, not account credentials.
+        if (!mutableState.value.busy && account != null) render(true)
     }
 
     fun cancel() {
@@ -66,7 +78,7 @@ internal class WarpViewModel(
         mutableState.value = mutableState.value.copy(accountAddress = null, output = null, error = null)
     }
 
-    private fun render(generate: Boolean) {
+    private fun render(newSeed: Boolean) {
         val id = ++revision
         val snapshot = mutableState.value
         val existing = account
@@ -83,12 +95,12 @@ internal class WarpViewModel(
                 } else {
                     val connection = if (snapshot.transport == Transport.LOCAL_PROXY)
                         WarpApi.Connection.LocalProxy else WarpApi.Connection.Direct
-                    WarpApi.register(connection)
+                    registerNetwork(connection)
                 }
                 if (id != revision) return@launch
                 account = current
                 mutableState.value = mutableState.value.copy(accountAddress = current.ipv4, strategyProgress = null)
-                val currentSeed = if (generate || previousSeed == null) presets.newSeed() else previousSeed
+                val currentSeed = if (newSeed || previousSeed == null) presets.newSeed() else previousSeed
                 seed = currentSeed
                 val output = withContext(Dispatchers.Default) {
                     generator.render(current, currentSeed, snapshot.settings)

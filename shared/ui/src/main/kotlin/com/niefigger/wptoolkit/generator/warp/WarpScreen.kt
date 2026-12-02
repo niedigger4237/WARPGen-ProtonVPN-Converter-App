@@ -37,8 +37,13 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                 Text("Generate a Cloudflare WARP configuration", style = MaterialTheme.typography.bodyMedium)
             }
         }
+        if (state.accountAddress != null) {
+            Text("Using the existing WARP account. No new registration is needed.",
+                style = MaterialTheme.typography.bodySmall)
+        }
         if (state.output == null || state.busy) {
-        WarpTransportChoice(state.transport, enabled, model.availableTransports, model::transport, dpiSettings)
+        WarpTransportChoice(state.transport, enabled && state.accountAddress == null,
+            model.availableTransports, model::transport, dpiSettings)
         state.strategyProgress?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         WarpTileChoice("Config Format", Icons.Filled.Description, WarpGenerator.Format.values().toList(), s.format, enabled,
                 { model.settings(s.copy(format = it)) }, { format -> when (format) {
@@ -135,7 +140,11 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
         if (state.busy) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
             OutlinedButton(onClick = model::cancel) { Text("Cancel") }
-        } else Button(onClick = model::generate, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Icon(Icons.Filled.PlayArrow, null); Spacer(Modifier.width(8.dp)); Text("Generate Configuration") }
+        } else Button(onClick = model::generate, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+            Icon(Icons.Filled.PlayArrow, null)
+            Spacer(Modifier.width(8.dp))
+            Text(if (state.accountAddress == null) "Generate Configuration" else "Apply Configuration")
+        }
         }
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         state.output?.let { output ->
@@ -156,7 +165,18 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                         FilledTonalButton(onClick = { onImport(output.text) }) { Icon(Icons.AutoMirrored.Filled.Input, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Share") }
                 }
             }
-            OutlinedButton(onClick = model::resetAccount, enabled = enabled, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Reset configuration") }
+            OutlinedButton(onClick = model::editConfiguration, modifier = Modifier.fillMaxWidth()) {
+                Text("Edit configuration")
+            }
+            OutlinedButton(onClick = model::regenerate, modifier = Modifier.fillMaxWidth()) {
+                Text("Regenerate configuration")
+            }
+        }
+        if (state.accountAddress != null && enabled) {
+            OutlinedButton(onClick = model::resetAccount, modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                Text("Reset account")
+            }
         }
     }
 }

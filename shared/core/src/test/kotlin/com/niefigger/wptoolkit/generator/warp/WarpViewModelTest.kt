@@ -1,0 +1,118 @@
+package com.niefigger.wptoolkit.generator.warp
+
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.*
+import org.junit.Test
+
+class WarpViewModelTest {
+    private fun asset(name: String): String =
+        requireNotNull(javaClass.classLoader?.getResourceAsStream(name)).bufferedReader().use { it.readText() }
+
+    private fun account(index: Int) = WarpRegistration.Account(
+        "test-private-$index", "test-public-$index", "192.0.2.$index/32", "2001:db8::$index/128"
+    )
+
+    private suspend fun idle(model: WarpViewModel): WarpViewModel.State =
+        withTimeout(10_000L) { model.state.first { !it.busy } }
+
+    @Test fun editAndRegenerateReuseAccountWithoutNetwork() = runBlocking {
+        var registrations = 0
+        val model = WarpViewModel(::asset, this, registerNetwork = {
+            assertEquals(WarpApi.Connection.Direct, it)
+            account(++registrations)
+        })
+        model.generate()
+        val initial = requireNotNull(idle(model).output)
+        assertEquals(1, registrations)
+
+        model.editConfiguration()
+        assertNull(model.state.value.output)
+        assertFalse(model.state.value.busy)
+        model.settings(model.state.value.settings.copy(mtu = 1400))
+        assertFalse(model.state.value.busy)
+        assertNull(model.state.value.output)
+        model.generate()
+        val edited = requireNotNull(idle(model).output)
+        assertEquals(initial.fileName, edited.fileName)
+        assertTrue(edited.text.contains("MTU = 1400"))
+        assertTrue(edited.text.contains("PrivateKey = test-private-1"))
+
+        model.regenerate()
+        assertTrue(requireNotNull(idle(model).output).text.contains("PrivateKey = test-private-1"))
+        assertEquals(1, registrations)
+
+        model.editConfiguration()
+        model.settings(model.state.value.settings.copy(format = WarpGenerator.Format.XRAY))
+        model.generate()
+        assertTrue(requireNotNull(idle(model).output).text.contains("test-private-1"))
+        assertEquals(1, registrations)
+    }
+
+    @Test fun resetAllowsNewAccountAndTransportSelection() = runBlocking {
+        val connections = mutableListOf<WarpApi.Connection>()
+        val model = WarpViewModel(::asset, this, registerNetwork = {
+            connections += it
+            account(connections.size)
+        })
+        model.generate()
+        idle(model)
+        model.transport(WarpViewModel.Transport.LOCAL_PROXY)
+        assertEquals(WarpViewModel.Transport.DIRECT, model.state.value.transport)
+        model.resetAccount()
+        assertNull(model.state.value.accountAddress)
+        assertNull(model.state.value.output)
+        model.transport(WarpViewModel.Transport.LOCAL_PROXY)
+        model.generate()
+        assertTrue(requireNotNull(idle(model).output).text.contains("PrivateKey = test-private-2"))
+        assertEquals(listOf(WarpApi.Connection.Direct, WarpApi.Connection.LocalProxy), connections)
+    }
+
+    @Test fun renderFailureDoesNotDiscardRegisteredAccount() = runBlocking {
+        var registrations = 0
+        val model = WarpViewModel(::asset, this, registerNetwork = { account(++registrations) })
+        model.settings(model.state.value.settings.copy(mtu = 0))
+        model.generate()
+        val failed = idle(model)
+        assertNotNull(failed.error)
+        assertNotNull(failed.accountAddress)
+        assertNull(failed.output)
+        model.settings(failed.settings.copy(mtu = 1280))
+        model.generate()
+        assertNotNull(idle(model).output)
+        assertEquals(1, registrations)
+    }
+
+    @Test fun dpiRegistrationIsReused() = runBlocking {
+        var registrations = 0
+        val model = WarpViewModel(::asset, this, registerDpi = { account(++registrations) },
+            registerNetwork = { error("Unexpected direct registration") })
+        model.transport(WarpViewModel.Transport.BYEDPI)
+        model.generate()
+        assertNotNull(idle(model).output)
+        model.regenerate()
+        assertNotNull(idle(model).output)
+        assertEquals(1, registrations)
+    }
+
+    @Test fun cancelledRegistrationCanBeStartedAgain() = runBlocking {
+        var attempts = 0
+        val model = WarpViewModel(::asset, this, registerNetwork = {
+            if (++attempts == 1) awaitCancellation()
+            account(1)
+        })
+        model.generate()
+        assertTrue(model.state.value.busy)
+        model.generate()
+        assertEquals(1, attempts)
+        model.cancel()
+        val cancelled = idle(model)
+        assertNull(cancelled.accountAddress)
+        assertNull(cancelled.output)
+        model.generate()
+        assertNotNull(idle(model).output)
+        assertEquals(2, attempts)
+    }
+}
