@@ -12,7 +12,7 @@ import kotlin.random.Random
 
 class GeneratorRegressionTest {
     private fun asset(name: String): String =
-        requireNotNull(javaClass.classLoader.getResourceAsStream(name)) { "Missing test asset: $name" }
+        requireNotNull(javaClass.classLoader?.getResourceAsStream(name)) { "Missing test asset: $name" }
             .bufferedReader().use { it.readText() }
 
     @Test fun warpAwgUsesCanonicalPresetsAndUserNetworkOptions() {

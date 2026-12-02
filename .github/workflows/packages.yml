@@ -33,7 +33,7 @@ jobs:
       windows_semver: ${{ steps.windows-version.outputs.semver }}
       code: ${{ steps.version.outputs.code }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
       - name: Validate build platform
@@ -67,16 +67,16 @@ jobs:
     needs: [version]
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with: { python-version: '3.12' }
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 21 }
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
         with:
           cache-read-only: false
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
         with:
           packages: ''
           log-accepted-android-sdk-licenses: false
@@ -118,7 +118,7 @@ jobs:
             --ks-pass env:KEYSTORE_PASS --key-pass env:ALIAS_PASS \
             --out "$apk" android/app/build/outputs/apk/release/app-release-unsigned.apk
           "$signer" verify --verbose --print-certs "$apk"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: WPToolkit-android
           path: WPToolkit-${{ env.APK_VERSION }}-android.apk
@@ -130,20 +130,20 @@ jobs:
     needs: [version]
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
         with:
           cache-read-only: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with: { python-version: '3.12' }
       - uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
-          install: git mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja
+          msystem: UCRT64
+          install: git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
       - name: Fetch original ciadpi (pinned upstream)
         shell: msys2 {0}
         run: |
@@ -179,7 +179,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tools/check_windows_package.py
       - name: Upload portable Windows package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: WPToolkit-windows
           path: desktop/build/portable/*.zip

@@ -11,7 +11,7 @@ internal object WindowsDpiResponse {
 
     fun read(response: Response, log: (String) -> Unit): ByteArray {
         val body = response.body
-        val declared = body?.contentLength() ?: 0L
+        val declared = body.contentLength()
         val transfer = response.header("Transfer-Encoding")?.take(80) ?: "none"
         val encoding = response.header("Content-Encoding")?.take(80) ?: "identity"
         val wireEncoding = response.networkResponse?.header("Content-Encoding")?.take(40) ?: "identity"
@@ -22,10 +22,6 @@ internal object WindowsDpiResponse {
         log("Body start: status=${response.code}, contentLength=$declared, transferEncoding=$transfer, contentEncoding=$encoding, wireEncoding=$wireEncoding, wireLength=$wireLength")
         if (!encoding.equals("identity", ignoreCase = true)) {
             throw IOException("Unexpected response content encoding")
-        }
-        if (body == null) {
-            log("Body complete: bytes=0")
-            return ByteArray(0)
         }
         return readStream(body.byteStream(), declared, log)
     }

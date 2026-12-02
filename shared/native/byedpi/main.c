@@ -582,7 +582,10 @@ int init_pid_file(const char *fname)
     char pid_str[21];
     snprintf(pid_str, sizeof(pid_str), "%d", getpid());
 
-    write(params.pid_fd, pid_str, strlen(pid_str));
+    size_t pid_len = strlen(pid_str);
+    if (write(params.pid_fd, pid_str, pid_len) != (ssize_t)pid_len) {
+        return -1;
+    }
     return 0;
 }
 #endif

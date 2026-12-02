@@ -7,7 +7,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import javax.imageio.ImageIO
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
@@ -27,8 +29,13 @@ private fun asset(name: String): String =
         .bufferedReader(Charsets.UTF_8).use { it.readText() }
 
 fun main() = application {
+    val icon = remember {
+        requireNotNull(Assets::class.java.getResourceAsStream("/icon.png")) { "Missing window icon" }.use {
+            BitmapPainter(ImageIO.read(it).toComposeImageBitmap())
+        }
+    }
     Window(onCloseRequest = ::exitApplication, title = "WP Toolkit",
-        icon = painterResource("icon.png"),
+        icon = icon,
         state = rememberWindowState(width = 1000.dp, height = 760.dp)) {
         val scope = rememberCoroutineScope()
         val dpiSettings = remember { WindowsDpiSettings(PortableSettings.dataDirectory(System.getProperty("jpackage.app-path"), Path.of(System.getProperty("user.dir"))), ::asset) }
