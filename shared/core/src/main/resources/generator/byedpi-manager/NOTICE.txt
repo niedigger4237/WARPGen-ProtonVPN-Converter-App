@@ -2,10 +2,10 @@ ByeDPIManager strategy catalog by romanvht and contributors.
 Source: https://github.com/romanvht/ByeDPIManager/blob/cab497c91f3d9d4d44741fd835a03b766defc1c7/proxytest/strategies.txt
 License: GNU General Public License, version 3 (see LICENSE).
 
-VladBox prefixes each imported strategy with its original 1-based line number.
+WP Toolkit prefixes each imported strategy with its original 1-based line number.
 The command text is preserved. At runtime the fake-SNI placeholder expands to
-api.cloudflareclient.com. The real TLS hostname and the native destination
-are fixed independently of fake SNI.
+api.cloudflareclient.com on Android and google.com on Windows. The real TLS
+hostname and native destination are fixed independently of fake SNI.
 
 Source entries: 60. Imported: 60. Exact duplicates: 0.
 Duplicate comparison uses equivalent short/long option spelling and argument

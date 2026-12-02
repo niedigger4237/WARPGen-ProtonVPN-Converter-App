@@ -23,8 +23,17 @@ def verify(path):
         for required in REQUIRED:
             if required not in names or archive.getinfo(required).file_size == 0:
                 raise ValueError(f"Missing or empty package file: {required}")
+        windows_paths = set()
         for name in names:
-            parts = name.lower().split("/")
+            parts = name.rstrip("/").split("/")
+            if ("\\" in name or parts[0] != "WPToolkit" or
+                    any(part in ("", ".", "..") or ":" in part or part.endswith((".", " ")) for part in parts)):
+                raise ValueError(f"Unsafe Windows ZIP path: {name}")
+            key = "/".join(part.casefold() for part in parts)
+            if key in windows_paths:
+                raise ValueError(f"Case-insensitive ZIP path collision: {name}")
+            windows_paths.add(key)
+            parts = key.split("/")
             if parts[-1] in FORBIDDEN or "node_modules" in parts or "app.asar.unpacked" in parts:
                 raise ValueError(f"Retired engine or Electron content found: {name}")
         corrupt = archive.testzip()

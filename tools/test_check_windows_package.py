@@ -41,6 +41,16 @@ class PackageVerificationTest(unittest.TestCase):
     def test_duplicate_entry(self):
         self.check([(name, b"data") for name in REQUIRED] + [(REQUIRED[0], b"duplicate")], True)
 
+    def test_unsafe_windows_paths(self):
+        for name in ("../outside", "WPToolkit/../outside", "WPToolkit/app/./x",
+                     "WPToolkit/app/a\\\\b", "WPToolkit/app/file:stream", "WPToolkit/app/file.",
+                     "WPToolkit/app/file ", "/WPToolkit/app/x"):
+            with self.subTest(name=name):
+                self.check([(item, b"data") for item in REQUIRED] + [(name, b"data")], True)
+
+    def test_case_insensitive_collision(self):
+        self.check([(name, b"data") for name in REQUIRED] + [(REQUIRED[0].upper().replace("WPTOOLKIT/", "WPToolkit/", 1), b"duplicate")], True)
+
 
 if __name__ == "__main__":
     unittest.main()
