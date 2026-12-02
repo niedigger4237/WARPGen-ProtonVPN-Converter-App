@@ -202,7 +202,12 @@ internal fun ProtonScreen(
             onClick = { onSources(emptyList()); result = null; error = null }) { Icon(Icons.Filled.Refresh, null); Spacer(Modifier.width(8.dp)); Text("Reset Configuration") }
     }
     if (paste) ProtonTextDialog("Paste configuration", "WireGuard configuration", true, { paste = false }) { value ->
-        onSources(sources + ProtonParser.Source("pasted_${sources.size + 1}.conf", value)); paste = false
+        try {
+            onSources(ProtonImport.append(sources, ProtonParser.Source("pasted_${sources.size + 1}.conf", value)))
+        } catch (e: IllegalArgumentException) {
+            error = e.message ?: "Import failed"
+        }
+        paste = false
     }
     if (domainDialog) ProtonTextDialog("Generate QUIC I1", "Domain", false, { domainDialog = false }) { value ->
         domainDialog = false

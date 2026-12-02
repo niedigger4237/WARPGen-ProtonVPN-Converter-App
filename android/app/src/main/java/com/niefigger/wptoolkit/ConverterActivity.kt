@@ -23,6 +23,7 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import com.niefigger.wptoolkit.generator.proton.ProtonImport
 import com.niefigger.wptoolkit.generator.proton.ProtonParser
 import com.niefigger.wptoolkit.generator.proton.ProtonPresets
 import com.niefigger.wptoolkit.generator.proton.ProtonScreen
@@ -41,6 +42,7 @@ class ConverterActivity : ComponentActivity() {
     class FileState : ViewModel() {
         internal val sources = mutableStateOf<List<ProtonParser.Source>>(emptyList())
         internal var pending: List<Pair<String, String>> = emptyList()
+        internal var importing = false
     }
     private val files by lazy { ViewModelProvider(this)[FileState::class.java] }
     private val warp by lazy { ViewModelProvider(this)[AndroidWarpViewModel::class.java].model }
@@ -53,30 +55,29 @@ class ConverterActivity : ComponentActivity() {
         startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share configuration"))
     }
     private val pick = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) lifecycleScope.launch {
+        if (uris.isNotEmpty() && !files.importing) lifecycleScope.launch {
+            files.importing = true
+            try {
             val loaded = withContext(Dispatchers.IO) {
-                uris.take(100).mapNotNull { uri ->
+                var remaining = ProtonImport.MAX_BATCH_BYTES
+                uris.take(ProtonImport.MAX_FILES).mapNotNull { uri ->
                     try {
                         val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                             if (it.moveToFirst()) it.getString(0) else null
                         } ?: "proton.conf"
-                        val text = requireNotNull(contentResolver.openInputStream(uri)).bufferedReader(Charsets.UTF_8).use { reader ->
-                            val out = StringBuilder()
-                            val buffer = CharArray(4096)
-                            while (true) {
-                                val n = reader.read(buffer)
-                                if (n < 0) break
-                                require(out.length + n <= 1024 * 1024) { "File too large" }
-                                out.append(buffer, 0, n)
-                            }
-                            out.toString()
+                        val text = requireNotNull(contentResolver.openInputStream(uri)).use {
+                            ProtonImport.read(it, remaining)
                         }
+                        remaining -= ProtonImport.size(text)
                         ProtonParser.Source(name, text)
                     } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                 }
             }
             if (loaded.isNotEmpty()) files.sources.value = loaded
-            notify("Loaded ${loaded.size} configuration(s), failed: ${uris.size - loaded.size}")
+            notify("Loaded ${loaded.size} configuration(s), skipped/failed: ${uris.size - loaded.size}")
+            } finally {
+                files.importing = false
+            }
         }
     }
     private fun write(uri: Uri, name: String, text: String) {
@@ -97,20 +98,31 @@ class ConverterActivity : ComponentActivity() {
         if (uri != null && outputs.isNotEmpty()) lifecycleScope.launch {
             val count = withContext(Dispatchers.IO) {
                 val dir = DocumentFile.fromTreeUri(this@ConverterActivity, uri)
+                val existing = dir?.listFiles()?.mapNotNull { it.name?.lowercase(java.util.Locale.ROOT) }?.toMutableSet()
+                    ?: return@withContext 0
                 outputs.count { (name, text) ->
+                    if (name.lowercase(java.util.Locale.ROOT) in existing) return@count false
                     runCatching {
-                        val file = requireNotNull(dir?.createFile(exportMimeType(name), name))
-                        try { write(file.uri, name, text) } catch (e: Exception) { runCatching { file.delete() }; throw e }
+                        val file = requireNotNull(dir.createFile(exportMimeType(name), name))
+                        try {
+                            write(file.uri, name, text)
+                            existing += name.lowercase(java.util.Locale.ROOT)
+                        } catch (e: Exception) { runCatching { file.delete() }; throw e }
                     }.isSuccess
                 }
             }
-            notify("Saved $count of ${outputs.size} configuration(s)")
+            notify("Saved $count of ${outputs.size} configuration(s); existing files skipped")
         }
     }
     private fun saveOutputs(outputs: List<Pair<String, String>>) {
-        if (outputs.isEmpty()) return
+        if (outputs.isEmpty() || files.pending.isNotEmpty()) return
         files.pending = outputs
-        if (outputs.size == 1) save.launch(outputs.first().first) else folder.launch(null)
+        try {
+            if (outputs.size == 1) save.launch(outputs.first().first) else folder.launch(null)
+        } catch (_: Exception) {
+            files.pending = emptyList()
+            notify("Unable to open save dialog")
+        }
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -133,7 +145,7 @@ class ConverterActivity : ComponentActivity() {
                             stateHolder.SaveableStateProvider(tab) {
                                 if (tab == 0) WarpScreen(warp, ::copy, { saveOutputs(listOf(it.fileName to it.text)) }, ::share, dpiSettings = { dismiss -> WarpDpiSettingsDialog(dismiss) })
                                 else ProtonScreen(presets, files.sources.value, { files.sources.value = it },
-                                    onPick = { pick.launch(arrayOf("*/*")) }, onCopy = ::copy,
+                                    onPick = { if (!files.importing) pick.launch(arrayOf("*/*")) }, onCopy = ::copy,
                                     onSave = { outputs -> saveOutputs(outputs.map { it.fileName to it.text }) }, onImport = ::share)
                             }
                         }

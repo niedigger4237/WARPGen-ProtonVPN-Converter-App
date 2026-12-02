@@ -1,5 +1,6 @@
 package com.niefigger.wptoolkit.desktop
 
+import com.niefigger.wptoolkit.generator.proton.ProtonImport
 import com.niefigger.wptoolkit.generator.proton.ProtonParser
 import com.sun.jna.Native
 import com.sun.jna.Pointer
@@ -56,9 +57,12 @@ internal class DesktopFiles(
         val files = withContext(Dispatchers.IO) { WindowsFileDialogs.open(owner) }
         if (files.isEmpty()) return@choose
         val loaded = withContext(Dispatchers.IO) {
-            files.mapNotNull { file -> runCatching {
-                require(file.isFile && file.length() <= 1024 * 1024)
-                ProtonParser.Source(file.name, file.readText(Charsets.UTF_8))
+            var remaining = ProtonImport.MAX_BATCH_BYTES
+            files.take(ProtonImport.MAX_FILES).mapNotNull { file -> runCatching {
+                require(file.isFile && file.length() <= minOf(ProtonImport.MAX_BYTES, remaining))
+                val text = file.inputStream().use { ProtonImport.read(it, remaining) }
+                remaining -= ProtonImport.size(text)
+                ProtonParser.Source(file.name, text)
             }.getOrNull() }
         }
         if (loaded.isNotEmpty()) onSources(loaded)
@@ -90,7 +94,16 @@ internal class DesktopFiles(
             val count = withContext(Dispatchers.IO) {
                 targets.count { (file, content) -> runCatching {
                     if (outputs.size == 1) Files.writeString(file.toPath(), content, Charsets.UTF_8)
-                    else Files.writeString(file.toPath(), content, Charsets.UTF_8, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
+                    else {
+                        val path = file.toPath()
+                        val stream = Files.newOutputStream(path, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
+                        try {
+                            stream.use { it.write(content.toByteArray(Charsets.UTF_8)) }
+                        } catch (e: Exception) {
+                            runCatching { Files.deleteIfExists(path) }
+                            throw e
+                        }
+                    }
                 }.isSuccess }
             }
             notify("Saved $count of ${outputs.size} configurations (existing batch files skipped)")
