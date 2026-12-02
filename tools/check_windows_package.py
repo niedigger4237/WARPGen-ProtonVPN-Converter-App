@@ -48,6 +48,8 @@ def main():
     for path in packages:
         verify(path)
         print(f"Verified {path.name}: embedded DLL and JVM, no Electron")
+        from package_sizes import report
+        report(path)
 
 
 if __name__ == "__main__":

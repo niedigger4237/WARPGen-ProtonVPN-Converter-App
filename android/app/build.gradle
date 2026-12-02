@@ -37,6 +37,15 @@ android {
         test.java.srcDir '../../shared/core/src/test/kotlin'
         test.resources.srcDir '../../shared/core/src/main/resources'
     }
+    buildTypes {
+        release {
+            // Keep an explicit fallback for diagnosing shrinker regressions.
+            def optimize = providers.gradleProperty('wptoolkit.optimizeRelease').orElse('true').get().toBoolean()
+            minifyEnabled optimize
+            shrinkResources optimize
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
     buildFeatures { compose true }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
