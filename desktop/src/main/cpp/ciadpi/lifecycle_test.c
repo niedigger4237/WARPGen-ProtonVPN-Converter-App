@@ -1,6 +1,8 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
+#include <tlhelp32.h>
+#include <psapi.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -107,9 +109,87 @@ static void roundtrip(int tlsrec) {
     closesocket(client); closesocket(peer); closesocket(target);
     printf("Original ciadpi DLL mode %d passed\n", tlsrec);
 }
+struct resources {
+    DWORD handles;
+    DWORD threads;
+    SIZE_T private_bytes;
+};
+static struct resources measure_resources(void) {
+    struct resources r = {0};
+    CHECK(GetProcessHandleCount(GetCurrentProcess(), &r.handles));
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    CHECK(snapshot != INVALID_HANDLE_VALUE);
+    THREADENTRY32 entry = {0};
+    entry.dwSize = sizeof(entry);
+    CHECK(Thread32First(snapshot, &entry));
+    do {
+        if (entry.th32OwnerProcessID == GetCurrentProcessId()) r.threads++;
+        entry.dwSize = sizeof(entry);
+    } while (Thread32Next(snapshot, &entry));
+    CloseHandle(snapshot);
+    PROCESS_MEMORY_COUNTERS_EX memory = {0};
+    memory.cb = sizeof(memory);
+    CHECK(GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS *)&memory, sizeof(memory)));
+    r.private_bytes = memory.PrivateUsage;
+    return r;
+}
+
+static void resource_cycle(int i) {
+    char *valid[] = {"--split", "1", "--tlsrec", "1+s"};
+    char *invalid[] = {"--ttl", "256"};
+    CHECK(ciadpi_validate(2, invalid) != 0);
+    CHECK(ciadpi_validate(4, valid) == 0);
+    int port = i % 3 == 2 ? ciadpi_start_args(4, valid) : ciadpi_start(i % 3);
+    CHECK(port > 0);
+    CHECK(ciadpi_running());
+    CHECK(ciadpi_validate(4, valid) == -2);
+    CHECK(ciadpi_start(0) < 0);
+    struct sockaddr_in address = {0};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    address.sin_port = htons((unsigned short)port);
+    SOCKET client = local_socket();
+    CHECK(!connect(client, (struct sockaddr *)&address, sizeof(address)));
+    char reply[2];
+    write_all(client, "\x05\x01\x00", 3);
+    read_all(client, reply, 2);
+    CHECK(reply[0] == 5 && reply[1] == 0);
+    CHECK(!ciadpi_stop());
+    closesocket(client);
+    CHECK(!ciadpi_running());
+    CHECK(!ciadpi_stop());
+    CHECK(ciadpi_test_fake_io(i % 2) == 0);
+}
+
+static void stress_resources(void) {
+    /* Warm Winsock, CRT, heap and DLL caches before taking the baseline. */
+    for (int i = 0; i < 12; ++i) resource_cycle(i);
+    Sleep(250);
+    struct resources baseline = measure_resources();
+    for (int batch = 0; batch < 4; ++batch) {
+        for (int i = 0; i < 24; ++i) resource_cycle(batch * 24 + i);
+        Sleep(250);
+        struct resources current = measure_resources();
+        printf("Resource batch %d: handles=%lu (base=%lu), threads=%lu (base=%lu), private_bytes=%llu (base=%llu)\n",
+            batch + 1, (unsigned long)current.handles, (unsigned long)baseline.handles,
+            (unsigned long)current.threads, (unsigned long)baseline.threads,
+            (unsigned long long)current.private_bytes, (unsigned long long)baseline.private_bytes);
+        /* Allow modest OS/allocator caching; detect accumulating resources. */
+        CHECK(current.handles <= baseline.handles + 4);
+        CHECK(current.threads <= baseline.threads + 1);
+        CHECK(current.private_bytes <= baseline.private_bytes + 8 * 1024 * 1024);
+    }
+    puts("96 repeated start/stop, validation and TransmitFile resource cycles passed");
+}
+
 int main(int argc, char **argv) {
     WSADATA wsa;
     CHECK(!WSAStartup(MAKEWORD(2, 2), &wsa));
+    if (argc == 2 && !strcmp(argv[1], "resources")) {
+        stress_resources();
+        WSACleanup();
+        return 0;
+    }
     if (argc == 2 && !strcmp(argv[1], "overlapped")) {
         for (int i = 0; i < 8; ++i) {
             CHECK(ciadpi_test_fake_io(0) == 0);

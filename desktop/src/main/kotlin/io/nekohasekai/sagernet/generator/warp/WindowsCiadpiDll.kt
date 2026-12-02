@@ -12,10 +12,13 @@ internal class WindowsCiadpiDll private constructor(internal val port: Int) : Wi
     override val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress(loopback, port))
     @Volatile private var closed = false
 
-    override fun status(): String = when {
-        closed -> "ciadpi-dll-stopped"
-        nativeRunning() -> "ciadpi-dll-running"
-        else -> "ciadpi-dll-worker-ended"
+    override fun status(): String = synchronized(lifecycle) {
+        when {
+            closed -> "ciadpi-dll-stopped"
+            poisoned -> "ciadpi-dll-stop-failed"
+            nativeRunning() -> "ciadpi-dll-running"
+            else -> "ciadpi-dll-worker-ended"
+        }
     }
 
     @Synchronized override fun close() {
