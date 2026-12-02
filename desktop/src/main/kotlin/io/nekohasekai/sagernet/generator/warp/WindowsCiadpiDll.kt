@@ -45,13 +45,20 @@ internal class WindowsCiadpiDll private constructor(internal val port: Int) : Wi
 
         fun ensureLoaded() { check(loaded) }
 
-        // Custom strategies remain in EXE until upstream argument and
-        // resource validation are complete. Catalog options are checked again
-        // by the native allowlist, independently of the strategy ID.
+        // Both bundled and custom options are checked by the native allowlist.
         fun supports(strategy: DpiStrategySelector.Strategy): Boolean {
-            if (strategy.id.startsWith("custom-")) return false
             ensureLoaded()
             return nativeSupports(strategy.arguments.toTypedArray())
+        }
+
+        fun validate(arguments: List<String>): String? = synchronized(lifecycle) {
+            ensureLoaded()
+            if (poisoned) return@synchronized "Restart WP Toolkit after the DLL stop timeout."
+            when (nativeValidate(arguments.toTypedArray())) {
+                0 -> null
+                -2 -> "Stop the current generation before validating a DLL strategy."
+                else -> "Invalid or unsupported original ciadpi DLL arguments."
+            }
         }
 
         fun open(strategy: DpiStrategySelector.Strategy, log: (String) -> Unit): WindowsCiadpiDll =
@@ -76,6 +83,7 @@ internal class WindowsCiadpiDll private constructor(internal val port: Int) : Wi
 
         @JvmStatic private external fun nativeStart(args: Array<String>): Int
         @JvmStatic private external fun nativeSupports(args: Array<String>): Boolean
+        @JvmStatic private external fun nativeValidate(args: Array<String>): Int
         @JvmStatic private external fun nativeStop(): Int
         @JvmStatic private external fun nativeRunning(): Boolean
     }

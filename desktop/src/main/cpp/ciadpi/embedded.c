@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <process.h>
 #include <limits.h>
+#include <errno.h>
 #include <getopt.h>
 #include <stdlib.h>
 #include "embedded.h"
@@ -22,7 +23,7 @@ static SOCKET wake_writer = INVALID_SOCKET;
 static SRWLOCK lifecycle_lock = SRWLOCK_INIT;
 static struct warp_arguments arguments;
 
-/* Restricted catalog options only. TCP Fake uses the DLL-owned
+/* Restricted strategy options only. TCP Fake uses the DLL-owned
    completion slots; UDP remains disabled unconditionally. */
 static int allowed(const char *arg) {
     static const char *names[] = {"split", "disorder", "oob", "disoob",
@@ -37,11 +38,53 @@ static int allowed(const char *arg) {
     return 0;
 }
 
+/* Bound repeated edits and offsets before the original parser sees them.
+   The pinned catalog fits within these limits. */
+static int bounded_offset(const char *value) {
+    char *end;
+    errno = 0;
+    long pos = strtol(value, &end, 0);
+    if (errno || end == value || pos < -16384 || pos > 16384) return 0;
+    if (*end == ':') {
+        const char *start = end + 1;
+        errno = 0;
+        long repeats = strtol(start, &end, 0);
+        if (errno || end == start || repeats < 1 || repeats > 64) return 0;
+        if (*end == ':') {
+            start = end + 1;
+            errno = 0;
+            long step = strtol(start, &end, 0);
+            if (errno || end == start || step < 0 || step > 16384) return 0;
+        }
+    }
+    if (*end == '+') {
+        ++end;
+        if (!*end || !strchr("shn", *end++)) return 0;
+        if (*end && !strchr("emrs", *end++)) return 0;
+    }
+    return !*end;
+}
+
+static int bounded_option(const char *arg) {
+    static const char *offsets[] = {"split", "disorder", "oob", "disoob",
+        "tlsrec", "fake", "fake-offset"};
+    for (size_t i = 0; i < sizeof(offsets)/sizeof(offsets[0]); ++i) {
+        size_t len = strlen(offsets[i]);
+        if (!strncmp(arg + 2, offsets[i], len) && arg[len + 2] == '=')
+            return bounded_offset(arg + len + 3);
+    }
+    /* Restrict the parser's floating-point priority and Fake size modifier
+       until their value ranges have been separately audited. */
+    if (!strncmp(arg, "--auto=", 7) && strchr(arg + 7, 'p')) return 0;
+    if (!strncmp(arg, "--fake-tls-mod=", 15) && strchr(arg + 15, 'm')) return 0;
+    return 1;
+}
+
 static int prepare_catalog(int count, char **tokens, struct warp_arguments *out) {
     char error[WARP_DPI_ERROR_SIZE] = {0};
     if (warp_arguments_prepare(count, tokens, out, error)) return -1;
     for (int i = 2; i < out->count; ++i) {
-        if (!allowed(out->argv[i])) {
+        if (!allowed(out->argv[i]) || !bounded_option(out->argv[i])) {
             warp_arguments_free(out);
             return -1;
         }
@@ -116,6 +159,29 @@ static void reset_upstream(void) {
     params = defaults;
     warp_arguments_free(&arguments);
     server_fd = -1;
+}
+
+/* Validate with the actual upstream parser, not the legacy JNI parser.
+   No socket listener or worker is created. Serialized with runtime state. */
+int ciadpi_validate(int count, char **tokens) {
+    int result = -1;
+    AcquireSRWLockExclusive(&lifecycle_lock);
+    if (worker || ciadpi_fake_pending()) { result = -2; goto done; }
+    if (prepare_catalog(count, tokens, &arguments)) goto done;
+    if (!defaults_saved) { defaults = params; defaults_saved = 1; }
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa)) {
+        warp_arguments_free(&arguments);
+        goto done;
+    }
+    params = defaults;
+    optind = 0;
+    opterr = 0;
+    result = parse_args(arguments.count, arguments.argv) ? -1 : 0;
+    reset_upstream();
+done:
+    ReleaseSRWLockExclusive(&lifecycle_lock);
+    return result;
 }
 
 static unsigned __stdcall embedded_worker(void *arg) {

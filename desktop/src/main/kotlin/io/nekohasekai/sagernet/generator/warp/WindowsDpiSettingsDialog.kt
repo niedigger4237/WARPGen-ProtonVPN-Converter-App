@@ -55,7 +55,7 @@ internal fun WindowsDpiSettingsDialog(store: WindowsDpiSettings, dismiss: () -> 
                         Text(mode.label, Modifier.weight(1f))
                     }
                 }
-                Text("Original ciadpi EXE is the default. Experimental DLL runs the original SOCKS5 loop inside the JVM, supporting compatible catalog strategies including experimental Fake; custom strategies remain EXE-only. The old JNI engine uses a private stream. Changing engines clears strategy history.", style = MaterialTheme.typography.bodySmall)
+                Text("Original ciadpi EXE is the default. Experimental DLL runs the original SOCKS5 loop inside the JVM, supporting compatible catalog and custom strategies including experimental Fake; unsupported options are rejected. The old JNI engine uses a private stream. Changing engines clears strategy history.", style = MaterialTheme.typography.bodySmall)
                 Text("TLS provider", style = MaterialTheme.typography.titleSmall)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(selected = tlsMode == WindowsDpiTls.Mode.CONSCRYPT, onClick = { tlsMode = WindowsDpiTls.Mode.CONSCRYPT })
@@ -154,7 +154,7 @@ internal fun WindowsDpiSettingsDialog(store: WindowsDpiSettings, dismiss: () -> 
     }
     editing?.let { item ->
         key(item.id) {
-            CustomStrategyDialog(item, { editing = null }) { updated ->
+            CustomStrategyDialog(item, backend, { editing = null }) { updated ->
                 val existing = settings.custom.any { it.id == updated.id }
                 settings = settings.copy(custom = if (existing) {
                     settings.custom.map { if (it.id == updated.id) updated else it }
@@ -218,6 +218,7 @@ private fun StrategyCard(
 @Composable
 private fun CustomStrategyDialog(
     item: DpiStrategyCatalog.Custom,
+    backend: WindowsDpiBackend,
     dismiss: () -> Unit,
     save: (DpiStrategyCatalog.Custom) -> Unit
 ) {
@@ -247,9 +248,13 @@ private fun CustomStrategyDialog(
                     try {
                         error = withContext(Dispatchers.Default) {
                             try {
-                                WindowsByeDpi.validate(DpiStrategyArguments.tokenize(arguments))
+                                val tokens = DpiStrategyArguments.tokenize(arguments)
+                                if (backend == WindowsDpiBackend.DLL) WindowsCiadpiDll.validate(tokens)
+                                else WindowsByeDpi.validate(tokens)
                             } catch (e: IllegalArgumentException) {
                                 e.message ?: "Invalid ByeDPI arguments."
+                            } catch (e: java.io.IOException) {
+                                e.message ?: "ByeDPI validation is unavailable."
                             } catch (e: IllegalStateException) {
                                 e.message ?: "ByeDPI validation is unavailable."
                             }

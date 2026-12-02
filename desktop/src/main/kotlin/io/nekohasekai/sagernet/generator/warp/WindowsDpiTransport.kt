@@ -64,7 +64,8 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                     log.write("Adapted strategy ${original.id}: removed unsupported Linux-only flags")
                 }
                 val error = when {
-                    backend == WindowsDpiBackend.DLL && !WindowsCiadpiDll.supports(strategy) -> "Experimental DLL: custom or unsupported options are deferred"
+                    backend == WindowsDpiBackend.DLL && !WindowsCiadpiDll.supports(strategy) -> "Experimental DLL: unsupported or out-of-range options"
+                    backend == WindowsDpiBackend.DLL && strategy.id.startsWith("custom-") -> WindowsCiadpiDll.validate(strategy.arguments)
                     strategy.arguments.isEmpty() || backend == WindowsDpiBackend.DLL -> null
                     else -> WindowsByeDpi.validate(strategy.arguments)
                 }

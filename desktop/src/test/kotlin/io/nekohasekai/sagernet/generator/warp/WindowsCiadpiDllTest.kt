@@ -13,7 +13,7 @@ class WindowsCiadpiDllTest {
         assertTrue(WindowsCiadpiDll.supports(DpiStrategySelector.Strategy("fake", listOf("--fake", "-1"))))
         assertTrue(WindowsCiadpiDll.supports(DpiStrategySelector.Strategy("fake-short", listOf("-f-1"))))
         assertFalse(WindowsCiadpiDll.supports(DpiStrategySelector.Strategy("restricted", listOf("--port", "1080"))))
-        assertFalse(WindowsCiadpiDll.supports(DpiStrategySelector.Strategy("custom-test", listOf("--split", "1"))))
+        assertTrue(WindowsCiadpiDll.supports(DpiStrategySelector.Strategy("custom-test", listOf("--split", "1"))))
         val split = DpiStrategySelector.Strategy("s1", listOf("--split", "1+s"))
         val auto = DpiStrategySelector.Strategy("manager-43", listOf("-s1", "-d3+s", "-a1", "-At,r,s,c", "-r1+s", "-a1"))
         val fake = DpiStrategySelector.Strategy("f8", listOf("--fake", "-1", "--ttl", "8"))
@@ -34,6 +34,27 @@ class WindowsCiadpiDllTest {
             assertEquals("ciadpi-dll-stopped", session.status())
             session.close()
         }
+    }
+
+    @Test fun customValidationUsesOriginalParserAndRestoresState() {
+        val valid = listOf("--split", "1", "--tlsrec", "1+s")
+        assertNull(WindowsCiadpiDll.validate(valid))
+        for (invalid in listOf(
+            listOf("--port", "1080"),
+            listOf("--split", "1:999999"),
+            listOf("--tlsrec", "1+invalid"),
+            listOf("--ttl", "256"),
+            listOf("--fake-sni", "not a hostname"),
+            listOf("--md5sig")
+        )) {
+            assertNotNull(invalid.toString(), WindowsCiadpiDll.validate(invalid))
+            assertNull(WindowsCiadpiDll.validate(valid))
+        }
+        WindowsCiadpiDll.open(DpiStrategySelector.Strategy("custom-test", valid)) {}.use {
+            assertEquals("ciadpi-dll-running", it.status())
+            assertNotNull(WindowsCiadpiDll.validate(valid))
+        }
+        assertNull(WindowsCiadpiDll.validate(valid))
     }
 
     @Test fun everyAdaptedCatalogStrategyStartsAndStops() {

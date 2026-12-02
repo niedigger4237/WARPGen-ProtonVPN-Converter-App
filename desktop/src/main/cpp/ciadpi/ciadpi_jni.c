@@ -28,7 +28,8 @@ static int with_args(JNIEnv *env, jobjectArray array, int start) {
         (*env)->DeleteLocalRef(env, item);
         if (!tokens[i]) goto done;
     }
-    result = start ? ciadpi_start_args(count, tokens) : ciadpi_supports(count, tokens);
+    result = start == 2 ? ciadpi_validate(count, tokens) :
+        start ? ciadpi_start_args(count, tokens) : ciadpi_supports(count, tokens);
 done:
     for (int i = 0; i < count; ++i) free(tokens[i]);
     return result;
@@ -44,6 +45,12 @@ JNIEXPORT jboolean JNICALL Java_io_nekohasekai_sagernet_generator_warp_WindowsCi
   (JNIEnv *env, jclass cls, jobjectArray args) {
     (void)cls;
     return with_args(env, args, 0) == 1 ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jint JNICALL Java_io_nekohasekai_sagernet_generator_warp_WindowsCiadpiDll_nativeValidate
+  (JNIEnv *env, jclass cls, jobjectArray args) {
+    (void)cls;
+    return with_args(env, args, 2);
 }
 
 JNIEXPORT jint JNICALL Java_io_nekohasekai_sagernet_generator_warp_WindowsCiadpiDll_nativeStop

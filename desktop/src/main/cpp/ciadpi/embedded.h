@@ -12,6 +12,7 @@
 CIADPI_API int ciadpi_start(int tlsrec);
 CIADPI_API int ciadpi_start_args(int count, char **tokens);
 CIADPI_API int ciadpi_supports(int count, char **tokens);
+CIADPI_API int ciadpi_validate(int count, char **tokens);
 CIADPI_API int ciadpi_stop(void);
 CIADPI_API int ciadpi_running(void);
 CIADPI_API int ciadpi_test_fake_lifecycle(void);
