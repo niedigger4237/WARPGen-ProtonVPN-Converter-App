@@ -63,7 +63,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                     backend == WindowsDpiBackend.DLL && !WindowsCiadpiDll.supports(strategy) -> "Experimental DLL: unsupported or out-of-range options"
                     backend == WindowsDpiBackend.DLL && strategy.id.startsWith("custom-") -> WindowsCiadpiDll.validate(strategy.arguments)
                     strategy.arguments.isEmpty() || backend == WindowsDpiBackend.DLL -> null
-                    else -> WindowsByeDpi.validate(strategy.arguments)
+                    else -> WindowsCiadpiArguments.error(strategy.arguments)
                 }
                 if (error != null) log.write("Skipped incompatible strategy ${strategy.id}: ${error.take(180)}")
                 if (error == null) strategy else null

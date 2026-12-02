@@ -225,15 +225,6 @@ jobs:
       - name: Test original ciadpi DLL lifecycle
         shell: msys2 {0}
         run: ctest --test-dir desktop/build/ciadpi-dll --output-on-failure --no-tests=error -V
-      - name: Build Windows JNI engine
-        shell: msys2 {0}
-        run: |
-          set -euo pipefail
-          cmake -S desktop/src/main/cpp/warp_dpi -B desktop/build/native -G Ninja -DCMAKE_BUILD_TYPE=Release -DJAVA_HOME="$(cygpath -m "$JAVA_HOME")"
-          cmake --build desktop/build/native
-      - name: Test Windows ByeDPI native transport
-        shell: msys2 {0}
-        run: ctest --test-dir desktop/build/native --output-on-failure --no-tests=error -V
       - name: Compile and package portable Compose Desktop
         shell: pwsh
         env:

@@ -250,7 +250,7 @@ private fun CustomStrategyDialog(
                             try {
                                 val tokens = DpiStrategyArguments.tokenize(arguments)
                                 if (backend == WindowsDpiBackend.DLL) WindowsCiadpiDll.validate(tokens)
-                                else WindowsByeDpi.validate(tokens)
+                                else WindowsCiadpi.validate(tokens)
                             } catch (e: IllegalArgumentException) {
                                 e.message ?: "Invalid ByeDPI arguments."
                             } catch (e: java.io.IOException) {

@@ -33,7 +33,7 @@ internal interface WindowsDpiSession : Closeable {
 
 /** Original executable, no shell, service installation or system proxy changes.
  * The listener is loopback-only and exists only during the current strategy.
- * The native validator restricts strategy options before starting upstream. */
+ * The independent argument policy restricts options before starting upstream. */
 internal class WindowsCiadpi private constructor(
     private val process: Process,
     internal val port: Int,
@@ -73,17 +73,32 @@ internal class WindowsCiadpi private constructor(
             }
         }
 
-        fun open(strategy: DpiStrategySelector.Strategy, log: (String) -> Unit): WindowsCiadpi {
-            if (strategy.arguments.isNotEmpty()) {
-                WindowsByeDpi.validate(strategy.arguments)?.let { throw IOException("Unsupported strategy: $it") }
+        fun validate(arguments: List<String>): String? {
+            if (arguments.isEmpty()) return "Enter at least one argument."
+            return try {
+                open(DpiStrategySelector.Strategy("validation", arguments)) {}.use { }
+                null
+            } catch (e: IOException) {
+                e.message ?: "Original ciadpi rejected the arguments."
+            } catch (e: IllegalArgumentException) {
+                e.message ?: "Invalid arguments."
             }
+        }
+
+        fun open(strategy: DpiStrategySelector.Strategy, log: (String) -> Unit): WindowsCiadpi {
+            val args = try { WindowsCiadpiArguments.normalize(strategy.arguments) }
+            catch (e: IllegalArgumentException) { throw IOException("Unsupported strategy: ${e.message}", e) }
             val exe = requireExecutable()
             // The port is chosen by the OS. Releasing the reservation before
             // launch is necessary for the unmodified upstream listener.
             // If a bind/startup fails, no request is sent to WARP.
             val port = ServerSocket(0, 1, loopback).use { it.localPort }
-            val args = strategy.arguments.map { it.replace("{sni}", "google.com") }
             val process = ProcessBuilder(listOf(exe.toString(), "--ip", "127.0.0.1", "--port", port.toString(), "--no-udp") + args)
+                .apply {
+                    // Do not let inherited plugin variables replace our restricted argv.
+                    environment().remove("SS_PLUGIN_OPTIONS")
+                    environment().remove("SS_LOCAL_PORT")
+                }
                 .directory(exe.parent.toFile())
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                 .redirectError(ProcessBuilder.Redirect.DISCARD)
