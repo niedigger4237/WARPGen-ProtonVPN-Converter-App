@@ -170,7 +170,15 @@ jobs:
           python -m unittest discover -s tools -p test_check_windows_package.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tools/check_windows_package.py
-      - name: Upload portable Windows package
+      - name: Upload portable Windows preview (single ZIP)
+        if: ${{ !inputs.release }}
+        uses: actions/upload-artifact@v7
+        with:
+          path: desktop/build/portable/WPToolkit-${{ needs.version.outputs.windows_name }}-preview-windows-x64.zip
+          archive: false
+          if-no-files-found: error
+      - name: Upload portable Windows release package
+        if: ${{ inputs.release }}
         uses: actions/upload-artifact@v6
         with:
           name: WPToolkit-windows
