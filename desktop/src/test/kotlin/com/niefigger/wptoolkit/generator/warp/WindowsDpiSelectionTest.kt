@@ -82,4 +82,46 @@ class WindowsDpiSelectionTest {
             directory.toFile().deleteRecursively()
         }
     }
+    @Test fun rememberedStrategySurvivesRestartButNotChangedArguments() {
+        val directory = java.nio.file.Files.createTempDirectory("warp-preference-fingerprint")
+        try {
+            val store = WindowsDpiSettings(directory) { "" }
+            val item = DpiStrategyCatalog.Custom("custom-test", "Test", "-s1")
+            val settings = store.settings().copy(custom = listOf(item))
+            store.save(settings)
+            val strategy = store.available(settings).single { it.id == item.id }
+            store.recordSuccess(DpiStrategySelector.Match(strategy, 1), settings, store.tlsMode(), store.httpMode())
+            val reopened = WindowsDpiSettings(directory) { "" }
+            assertEquals(item.id, reopened.preferred(settings))
+            val renamed = settings.copy(custom = listOf(item.copy(name = "Renamed")))
+            reopened.save(renamed)
+            assertEquals(item.id, reopened.preferred(renamed))
+            val changed = renamed.copy(custom = listOf(item.copy(args = "-s2")))
+            reopened.save(changed)
+            assertNull(reopened.preferred(changed))
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun manualForgetRejectsLateSuccessAndFailure() {
+        val directory = java.nio.file.Files.createTempDirectory("warp-preference-revision")
+        try {
+            val store = WindowsDpiSettings(directory) { "" }
+            val settings = store.settings()
+            val tls = store.tlsMode()
+            val http = store.httpMode()
+            val strategy = store.available(settings).first { it.id == "tlsrec" }
+            val revision = store.revision()
+            store.save(settings, forget = true)
+            store.recordSuccess(DpiStrategySelector.Match(strategy, 1), settings, tls, http, expectedRevision = revision)
+            assertFalse(store.recordFailure(strategy, settings, tls, http, expectedRevision = revision))
+            assertNull(store.preferred(settings))
+            assertTrue(store.recentFailures().isEmpty())
+            store.recordSuccess(DpiStrategySelector.Match(strategy, 1), settings, tls, http)
+            assertEquals(strategy.id, store.preferred(settings))
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
 }

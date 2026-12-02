@@ -42,8 +42,9 @@ internal class WarpDpiTransport(private val context: Context) {
         progress: (Int, Int, DpiStrategySelector.Strategy) -> Unit
     ): WarpRegistration.Account {
         WarpRateLimit.shared.check()
+        val revision = AndroidDpiSettings.revision()
         val settings = AndroidDpiSettings.settings(context)
-        return DpiStrategySelector.withWorkingStrategy(
+        val (match, account) = DpiStrategySelector.withWorkingStrategy(
             AndroidDpiSettings.available(context, settings),
             AndroidDpiSettings.preferred(context, settings),
             { strategy ->
@@ -58,16 +59,23 @@ internal class WarpDpiTransport(private val context: Context) {
             calls::checkCancelled, progress,
             ApiSession::probe
         ) { match, api ->
-            val result = WarpRegistration.register { method, endpoint, body, token ->
-                WarpRequestPolicy.execute(method, calls::checkCancelled, WarpRateLimit.shared::check) {
-                    val call = api.client.newCall(WarpApi.buildRequest(method, endpoint, body, token))
-                    calls.execute(call, WarpApi::readResponse)
+            val result = try {
+                WarpRegistration.register { method, endpoint, body, token ->
+                    WarpRequestPolicy.execute(method, calls::checkCancelled, WarpRateLimit.shared::check) {
+                        val call = api.client.newCall(WarpApi.buildRequest(method, endpoint, body, token))
+                        calls.execute(call, WarpApi::readResponse)
+                    }
                 }
+            } catch (e: java.io.IOException) {
+                calls.checkCancelled()
+                AndroidDpiSettings.forgetFailed(context, match, revision)
+                throw e
             }
-            calls.checkCancelled()
-            if (settings.rememberSuccessful) AndroidDpiSettings.remember(context, match)
-            result
+            match to result
         }
+        calls.checkCancelled()
+        if (settings.rememberSuccessful) AndroidDpiSettings.remember(context, match, revision)
+        return account
     }
 
     private class ApiSession(

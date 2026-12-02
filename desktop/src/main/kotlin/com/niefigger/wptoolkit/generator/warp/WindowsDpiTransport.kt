@@ -40,6 +40,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
         calls: RegistrationCalls,
         progress: (Int, Int, DpiStrategySelector.Strategy) -> Unit
     ): WarpRegistration.Account {
+        val revision = store.revision()
         val settings = store.settings()
         val log = WindowsDpiDiagnostics(store.diagnosticPath)
         val candidates = store.available(settings)
@@ -74,7 +75,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
             while (offset < compatible.size) {
                 var checked = 0
                 try {
-                    return DpiStrategySelector.withWorkingStrategy(
+                    val (match, account) = DpiStrategySelector.withWorkingStrategy(
                         compatible.drop(offset), null,
                         { strategy ->
                             val engine = try { WindowsCiadpiDll.open(strategy, log::write) } catch (e: IOException) {
@@ -100,16 +101,18 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                         } catch (e: IOException) {
                             if (!api.postStarted) throw SafeBeforePostFailure(e)
                             val original = candidates.first { it.id == match.strategy.id }
-                            val saved = store.recordFailure(original, settings, tlsMode, httpMode, backend)
+                            val saved = store.recordFailure(original, settings, tlsMode, httpMode, backend, revision)
                             log.write("Registration transport failed after POST started: ${match.strategy.id}; deferred_next_run=$saved; not repeating account registration")
                             throw IOException("Registration transport failed. No automatic POST retry. Generate again to try another strategy.", e)
                         }
                         calls.checkCancelled()
                         val original = candidates.first { it.id == match.strategy.id }
-                        store.recordSuccess(match.copy(strategy = original), settings, tlsMode, httpMode, backend)
-                        log.write("Registration succeeded: ${match.strategy.id}")
-                        result
+                        match.copy(strategy = original) to result
                     }
+                    calls.checkCancelled()
+                    store.recordSuccess(match, settings, tlsMode, httpMode, backend, revision)
+                    log.write("Registration succeeded: ${match.strategy.id}")
+                    return account
                 } catch (e: SafeBeforePostFailure) {
                     calls.checkCancelled()
                     safeFailures++

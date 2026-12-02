@@ -10,6 +10,8 @@ import org.json.JSONObject
 internal class WindowsDpiSettings(private val directory: Path, readAsset: (String) -> String) {
     val imported = DpiStrategyCatalog.imported(readAsset("generator/byedpi-manager/strategies.tsv"))
     private val file = directory.resolve("warp-dpi.json")
+    private var revision = 0L
+    @Synchronized fun revision(): Long = revision
     val diagnosticPath: Path get() = directory.resolve("warp-dpi.log")
     private fun read(): JSONObject = runCatching {
         if (Files.isRegularFile(file)) JSONObject(Files.readString(file)) else JSONObject()
@@ -35,8 +37,11 @@ internal class WindowsDpiSettings(private val directory: Path, readAsset: (Strin
     @Synchronized fun backend(): WindowsDpiBackend = WindowsDpiBackend.parse(read().optString("backend"))
     @Synchronized fun httpMode(): WindowsDpiTls.HttpMode = WindowsDpiTls.HttpMode.parse(read().optString("http_mode"))
     fun available(settings: DpiStrategyCatalog.Settings) = DpiStrategyCatalog.available(imported, settings)
-    @Synchronized fun preferred(settings: DpiStrategyCatalog.Settings): String? =
-        if (settings.rememberSuccessful) read().takeIf { hasCurrentBackend(it) }?.optString("strategy")?.takeIf(String::isNotBlank) else null
+    @Synchronized fun preferred(settings: DpiStrategyCatalog.Settings): String? {
+        if (!settings.rememberSuccessful) return null
+        val p = read().takeIf { hasCurrentBackend(it) } ?: return null
+        return DpiStrategyCatalog.preferred(p.optString("strategy"), p.optString("strategy_fingerprint"), available(settings))
+    }
     @Synchronized fun recentFailures(): Set<String> = activeFailures(read()).keys
 
     private fun hasCurrentBackend(p: JSONObject): Boolean = WindowsDpiBackend.entries.any { it.name == p.optString("backend") }
@@ -55,12 +60,16 @@ internal class WindowsDpiSettings(private val directory: Path, readAsset: (Strin
         decode(p) == settings && WindowsDpiTls.Mode.parse(p.optString("tls_provider")) == tlsMode &&
             WindowsDpiTls.HttpMode.parse(p.optString("http_mode")) == httpMode && WindowsDpiBackend.parse(p.optString("backend")) == backend
 
-    @Synchronized fun recordFailure(strategy: DpiStrategySelector.Strategy, settings: DpiStrategyCatalog.Settings, tlsMode: WindowsDpiTls.Mode, httpMode: WindowsDpiTls.HttpMode, backend: WindowsDpiBackend = backend()): Boolean {
+    @Synchronized fun recordFailure(strategy: DpiStrategySelector.Strategy, settings: DpiStrategyCatalog.Settings, tlsMode: WindowsDpiTls.Mode, httpMode: WindowsDpiTls.HttpMode, backend: WindowsDpiBackend = backend(), expectedRevision: Long = revision): Boolean {
+        if (revision != expectedRevision) return false
         val p = read()
         if (!sameContext(p, settings, tlsMode, httpMode, backend) || !available(settings).contains(strategy)) return false
         val failures = activeFailures(p).toMutableMap()
         failures[strategy.id] = System.currentTimeMillis()
-        if (!hasCurrentBackend(p) || p.optString("strategy") == strategy.id) p.remove("strategy")
+        if (!hasCurrentBackend(p) || p.optString("strategy") == strategy.id) {
+            p.remove("strategy")
+            p.remove("strategy_fingerprint")
+        }
         p.put("backend", backend.name)
         p.put("recent_registration_failures", JSONObject(failures))
         return runCatching { write(p) }.isSuccess
@@ -70,7 +79,8 @@ internal class WindowsDpiSettings(private val directory: Path, readAsset: (Strin
         require(updated.timeout in 1..120)
         val old = read()
         val previous = decode(old)
-        val preferred = old.takeIf { hasCurrentBackend(it) }?.optString("strategy")?.takeIf(String::isNotBlank)
+        val preferred = DpiStrategyCatalog.preferred(old.optString("strategy"), old.optString("strategy_fingerprint"), available(previous))
+            ?.takeIf { hasCurrentBackend(old) }
         val array = DpiSettingsCodec.encodeCustom(updated.custom)
         val json = JSONObject().put("timeout", updated.timeout).put("custom", array)
             .put("tls_provider", tlsMode.name)
@@ -78,19 +88,29 @@ internal class WindowsDpiSettings(private val directory: Path, readAsset: (Strin
             .put("backend", backend.name)
             .put("remember_successful", updated.rememberSuccessful).put("disabled", JSONArray(updated.disabled.toList()))
         if (!forget && tlsMode == WindowsDpiTls.Mode.parse(old.optString("tls_provider")) && httpMode == WindowsDpiTls.HttpMode.parse(old.optString("http_mode")) && backend == WindowsDpiBackend.parse(old.optString("backend")) && updated.rememberSuccessful && DpiStrategyCatalog.retainPreferred(preferred, previous, updated))
-            json.put("strategy", preferred)
+            json.put("strategy", preferred).put("strategy_fingerprint", old.optString("strategy_fingerprint"))
         if (!forget && sameContext(old, updated, tlsMode, httpMode, backend))
             json.put("recent_registration_failures", JSONObject(activeFailures(old)))
         write(json)
+        if (forget || !sameContext(old, updated, tlsMode, httpMode, backend)) revision++
     }
-    @Synchronized fun recordSuccess(match: DpiStrategySelector.Match, settings: DpiStrategyCatalog.Settings, tlsMode: WindowsDpiTls.Mode, httpMode: WindowsDpiTls.HttpMode, backend: WindowsDpiBackend = backend()) {
+    @Synchronized fun recordSuccess(match: DpiStrategySelector.Match, settings: DpiStrategyCatalog.Settings, tlsMode: WindowsDpiTls.Mode, httpMode: WindowsDpiTls.HttpMode, backend: WindowsDpiBackend = backend(), expectedRevision: Long = revision) {
+        if (revision != expectedRevision) return
         val p = read()
         if (!sameContext(p, settings, tlsMode, httpMode, backend) || !available(settings).contains(match.strategy)) return
         val failures = activeFailures(p).filterKeys { it != match.strategy.id }
-        if (!hasCurrentBackend(p)) p.remove("strategy")
+        if (!hasCurrentBackend(p)) {
+            p.remove("strategy")
+            p.remove("strategy_fingerprint")
+        }
         p.put("backend", backend.name)
         p.put("recent_registration_failures", JSONObject(failures))
         if (settings.rememberSuccessful) p.put("strategy", match.strategy.id)
+            .put("strategy_fingerprint", DpiStrategyCatalog.fingerprint(match.strategy))
+        else {
+            p.remove("strategy")
+            p.remove("strategy_fingerprint")
+        }
         runCatching { write(p) }
     }
 }

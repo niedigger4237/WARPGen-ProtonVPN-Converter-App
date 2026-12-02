@@ -59,4 +59,16 @@ class DpiStrategyArgumentsTest {
         assertEquals(listOf("-s1"), available.single { it.id == "custom-good" }.arguments)
         assertEquals(listOf("--tlsrec", "1+s"), available.single { it.id == "tlsrec" }.arguments)
     }
+    @Test fun rememberedIdRequiresExactArgumentsAndAnAvailableStrategy() {
+        val strategy = DpiStrategySelector.Strategy("custom-test", listOf("-s1"))
+        val fingerprint = DpiStrategyCatalog.fingerprint(strategy)
+        assertEquals(64, fingerprint.length)
+        assertEquals(strategy.id, DpiStrategyCatalog.preferred(strategy.id, fingerprint,
+            listOf(strategy.copy(name = "Renamed"))))
+        assertNull(DpiStrategyCatalog.preferred(strategy.id, fingerprint, listOf(strategy.copy(arguments = listOf("-s2")))))
+        assertNull(DpiStrategyCatalog.preferred(strategy.id, fingerprint, emptyList()))
+        assertNull(DpiStrategyCatalog.preferred(strategy.id, null, listOf(strategy)))
+        assertFalse(DpiStrategyCatalog.retainPreferred(strategy.id,
+            DpiStrategyCatalog.Settings(), DpiStrategyCatalog.Settings()))
+    }
 }

@@ -40,11 +40,26 @@ internal object DpiStrategyCatalog {
     )
 
     internal fun retainPreferred(id: String?, previous: Settings, current: Settings): Boolean {
-        if (id == null || id in current.disabled) return false
-        val prior = previous.custom.firstOrNull { it.id == id } ?: return true
+        if (id == null || !current.rememberSuccessful || id in current.disabled) return false
+        if (!id.startsWith("custom-")) return true
+        val prior = previous.custom.firstOrNull { it.id == id } ?: return false
         val updated = current.custom.firstOrNull { it.id == id } ?: return false
         return updated.enabled && updated.args == prior.args
     }
+
+    // A saved ID is only a ranking hint. Bind it to the actual arguments,
+    // so an updated bundled catalog cannot inherit stale success history.
+    internal fun fingerprint(strategy: DpiStrategySelector.Strategy): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        strategy.arguments.forEach {
+            digest.update(it.toByteArray(Charsets.UTF_8))
+            digest.update(0.toByte())
+        }
+        return digest.digest().joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) }
+    }
+
+    internal fun preferred(id: String?, fingerprint: String?, candidates: List<DpiStrategySelector.Strategy>): String? =
+        candidates.firstOrNull { it.id == id && fingerprint(it) == fingerprint }?.id
 
     internal fun validCustomId(id: String): Boolean =
         id.startsWith("custom-") && id.length in 8..128 &&

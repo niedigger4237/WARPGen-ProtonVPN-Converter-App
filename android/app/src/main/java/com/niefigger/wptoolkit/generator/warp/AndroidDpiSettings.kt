@@ -5,6 +5,8 @@ import org.json.JSONArray
 import com.niefigger.wptoolkit.generator.warp.DpiStrategyCatalog.Settings
 
 internal object AndroidDpiSettings {
+    private var revision = 0L
+    @Synchronized fun revision(): Long = revision
     fun imported(context: Context) =
         DpiStrategyCatalog.imported(context.assets.open("generator/byedpi-manager/strategies.tsv").bufferedReader().use { it.readText() })
 
@@ -28,29 +30,47 @@ internal object AndroidDpiSettings {
         require(updated.timeout in 1..120)
         val prefs = prefs(context)
         val previous = settings(context)
-        val preferred = prefs.getString("strategy", null)
+        val preferred = preferred(context, previous)
         val array = DpiSettingsCodec.encodeCustom(updated.custom)
         val edit = prefs.edit().putInt("timeout", updated.timeout).putString("custom", array.toString())
             .putBoolean("remember_successful", updated.rememberSuccessful)
             .putStringSet("disabled", updated.disabled)
         if (forget || !updated.rememberSuccessful ||
             !DpiStrategyCatalog.retainPreferred(preferred, previous, updated)
-        ) edit.remove("strategy")
+        ) edit.remove("strategy").remove("strategy_fingerprint")
         edit.apply()
+        if (forget || updated != previous) revision++
     }
 
     fun available(context: Context, settings: Settings) =
         DpiStrategyCatalog.available(imported(context), settings)
 
-    fun preferred(context: Context, settings: Settings): String? =
-        if (settings.rememberSuccessful) prefs(context).getString("strategy", null) else null
+    @Synchronized
+    fun preferred(context: Context, settings: Settings): String? {
+        if (!settings.rememberSuccessful) return null
+        val p = prefs(context)
+        return DpiStrategyCatalog.preferred(p.getString("strategy", null),
+            p.getString("strategy_fingerprint", null), available(context, settings))
+    }
 
     @Synchronized
-    fun remember(context: Context, match: DpiStrategySelector.Match) {
+    fun remember(context: Context, match: DpiStrategySelector.Match, expectedRevision: Long) {
+        if (revision != expectedRevision) return
         val current = settings(context)
         if (!current.rememberSuccessful || available(context, current).none {
                 it.id == match.strategy.id && it.arguments == match.strategy.arguments
             }) return
-        prefs(context).edit().putString("strategy", match.strategy.id).apply()
+        prefs(context).edit().putString("strategy", match.strategy.id)
+            .putString("strategy_fingerprint", DpiStrategyCatalog.fingerprint(match.strategy)).apply()
+    }
+
+    @Synchronized
+    fun forgetFailed(context: Context, match: DpiStrategySelector.Match, expectedRevision: Long) {
+        if (revision != expectedRevision) return
+        val p = prefs(context)
+        if (p.getString("strategy", null) == match.strategy.id &&
+            p.getString("strategy_fingerprint", null) == DpiStrategyCatalog.fingerprint(match.strategy)) {
+            p.edit().remove("strategy").remove("strategy_fingerprint").apply()
+        }
     }
 }
