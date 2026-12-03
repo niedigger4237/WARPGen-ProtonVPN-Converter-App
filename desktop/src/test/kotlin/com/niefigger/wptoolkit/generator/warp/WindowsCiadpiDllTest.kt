@@ -70,4 +70,15 @@ class WindowsCiadpiDllTest {
             }
         }
     }
+
+    @Test fun packagedLauncherIgnoresDevelopmentLibraryOverride() {
+        val root = java.nio.file.Path.of("portable").toAbsolutePath().normalize()
+        val working = java.nio.file.Path.of("other").toAbsolutePath()
+        val override = working.resolve("unrelated.dll")
+        assertEquals(root.resolve("app/ciadpi.dll"),
+            WindowsCiadpiDll.libraryPath(root.resolve("WPToolkit.exe").toString(), override.toString(), working))
+        assertEquals(override, WindowsCiadpiDll.libraryPath(null, override.toString(), working))
+        assertEquals(working.resolve("build/ciadpi/ciadpi.dll"),
+            WindowsCiadpiDll.libraryPath(null, null, working))
+    }
 }

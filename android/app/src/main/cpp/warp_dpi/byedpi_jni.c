@@ -60,6 +60,8 @@ Java_com_niefigger_wptoolkit_generator_warp_NativeByeDpi_nativeValidate(
     JNIEnv *env, jclass clazz, jobjectArray arguments)
 {
     (void)clazz;
+    if (!arguments)
+        return (*env)->NewStringUTF(env, "Missing strategy arguments.");
     char error[WARP_DPI_ERROR_SIZE];
     jsize count = (*env)->GetArrayLength(env, arguments);
     char **tokens = copy_tokens(env, arguments, count, error);
@@ -79,6 +81,8 @@ Java_com_niefigger_wptoolkit_generator_warp_NativeByeDpi_nativeStart(
     JNIEnv *env, jclass clazz, jobjectArray arguments)
 {
     (void)clazz;
+    if (!arguments)
+        return 0;
     char error[WARP_DPI_ERROR_SIZE];
     jsize count = (*env)->GetArrayLength(env, arguments);
     char **tokens = copy_tokens(env, arguments, count, error);

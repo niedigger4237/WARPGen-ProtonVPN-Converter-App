@@ -5,6 +5,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 
 /** Only lifecycle crosses JNI; OkHttp uses the original SOCKS5 listener. */
@@ -36,12 +37,23 @@ internal class WindowsCiadpiDll private constructor(internal val port: Int) : Wi
         private val lifecycle = Any()
         private var poisoned = false
         private val loopback = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
-        private val loaded by lazy {
-            val path = System.getProperty("warp.ciadpi.library")?.let { Path.of(it) }
-                ?: System.getProperty("jpackage.app-path")?.let { Path.of(it).toAbsolutePath().parent.resolve("app/ciadpi.dll") }
+        // A packaged launcher always uses its bundled library. The test
+        // override and development fallback apply only outside jpackage.
+        internal fun libraryPath(appPath: String?, testOverride: String?, workingDirectory: Path): Path {
+            if (!appPath.isNullOrBlank()) {
+                return Path.of(appPath).toAbsolutePath().normalize().parent.resolve("app/ciadpi.dll")
+            }
+            val developmentPath = testOverride?.takeIf { it.isNotBlank() }?.let { Path.of(it) }
                 ?: Path.of("build/ciadpi/ciadpi.dll")
-            if (!Files.isRegularFile(path)) throw IOException("Bundled ciadpi DLL missing")
-            try { System.load(path.toAbsolutePath().toString()) }
+            return workingDirectory.toAbsolutePath().resolve(developmentPath).normalize()
+        }
+
+        private val loaded by lazy {
+            val path = libraryPath(System.getProperty("jpackage.app-path"),
+                System.getProperty("warp.ciadpi.library"), Path.of("")).toAbsolutePath()
+            if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS))
+                throw IOException("Bundled ciadpi DLL missing or not a regular file")
+            try { System.load(path.toString()) }
             catch (e: UnsatisfiedLinkError) { throw IOException("Unable to load ciadpi DLL", e) }
             true
         }
