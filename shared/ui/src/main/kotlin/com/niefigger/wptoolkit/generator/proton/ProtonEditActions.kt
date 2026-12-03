@@ -7,7 +7,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.CoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
@@ -15,8 +15,7 @@ import androidx.compose.ui.unit.dp
 
 /** Shared action content; desktop places it in navigation, Android below the editor. */
 @Composable
-internal fun ProtonEditActions(state: ProtonScreenState, horizontal: Boolean) {
-    val scope = rememberCoroutineScope()
+internal fun ProtonEditActions(state: ProtonScreenState, horizontal: Boolean, scope: CoroutineScope) {
     val focus = LocalFocusManager.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val errors = listOfNotNull(state.error) + state.result?.errors.orEmpty()

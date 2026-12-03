@@ -236,6 +236,7 @@ class ConverterActivity : ComponentActivity() {
                                             }
                                         }
                                     } else {
+                                        val protonScope = rememberCoroutineScope()
                                         Column(Modifier.fillMaxSize()) {
                                             Box(Modifier.weight(1f).fillMaxWidth()) {
                                                 ProtonScreen(presets, proton,
@@ -248,7 +249,7 @@ class ConverterActivity : ComponentActivity() {
                                                     Column {
                                                         HorizontalDivider()
                                                         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                                                            ProtonEditActions(proton, horizontal = true)
+                                                            ProtonEditActions(proton, horizontal = true, scope = protonScope)
                                                         }
                                                     }
                                                 }

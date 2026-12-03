@@ -114,7 +114,7 @@ private fun launchApplication() = application {
                                         HorizontalDivider()
                                         Text("Configuration", style = MaterialTheme.typography.labelLarge,
                                             modifier = Modifier.padding(horizontal = 8.dp))
-                                        ProtonEditActions(proton, horizontal = false)
+                                        ProtonEditActions(proton, horizontal = false, scope = scope)
                                     }
                                 }
                                 VerticalDivider()
