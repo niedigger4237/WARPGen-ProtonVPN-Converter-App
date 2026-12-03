@@ -12,7 +12,10 @@ TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]?)(?:\.(0|[1-9][0-9]?))?")
 
 
 def resolve_tag(release, platform):
-    explicit = os.environ.get('RELEASE_VERSION', '').strip()
+    supplied = os.environ.get('RELEASE_VERSION', '')
+    explicit = supplied.strip()
+    if release and supplied != explicit:
+        raise SystemExit("Release tag must not contain surrounding whitespace")
     if explicit:
         return explicit
     if os.environ.get("GITHUB_REF_TYPE") == "tag":

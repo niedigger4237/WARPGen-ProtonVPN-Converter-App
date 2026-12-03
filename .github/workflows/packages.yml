@@ -36,6 +36,8 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+      - name: Test release version rules
+        run: python3 -m unittest discover -s tools -p test_version.py
       - name: Validate build platform
         env:
           BUILD_PLATFORM: ${{ inputs.platform }}

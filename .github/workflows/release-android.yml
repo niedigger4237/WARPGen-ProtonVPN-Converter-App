@@ -25,6 +25,10 @@ jobs:
           RELEASE_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error::Stable releases must be built from main. Use Preview for audit branches."
+            exit 1
+          fi
           python3 tools/version.py --platform android --release --json
           if [[ -n "$(git ls-remote --tags origin "refs/tags/$RELEASE_VERSION")" ]]; then
             echo "::error::Tag already exists; choose a new version"
