@@ -128,12 +128,17 @@ class WarpViewModelTest {
         assertNotNull(idle(model).output)
         assertEquals(2, attempts)
     }
-    @Test fun editingNoJunkBothWaysKeepsAccountAndEndpoint() = runBlocking {
+    @Test fun editingAwg1BothWaysKeepsAccountAndEndpoint() = runBlocking {
         var registrations = 0
         val model = WarpViewModel(::asset, this, registerNetwork = { account(++registrations) })
+        model.settings(model.state.value.settings.copy(
+            junkOverrides = mapOf("jc" to "9", "jmin" to "20", "jmax" to "80"),
+            paddingHeaders = mapOf("s1" to "12", "h1" to "100-199"),
+            i = listOf("<b 0xaabb>", "", "", "", "<t>")))
         model.generate()
         val first = requireNotNull(idle(model).output)
-        val keys = setOf("Jc", "Jmin", "Jmax")
+        val keys = setOf("Jc", "Jmin", "Jmax") +
+            (1..4).map { "S$it" } + (1..4).map { "H$it" }
         fun junk(text: String) = text.lineSequence().map { it.substringBefore('=').trim() }
             .filter { it in keys }.toSet()
         fun unchanged(text: String) = text.lineSequence().filter {

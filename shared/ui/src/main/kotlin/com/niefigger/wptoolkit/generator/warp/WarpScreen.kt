@@ -6,6 +6,7 @@ import androidx.compose.material.icons.filled.*
 import com.niefigger.wptoolkit.generator.common.ConfigurationPreview
 import com.niefigger.wptoolkit.generator.common.GeneratorActions
 import com.niefigger.wptoolkit.generator.common.PaddingHeaderEditor
+import com.niefigger.wptoolkit.generator.common.GeneratorNumberField
 import com.niefigger.wptoolkit.generator.common.NetworkEditor
 import com.niefigger.wptoolkit.generator.common.AwgAdvancedEditor
 import com.niefigger.wptoolkit.generator.common.WireSockMaskingEditor
@@ -98,9 +99,9 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                 }
             }) { label ->
                 val key = label.lowercase(java.util.Locale.ROOT)
-                GeneratorField(label, s.junkOverrides[key]?.ifEmpty { "" } ?: defaults.getValue(key),
+                GeneratorNumberField(label, s.junkOverrides[key]?.toIntOrNull() ?: defaults.getValue(key).toInt(),
                     enabled && s.junkOverrides.isNotEmpty()) {
-                    model.settings(s.copy(junkOverrides = s.junkOverrides + (key to it)))
+                    model.settings(s.copy(junkOverrides = s.junkOverrides + (key to it.toString())))
                 }
             }
         if (!s.noJunk && s.format != WarpGenerator.Format.XRAY) {

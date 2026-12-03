@@ -23,9 +23,7 @@ internal class ProtonPresets(readAsset: (String) -> String) {
     )
 
     fun selectFormat(o: ProtonConfExporter.Options, format: ProtonConfExporter.Format) =
-        if (format == ProtonConfExporter.Format.XRAY && o.format != format)
-            o.copy(format = format, junk = ProtonConfExporter.Junk.CUSTOM, jc = 5, jmin = 40, jmax = 70)
-        else o.copy(format = format)
+        o.copy(format = format)
 
     fun randomJunk(o: ProtonConfExporter.Options, random: Random = Random.Default): ProtonConfExporter.Options {
         val jc = random.nextInt(1, 101)
@@ -35,10 +33,10 @@ internal class ProtonPresets(readAsset: (String) -> String) {
     }
 
     fun randomI1(o: ProtonConfExporter.Options, random: Random = Random.Default) =
-        o.copy(i = listOf(packets.random(random), "", "", "", ""))
+        o.copy(i = o.i.toMutableList().apply { set(0, packets.random(random)) })
 
     fun domainI1(o: ProtonConfExporter.Options, domain: String) =
-        o.copy(i = listOf(QuicI1Generator.generate(domain.trim()), "", "", "", ""))
+        o.copy(i = o.i.toMutableList().apply { set(0, QuicI1Generator.generate(domain.trim())) })
 
     fun randomWireSock(o: ProtonConfExporter.Options, random: Random = Random.Default) =
         o.copy(wsDomain = domains.random(random))

@@ -3,7 +3,7 @@ package com.niefigger.wptoolkit.generator.common
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
 import java.util.Locale
 
 /** Shared visual layout; callers retain their own preset and export semantics. */
@@ -17,6 +17,8 @@ internal fun JunkPacketEditor(noJunk: Boolean, enabled: Boolean, onToggle: (Bool
         if (noJunk) {
             Text("Jc, Jmin, Jmax, S1–S4 and H1–H4 are omitted from the output.",
                 style = MaterialTheme.typography.bodySmall)
+            Text("Removing non-default server padding or headers can prevent the handshake. This option does not change the protocol version.",
+                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         } else {
             preset()
             listOf("Jc", "Jmin", "Jmax").forEach { fields(it) }
@@ -43,7 +45,9 @@ internal fun SignatureEditor(values: List<String>, xray: Boolean, enabled: Boole
             style = MaterialTheme.typography.bodySmall)
         GeneratorActions {
             extraActions()
-            TextButton(enabled = enabled, onClick = { change(List(5) { "" }) }) { Text("Reset to presets") }
+            TextButton(enabled = enabled, onClick = {
+                change(if (xray) values.toMutableList().apply { set(0, "") } else List(5) { "" })
+            }) { Text("Reset to presets") }
         }
     }
 }
@@ -91,12 +95,11 @@ internal fun AwgAdvancedEditor(awg3: Boolean, ranges: Map<String, String>, enabl
 
 @Composable
 internal fun GeneratorNumberField(label: String, value: Int, enabled: Boolean, change: (Int) -> Unit) {
-    var draft by remember(value) { mutableStateOf(value.toString()) }
-    GeneratorField(label, draft, enabled) { text ->
-        if (text.all { it in '0'..'9' }) {
-            draft = text
+    // A numeric field always displays the actual exported model value.
+    // Reject incomplete or overflowing edits instead of retaining a stale value.
+    GeneratorField(label, value.toString(), enabled) { text ->
+        if (text.isNotEmpty() && text.all { it in '0'..'9' })
             text.toIntOrNull()?.let(change)
-        }
     }
 }
 

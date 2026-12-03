@@ -64,4 +64,28 @@ class GeneratorRegressionTest {
     fun rejectsMissingPeer() {
         ProtonParser.parse(ProtonParser.Source("invalid.conf", "[Interface]\nPrivateKey = test"))
     }
+
+    @Test fun protonFormatSelectionPreservesAllCustomParameters() {
+        val presets = ProtonPresets(::asset)
+        val initial = presets.defaults().copy(junk = ProtonConfExporter.Junk.CUSTOM,
+            jc = 7, jmin = 12, jmax = 34,
+            paddingHeaders = mapOf("s1" to "12", "h1" to "100-199"),
+            i = listOf("<b 0xaabb>", "<r 3>", "<t>", "<rd 4>", "<rc 2>"))
+        var current = initial
+        for (format in ProtonConfExporter.Format.entries + initial.format) {
+            current = presets.selectFormat(current, format)
+            assertEquals(initial.copy(format = format), current)
+        }
+    }
+
+    @Test fun protonI1ActionsDoNotClearOtherSignatures() {
+        val presets = ProtonPresets(::asset)
+        val initial = presets.defaults().copy(i = listOf("", "<r 3>", "<t>", "<rd 4>", "<rc 2>"))
+        val random = presets.randomI1(initial, Random(42))
+        assertTrue(random.i.first().isNotBlank())
+        assertEquals(initial.i.drop(1), random.i.drop(1))
+        val domain = presets.domainI1(initial, "example.com")
+        assertTrue(domain.i.first().isNotBlank())
+        assertEquals(initial.i.drop(1), domain.i.drop(1))
+    }
 }
