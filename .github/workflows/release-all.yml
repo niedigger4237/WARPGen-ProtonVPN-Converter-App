@@ -100,8 +100,8 @@ jobs:
             echo "::error::One or both release tags already exist"
             exit 1
           fi
-          gh release create "$ANDROID_TAG" "$apk" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Android $VERSION" --generate-notes
-          if ! gh release create "$WINDOWS_TAG" "$zip" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Windows $VERSION" --generate-notes; then
+          gh release create "$ANDROID_TAG" "$apk" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "WP Toolkit $VERSION — Android" --generate-notes
+          if ! gh release create "$WINDOWS_TAG" "$zip" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "WP Toolkit $VERSION — Windows" --generate-notes; then
             echo "::error::Android release was created. Check the Windows release status and use Release Windows if it is missing."
             exit 1
           fi

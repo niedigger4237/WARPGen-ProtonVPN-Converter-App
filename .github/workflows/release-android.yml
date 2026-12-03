@@ -73,4 +73,4 @@ jobs:
           VERSION="${TAG#android-v}"
           ASSET="packages/WPToolkit-$VERSION-android.apk"
           test -s "$ASSET"
-          gh release create "$TAG" "$ASSET" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Android $VERSION" --generate-notes
+          gh release create "$TAG" "$ASSET" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "WP Toolkit $VERSION — Android" --generate-notes

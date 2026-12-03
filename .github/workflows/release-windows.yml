@@ -69,4 +69,4 @@ jobs:
           VERSION="${TAG#windows-v}"
           ASSET="packages/WPToolkit-$VERSION-windows-x64.zip"
           test -s "$ASSET"
-          gh release create "$TAG" "$ASSET" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Windows $VERSION" --generate-notes
+          gh release create "$TAG" "$ASSET" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "WP Toolkit $VERSION — Windows" --generate-notes
