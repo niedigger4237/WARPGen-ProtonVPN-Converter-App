@@ -35,7 +35,7 @@ internal class WarpGenerator(readAsset: (String) -> String) {
     fun validate(s: Settings) {
         WarpConfigValidation.network(s.mtu, s.keepalive, s.ipv6)
         if (!s.noJunk) WarpConfigValidation.junk(s.junkOverrides, s.format == Format.XRAY, s.format == Format.WIRESOCK)
-        if (s.format != Format.XRAY) ProtonAwgValidation.paddingHeaders(s.paddingHeaders)
+        if (!s.noJunk && s.format != Format.XRAY) ProtonAwgValidation.paddingHeaders(s.paddingHeaders)
         if (s.format != Format.WIRESOCK) WarpConfigValidation.signatures(s.i, s.format == Format.XRAY)
         require(presets.dns.any { it.id == s.dnsId }) { "Unknown DNS preset" }
         if (s.endpointMode == WarpPresets.EndpointMode.CUSTOM && s.customEndpoint.isNotBlank()) {

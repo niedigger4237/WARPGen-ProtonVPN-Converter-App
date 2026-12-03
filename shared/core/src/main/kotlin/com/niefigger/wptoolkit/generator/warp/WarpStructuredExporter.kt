@@ -25,7 +25,7 @@ internal object WarpStructuredExporter {
         require(number in 10..99 && presets.size == 3)
         WarpConfigValidation.network(o.mtu, o.keepalive, o.ipv6)
         val validatedRanges = WarpConfigValidation.ranges(o.awg3)
-        val headers = ProtonAwgValidation.paddingHeaders(o.paddingHeaders)
+        val headers = if (o.noJunk) emptyMap() else ProtonAwgValidation.paddingHeaders(o.paddingHeaders)
         val signatures = WarpConfigValidation.signatures(o.i)
         val junk = if (o.noJunk) emptyMap() else WarpConfigValidation.junk(o.junkOverrides)
         val names = presets.indices.map { "Стандартный ${it + 1}" }

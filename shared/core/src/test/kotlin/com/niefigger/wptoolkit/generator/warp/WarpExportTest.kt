@@ -174,15 +174,33 @@ class WarpExportTest {
     @Test fun invalidCustomOptionsFailBeforeRegistration() {
         val invalid = listOf(settings.copy(noJunk = false, junkOverrides = mapOf("jc" to "129")),
             settings.copy(noJunk = false, junkOverrides = mapOf("jmin" to "90", "jmax" to "80")),
-            settings.copy(paddingHeaders = mapOf("h1" to "1-2")),
+            settings.copy(noJunk = false, paddingHeaders = mapOf("h1" to "1-2")),
             settings.copy(i = listOf("<b 0xa>", "", "", "", "")),
             settings.copy(format = WarpGenerator.Format.XRAY, i = listOf("<r 5>", "", "", "", "")))
         for (s in invalid) {
             try { generator.validate(s); fail("Invalid custom settings accepted") }
             catch (_: IllegalArgumentException) { }
         }
-        val ignored = settings.copy(noJunk = true, junkOverrides = mapOf("jc" to "invalid"))
+        val ignored = settings.copy(noJunk = true, junkOverrides = mapOf("jc" to "invalid"),
+            paddingHeaders = mapOf("h1" to "invalid"))
         generator.validate(ignored)
         assertFalse(generator.render(account, seed, ignored).text.contains("Jc ="))
+    }
+
+    @Test fun awg1ModeOmitsJunkPaddingAndHeadersWithoutLosingSignatures() {
+        val selected = settings.copy(junkOverrides = mapOf("jc" to "9"),
+            paddingHeaders = mapOf("s1" to "12", "h1" to "100-199"),
+            i = listOf("<b 0xaabb>", "", "", "", "<t>"))
+        val keys = setOf("jc", "jmin", "jmax") + (1..4).map { "s$it" } + (1..4).map { "h$it" }
+        for (format in listOf(WarpGenerator.Format.AWG, WarpGenerator.Format.CLASH, WarpGenerator.Format.WIRESOCK)) {
+            fun render(awg1: Boolean) = generator.render(account, seed, selected.copy(format = format, noJunk = awg1)).text
+            fun fields(text: String) = text.lineSequence().map {
+                it.trim().substringBefore('=').substringBefore(':').trim().lowercase(java.util.Locale.ROOT)
+            }.filter { it in keys }.toSet()
+            val legacy = render(true)
+            assertTrue(fields(legacy).isEmpty())
+            assertEquals(keys, fields(render(false)))
+            if (format != WarpGenerator.Format.WIRESOCK) assertTrue(legacy.contains("<b 0xaabb>"))
+        }
     }
 }

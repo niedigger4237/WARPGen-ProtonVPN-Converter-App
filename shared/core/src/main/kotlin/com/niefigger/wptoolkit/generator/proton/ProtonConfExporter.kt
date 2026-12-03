@@ -71,8 +71,12 @@ internal object ProtonConfExporter {
             p.awg["randomtrailers"]?.lowercase(java.util.Locale.ROOT) in listOf("off", "false", "0")) {
             "Source RandomTrailers requires matching server support and cannot be converted"
         }
-        result.putAll(ProtonAwgValidation.paddingHeaders(
-            if (o.format == Format.XRAY) emptyMap() else o.paddingHeaders, p.awg))
+        // AWG 1.0 editor mode explicitly omits J/S/H fields. Xray still
+        // rejects incompatible source headers, regardless of the toggle.
+        if (!o.noJunk || o.format == Format.XRAY) {
+            result.putAll(ProtonAwgValidation.paddingHeaders(
+                if (o.format == Format.XRAY) emptyMap() else o.paddingHeaders, p.awg))
+        }
         if (o.format == Format.WIRESOCK && !o.noJunk) {
             require(min in 0..1280 && max in 0..1280) { "WireSock junk sizes must be between 0 and 1280" }
         }

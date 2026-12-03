@@ -162,4 +162,24 @@ class ProtonAwgConversionTest {
         // Hidden editor values must not leak into Xray's normal WireGuard export.
         ProtonStructuredExporter.xray(source(), selected.copy(format = Conf.Format.XRAY), 0)
     }
+
+    @Test fun awg1ModeOmitsSourceAndCustomJunkPaddingAndHeaders() {
+        val p = source("Jc = 99\nS1 = 12\nH1 = 100-199\nI1 = <b 0xaabb>")
+        val selected = options.copy(paddingHeaders = mapOf("s2" to "15", "h2" to "300"))
+        val keys = setOf("jc", "jmin", "jmax") + (1..4).map { "s$it" } + (1..4).map { "h$it" }
+        for (format in listOf(Conf.Format.AWG, Conf.Format.CLASH, Conf.Format.WIRESOCK)) {
+            fun render(awg1: Boolean): String {
+                val o = selected.copy(format = format, noJunk = awg1)
+                return if (format == Conf.Format.CLASH) ProtonStructuredExporter.clash(listOf(p), o).text
+                    else Conf.export(p, o).text
+            }
+            fun fields(text: String) = text.lineSequence().map {
+                it.trim().substringBefore('=').substringBefore(':').trim().lowercase(java.util.Locale.ROOT)
+            }.filter { it in keys }.toSet()
+            assertTrue(fields(render(true)).isEmpty())
+            assertEquals(keys, fields(render(false)))
+            if (format != Conf.Format.WIRESOCK) assertTrue(render(true).contains("<b 0xaabb>"))
+        }
+        rejects { ProtonStructuredExporter.xray(p, selected.copy(format = Conf.Format.XRAY, noJunk = true), 0) }
+    }
 }

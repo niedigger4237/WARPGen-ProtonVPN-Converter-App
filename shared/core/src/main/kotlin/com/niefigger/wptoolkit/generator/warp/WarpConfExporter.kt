@@ -37,7 +37,7 @@ internal object WarpConfExporter {
             if (!o.noJunk) WarpConfigValidation.junk(o.junkOverrides, wireSock = wireSock).forEach { (key, value) ->
                 add("${key.replaceFirstChar { it.titlecase(Locale.ROOT) }} = $value")
             }
-            ProtonAwgValidation.paddingHeaders(o.paddingHeaders).forEach { (key, value) ->
+            if (!o.noJunk) ProtonAwgValidation.paddingHeaders(o.paddingHeaders).forEach { (key, value) ->
                 add("${key.uppercase(Locale.ROOT)} = $value")
             }
         }
