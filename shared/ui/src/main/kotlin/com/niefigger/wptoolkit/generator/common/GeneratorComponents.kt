@@ -1,5 +1,8 @@
 package com.niefigger.wptoolkit.generator.common
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -7,11 +10,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 
@@ -58,7 +61,7 @@ internal fun GeneratorHeader(title: String, subtitle: String, icon: ImageVector)
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null)
+            GeneratorDisclosureArrow(expanded)
         }
     }
 }
@@ -79,7 +82,7 @@ internal fun <T> GeneratorChoice(label: String, options: List<T>, value: T, enab
                     Text(label, style = MaterialTheme.typography.labelMedium)
                     Text(display(value), style = MaterialTheme.typography.bodyMedium)
                 }
-                Icon(if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null)
+                GeneratorDisclosureArrow(expanded)
             }
         }
         DropdownMenu(expanded && enabled, { expanded = false }) {
@@ -100,5 +103,30 @@ internal fun GeneratorActions(content: @Composable () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         content()
+    }
+}
+
+/** Keep one icon and animate only its rotation, without swapping vectors. */
+@Composable
+private fun GeneratorDisclosureArrow(expanded: Boolean) {
+    val angle by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(durationMillis = 180),
+        label = "disclosure"
+    )
+    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, modifier = Modifier.rotate(angle))
+}
+
+/**
+ * Animate layout size, not outgoing interactive content: on collapse the
+ * controls leave composition immediately, so hidden actions cannot fire.
+ */
+@Composable
+internal fun GeneratorExpandable(expanded: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().animateContentSize(tween(durationMillis = 180)),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (expanded) content()
     }
 }

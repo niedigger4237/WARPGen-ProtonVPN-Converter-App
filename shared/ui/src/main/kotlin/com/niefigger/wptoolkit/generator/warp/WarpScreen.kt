@@ -7,6 +7,7 @@ import com.niefigger.wptoolkit.generator.common.ConfigurationPreview
 import com.niefigger.wptoolkit.generator.common.GeneratorActions
 import com.niefigger.wptoolkit.generator.common.GeneratorCard
 import com.niefigger.wptoolkit.generator.common.GeneratorChoice
+import com.niefigger.wptoolkit.generator.common.GeneratorExpandable
 import com.niefigger.wptoolkit.generator.common.GeneratorField
 import com.niefigger.wptoolkit.generator.common.GeneratorHeader
 import com.niefigger.wptoolkit.generator.common.GeneratorTile
@@ -61,7 +62,7 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
             if (s.endpointMode == WarpPresets.EndpointMode.CUSTOM)
                 GeneratorField("Custom endpoint", s.customEndpoint, enabled) { model.settings(s.copy(customEndpoint = it)) }
         GeneratorTile("Advanced settings", if (advancedExpanded) "Hide advanced settings" else "Show advanced settings", Icons.Filled.Tune, true, advancedExpanded) { advancedExpanded = !advancedExpanded }
-        if (advancedExpanded) {
+        GeneratorExpandable(advancedExpanded) {
         GeneratorCard("Configuration options") {
             if (s.format == WarpGenerator.Format.AWG)
                 GeneratorChoice("Variant", WarpConfExporter.Variant.entries, s.variant, enabled,

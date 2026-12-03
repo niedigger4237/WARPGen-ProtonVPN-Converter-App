@@ -11,6 +11,7 @@ import com.niefigger.wptoolkit.generator.common.ConfigurationPreview
 import com.niefigger.wptoolkit.generator.common.GeneratorActions
 import com.niefigger.wptoolkit.generator.common.GeneratorCard
 import com.niefigger.wptoolkit.generator.common.GeneratorChoice
+import com.niefigger.wptoolkit.generator.common.GeneratorExpandable
 import com.niefigger.wptoolkit.generator.common.GeneratorField
 import com.niefigger.wptoolkit.generator.common.GeneratorHeader
 import com.niefigger.wptoolkit.generator.common.GeneratorTile
@@ -82,7 +83,7 @@ internal fun ProtonScreen(
             it?.let { port -> "Port: $port" } ?: "Original port"
         }
         GeneratorTile("Advanced settings", if (advanced) "Hide advanced settings" else "Show advanced settings", Icons.Filled.Tune, !busy, advanced) { state.advanced = !advanced }
-        if (advanced) {
+        GeneratorExpandable(advanced) {
             GeneratorCard("Junk packets") {
                 GeneratorChoice("Preset", Conf.Junk.entries, s.junk, !busy, { change(s.copy(junk = it)) }, Icons.Filled.Description) {
                     when (it) { Conf.Junk.LIGHT -> "Jc 3 · 1–3"; Conf.Junk.HEAVY -> "Jc 30 · 10–30"; Conf.Junk.CUSTOM -> "Custom" }
