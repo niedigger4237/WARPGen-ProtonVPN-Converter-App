@@ -8,8 +8,6 @@ import java.awt.Component
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardOpenOption
 import javax.swing.JOptionPane
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -44,7 +42,7 @@ internal class DesktopFiles(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                notify("Unable to complete file operation: " + (e.message ?: e.javaClass.simpleName))
+                notify("Unable to complete file operation (" + e.javaClass.simpleName + ")")
             } catch (e: LinkageError) {
                 notify("Windows file dialog is unavailable")
             } finally {
@@ -93,17 +91,7 @@ internal class DesktopFiles(
             }
             val count = withContext(Dispatchers.IO) {
                 targets.count { (file, content) -> runCatching {
-                    if (outputs.size == 1) Files.writeString(file.toPath(), content, Charsets.UTF_8)
-                    else {
-                        val path = file.toPath()
-                        val stream = Files.newOutputStream(path, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
-                        try {
-                            stream.use { it.write(content.toByteArray(Charsets.UTF_8)) }
-                        } catch (e: Exception) {
-                            runCatching { Files.deleteIfExists(path) }
-                            throw e
-                        }
-                    }
+                    WindowsExportWriter.write(file.toPath(), content, replace = outputs.size == 1)
                 }.isSuccess }
             }
             notify("Saved $count of ${outputs.size} configurations (existing batch files skipped)")

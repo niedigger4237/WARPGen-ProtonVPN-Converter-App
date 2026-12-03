@@ -1,6 +1,5 @@
 package com.niefigger.wptoolkit.generator.proton
 
-import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
@@ -14,20 +13,36 @@ internal object ProtonImport {
     fun read(input: InputStream, remainingBytes: Int = MAX_BYTES): String {
         val limit = minOf(MAX_BYTES, remainingBytes)
         require(limit >= 0) { "Import size limit exceeded" }
-        val bytes = ByteArrayOutputStream()
+        var bytes = ByteArray(minOf(8192, limit))
         val buffer = ByteArray(8192)
-        while (true) {
-            val n = input.read(buffer)
-            if (n < 0) break
-            require(n > 0) { "Import stream made no progress" }
-            require(bytes.size() + n <= limit) { "Import size limit exceeded" }
-            bytes.write(buffer, 0, n)
+        var total = 0
+        try {
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                require(n > 0) { "Import stream made no progress" }
+                require(total + n <= limit) { "Import size limit exceeded" }
+                if (total + n > bytes.size) {
+                    val expanded = bytes.copyOf(minOf(limit, maxOf(total + n, bytes.size * 2)))
+                    bytes.fill(0)
+                    bytes = expanded
+                }
+                buffer.copyInto(bytes, total, 0, n)
+                total += n
+            }
+            val decoded = Charsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes, 0, total))
+            try {
+                return decoded.toString().also { require(it.isNotBlank()) { "Empty configuration" } }
+            } finally {
+                if (decoded.hasArray()) decoded.array().fill('\u0000')
+            }
+        } finally {
+            buffer.fill(0)
+            bytes.fill(0)
         }
-        return Charsets.UTF_8.newDecoder()
-            .onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
-            .decode(ByteBuffer.wrap(bytes.toByteArray())).toString()
-            .also { require(it.isNotBlank()) { "Empty configuration" } }
     }
 
     fun size(text: String): Int {

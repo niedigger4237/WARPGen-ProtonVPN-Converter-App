@@ -49,12 +49,14 @@ class ConverterActivity : ComponentActivity() {
         internal var proton: ProtonScreenState? = null
         internal var pending: List<Pair<String, String>> = emptyList()
         internal var importing = false
+        internal var saving = false
 
         override fun onCleared() {
             proton?.reset()
             proton = null
             pending = emptyList()
             importing = false
+            saving = false
             super.onCleared()
         }
     }
@@ -117,16 +119,26 @@ class ConverterActivity : ComponentActivity() {
     private val save = registerForActivityResult(CreateExportDocument()) { uri ->
         val output = files.pending.singleOrNull()
         files.pending = emptyList()
-        if (uri != null && output != null) lifecycleScope.launch {
-            val ok = withContext(Dispatchers.IO) { runCatching { write(uri, output.first, output.second) }.isSuccess }
-            notify(if (ok) "Configuration saved" else "Unable to save configuration")
+        if (uri != null && output != null) {
+            files.saving = true
+            lifecycleScope.launch {
+                try {
+                    val ok = withContext(Dispatchers.IO) { runCatching { write(uri, output.first, output.second) }.isSuccess }
+                    notify(if (ok) "Configuration saved" else "Unable to save configuration")
+                } finally {
+                    files.saving = false
+                }
+            }
         }
     }
     private val folder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         val outputs = files.pending
         files.pending = emptyList()
-        if (uri != null && outputs.isNotEmpty()) lifecycleScope.launch {
-            val count = withContext(Dispatchers.IO) {
+        if (uri != null && outputs.isNotEmpty()) {
+            files.saving = true
+            lifecycleScope.launch {
+                try {
+                    val count = withContext(Dispatchers.IO) {
                 val dir = DocumentFile.fromTreeUri(this@ConverterActivity, uri)
                 val existing = dir?.listFiles()?.mapNotNull { it.name?.lowercase(java.util.Locale.ROOT) }?.toMutableSet()
                     ?: return@withContext 0
@@ -141,11 +153,15 @@ class ConverterActivity : ComponentActivity() {
                     }.isSuccess
                 }
             }
-            notify("Saved $count of ${outputs.size} configuration(s); existing files skipped")
+                    notify("Saved $count of ${outputs.size} configuration(s); existing files skipped")
+                } finally {
+                    files.saving = false
+                }
+            }
         }
     }
     private fun saveOutputs(outputs: List<Pair<String, String>>) {
-        if (outputs.isEmpty() || files.pending.isNotEmpty()) return
+        if (outputs.isEmpty() || files.saving || files.pending.isNotEmpty()) return
         files.pending = outputs
         try {
             if (outputs.size == 1) save.launch(outputs.first().first) else folder.launch(null)
