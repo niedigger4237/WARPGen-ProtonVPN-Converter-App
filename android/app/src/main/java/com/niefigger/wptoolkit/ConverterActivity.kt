@@ -16,6 +16,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -24,6 +26,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -34,6 +38,7 @@ import com.niefigger.wptoolkit.generator.proton.ProtonPresets
 import com.niefigger.wptoolkit.generator.proton.ProtonScreen
 import com.niefigger.wptoolkit.generator.proton.ProtonScreenState
 import com.niefigger.wptoolkit.generator.warp.WarpScreen
+import com.niefigger.wptoolkit.generator.warp.WarpViewModel
 import com.niefigger.wptoolkit.generator.warp.AndroidWarpViewModel
 import com.niefigger.wptoolkit.generator.warp.WarpDpiSettingsDialog
 import com.niefigger.wptoolkit.ktx.CreateExportDocument
@@ -214,13 +219,77 @@ class ConverterActivity : ComponentActivity() {
                             Box(Modifier.widthIn(max = 960.dp).fillMaxSize()) {
                                 val stateHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
                                 stateHolder.SaveableStateProvider(tab) {
-                                    if (tab == 0) WarpScreen(warp, ::copy, { saveOutputs(listOf(it.fileName to it.text)) }, ::share, dpiSettings = { dismiss -> WarpDpiSettingsDialog(dismiss) })
-                                    else ProtonScreen(presets, proton,
+                                    if (tab == 0) {
+                                        val warpState by warp.state.collectAsState()
+                                        Column(Modifier.fillMaxSize()) {
+                                            // Reserve space for the action bar instead of overlaying
+                                            // the scrollable editor. Root already consumes bar/IME insets.
+                                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                                                WarpScreen(warp, ::copy, { saveOutputs(listOf(it.fileName to it.text)) }, ::share,
+                                                    dpiSettings = { dismiss -> WarpDpiSettingsDialog(dismiss) },
+                                                    externalEditActions = true)
+                                            }
+                                            if (warpState.canShowEditActions) {
+                                                WarpEditActionBar(warp, warpState)
+                                            }
+                                        }
+                                    } else ProtonScreen(presets, proton,
                                         onPick = ::pickSources, onCopy = ::copy,
                                         onSave = { outputs -> saveOutputs(outputs.map { it.fileName to it.text }) }, onImport = ::share)
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Android-only actions for an existing WARP account, outside the editor scroll. */
+@Composable
+private fun WarpEditActionBar(model: WarpViewModel, state: WarpViewModel.State) {
+    val focusManager = LocalFocusManager.current
+    Surface(Modifier.fillMaxWidth(), tonalElevation = 3.dp) {
+        Column {
+            HorizontalDivider()
+            if (state.busy) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+            state.error?.let {
+                Text(it, color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedIconButton(
+                    onClick = {
+                        focusManager.clearFocus()
+                        model.resetAccount()
+                    },
+                    enabled = !state.busy,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(Icons.Filled.Refresh, contentDescription = "Reset account",
+                        tint = if (state.busy) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                        else MaterialTheme.colorScheme.error)
+                }
+                if (state.busy) {
+                    OutlinedButton(onClick = model::cancel,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                        Text("Cancel")
+                    }
+                } else {
+                    Button(onClick = {
+                        focusManager.clearFocus()
+                        model.generate()
+                    }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                        Text("Apply configuration")
                     }
                 }
             }
