@@ -30,12 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.niefigger.wptoolkit.generator.proton.ProtonConfExporter as Conf
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.currentCoroutineContext
 
 @Composable
 internal fun ProtonScreen(
@@ -44,20 +38,23 @@ internal fun ProtonScreen(
     onPick: () -> Unit,
     onCopy: (String) -> Unit,
     onSave: (List<Conf.Output>) -> Unit,
-    onImport: (String) -> Unit
+    onImport: (String) -> Unit,
+    externalEditActions: Boolean = false
 ) {
     var paste by remember { mutableStateOf(false) }
     var domainDialog by remember { mutableStateOf(false) }
-    // Only transient operations belong to the visible screen. Leaving the
-    // tab cancels the work but keeps the last completed result and options.
-    var busy by remember { mutableStateOf(false) }
+    // Shared operation state drives both editor and platform action panel.
+    val busy = state.busy
     val scope = rememberCoroutineScope()
+    DisposableEffect(state) {
+        onDispose { state.cancelOperation(); state.dismissReset() }
+    }
     val s = state.options
     val sources = state.sources
     val advanced = state.advanced
     fun change(next: Conf.Options) = state.change(next)
     val batch = state.result
-    val reset = state::reset
+    val reset = state::requestReset
     if (batch != null && batch.outputs.isNotEmpty()) {
         ProtonResults(batch, s.format, onCopy, onSave, onImport, state::editConfiguration, reset)
     } else {
@@ -155,34 +152,26 @@ internal fun ProtonScreen(
                 }
             }
         }
-        Button(enabled = !busy && sources.isNotEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), onClick = {
-            busy = true
-            val revision = state.beginConversion()
-            scope.launch {
-                try {
-                    val converted = withContext(Dispatchers.Default) {
-                        val context = currentCoroutineContext()
-                        ProtonStructuredExporter.convert(sources, s) { context.ensureActive() }
-                    }
-                    state.publish(revision, converted)
-                }
-                catch (e: CancellationException) { throw e }
-                catch (e: Exception) { state.fail(revision, e.message ?: "Conversion failed") }
-                finally { busy = false }
+        if (!externalEditActions) {
+            Button(enabled = state.canConvert, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                onClick = { state.convert(scope) }) {
+                Icon(Icons.Filled.PlayArrow, null); Spacer(Modifier.width(8.dp)); Text("Convert Configuration")
             }
-        }) { Icon(Icons.Filled.PlayArrow, null); Spacer(Modifier.width(8.dp)); Text("Convert Configuration") }
+        }
         Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
             Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Info, null)
                 Text("Select or paste Proton WireGuard files and choose the output format.", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
             }
         }
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        batch?.errors?.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
-        OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            onClick = reset) { Icon(Icons.Filled.Refresh, null); Spacer(Modifier.width(8.dp)); Text("Reset Configuration") }
+        if (!externalEditActions) {
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            batch?.errors?.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
+            OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                onClick = reset) { Icon(Icons.Filled.Refresh, null); Spacer(Modifier.width(8.dp)); Text("Reset Configuration") }
+        }
     }
     }
     if (paste) ProtonTextDialog("Paste configuration", "WireGuard configuration", true, { paste = false }) { value ->
@@ -195,17 +184,19 @@ internal fun ProtonScreen(
     }
     if (domainDialog) ProtonTextDialog("Generate QUIC I1", "Domain", false, { domainDialog = false }) { value ->
         domainDialog = false
-        busy = true
-        val revision = state.revision
-        scope.launch {
-            try {
-                val next = withContext(Dispatchers.Default) { presets.domainI1(s, value) }
-                if (state.revision == revision) change(next)
-            }
-            catch (e: CancellationException) { throw e }
-            catch (e: Exception) { state.fail(revision, e.message ?: "I1 generation failed") }
-            finally { busy = false }
-        }
+        state.generateDomain(scope, presets, value)
+    }
+    if (state.resetRequested) {
+        AlertDialog(onDismissRequest = state::dismissReset,
+            title = { Text("Reset configuration?") },
+            text = { Text("Imported configurations and conversion results will be cleared. Editor settings and saved files will be kept.") },
+            confirmButton = {
+                TextButton(onClick = state::confirmReset,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                    Text("Reset Configuration")
+                }
+            },
+            dismissButton = { TextButton(onClick = state::dismissReset) { Text("Cancel") } })
     }
 }
 

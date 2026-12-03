@@ -37,6 +37,7 @@ import com.niefigger.wptoolkit.generator.proton.ProtonImport
 import com.niefigger.wptoolkit.generator.proton.ProtonParser
 import com.niefigger.wptoolkit.generator.proton.ProtonPresets
 import com.niefigger.wptoolkit.generator.proton.ProtonScreen
+import com.niefigger.wptoolkit.generator.proton.ProtonEditActions
 import com.niefigger.wptoolkit.generator.proton.ProtonScreenState
 import com.niefigger.wptoolkit.generator.warp.WarpScreen
 import com.niefigger.wptoolkit.generator.warp.WarpViewModel
@@ -234,9 +235,26 @@ class ConverterActivity : ComponentActivity() {
                                                 WarpEditActionBar(warp, warpState)
                                             }
                                         }
-                                    } else ProtonScreen(presets, proton,
-                                        onPick = ::pickSources, onCopy = ::copy,
-                                        onSave = { outputs -> saveOutputs(outputs.map { it.fileName to it.text }) }, onImport = ::share)
+                                    } else {
+                                        Column(Modifier.fillMaxSize()) {
+                                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                                                ProtonScreen(presets, proton,
+                                                    onPick = ::pickSources, onCopy = ::copy,
+                                                    onSave = { outputs -> saveOutputs(outputs.map { it.fileName to it.text }) },
+                                                    onImport = ::share, externalEditActions = true)
+                                            }
+                                            if (proton.isEditing) {
+                                                Surface(Modifier.fillMaxWidth(), tonalElevation = 3.dp) {
+                                                    Column {
+                                                        HorizontalDivider()
+                                                        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                                            ProtonEditActions(proton, horizontal = true)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

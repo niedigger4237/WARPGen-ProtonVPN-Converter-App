@@ -19,6 +19,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import com.niefigger.wptoolkit.generator.proton.ProtonScreenState
 import com.niefigger.wptoolkit.generator.proton.ProtonPresets
 import com.niefigger.wptoolkit.generator.proton.ProtonScreen
+import com.niefigger.wptoolkit.generator.proton.ProtonEditActions
 import com.niefigger.wptoolkit.generator.warp.WarpScreen
 import com.niefigger.wptoolkit.generator.warp.WarpViewModel
 import com.niefigger.wptoolkit.generator.warp.WindowsDpiSettings
@@ -108,6 +109,12 @@ private fun launchApplication() = application {
                                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                                             Text("Reset account")
                                         }
+                                    } else if (tab == 1 && proton.isEditing) {
+                                        Spacer(Modifier.weight(1f))
+                                        HorizontalDivider()
+                                        Text("Configuration", style = MaterialTheme.typography.labelLarge,
+                                            modifier = Modifier.padding(horizontal = 8.dp))
+                                        ProtonEditActions(proton, horizontal = false)
                                     }
                                 }
                                 VerticalDivider()
@@ -124,7 +131,8 @@ private fun launchApplication() = application {
                                         stateHolder.SaveableStateProvider(tab) {
                                             if (tab == 0) WarpScreen(model, files::copy, { files.save(listOf(it.fileName to it.text)) }, files::copy, dpiSettings = { dismiss -> WindowsDpiSettingsDialog(dpiSettings, dismiss) }, externalEditActions = !compact)
                                             else ProtonScreen(presets, proton, files::pick, files::copy,
-                                                { outputs -> files.save(outputs.map { it.fileName to it.text }) }, files::copy)
+                                                { outputs -> files.save(outputs.map { it.fileName to it.text }) }, files::copy,
+                                                externalEditActions = !compact)
                                         }
                                     }
                                 }

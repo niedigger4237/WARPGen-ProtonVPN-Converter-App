@@ -81,4 +81,34 @@ class ProtonScreenStateTest {
         state.publish(state.beginConversion(), batch)
         assertSame(batch, state.result)
     }
+
+    @Test fun editorActionsRespectSourcesResultAndResetConfirmation() {
+        val state = ProtonScreenState(ProtonConfExporter.Options())
+        assertTrue(state.isEditing)
+        assertFalse(state.canConvert)
+        state.requestReset()
+        assertFalse(state.resetRequested)
+        val sources = listOf(ProtonParser.Source("test.conf", "test"))
+        state.updateSources(sources)
+        assertTrue(state.canConvert)
+        val options = state.options
+        state.requestReset()
+        assertTrue(state.resetRequested)
+        assertFalse(state.canConvert)
+        state.dismissReset()
+        assertTrue(state.canConvert)
+        assertEquals(sources, state.sources)
+        val batch = ProtonStructuredExporter.Batch(listOf(ProtonConfExporter.Output("test.conf", "output")), emptyList())
+        state.publish(state.beginConversion(), batch)
+        assertFalse(state.isEditing)
+        assertFalse(state.canConvert)
+        state.editConfiguration()
+        assertTrue(state.canConvert)
+        state.requestReset()
+        state.confirmReset()
+        assertTrue(state.sources.isEmpty())
+        assertEquals(options, state.options)
+        assertFalse(state.resetRequested)
+        assertFalse(state.canConvert)
+    }
 }
