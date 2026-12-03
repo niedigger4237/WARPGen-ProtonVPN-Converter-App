@@ -1,11 +1,15 @@
 package com.niefigger.wptoolkit.generator.warp
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.*
 import com.niefigger.wptoolkit.generator.common.ConfigurationPreview
+import com.niefigger.wptoolkit.generator.common.GeneratorCard
+import com.niefigger.wptoolkit.generator.common.GeneratorChoice
+import com.niefigger.wptoolkit.generator.common.GeneratorField
+import com.niefigger.wptoolkit.generator.common.GeneratorHeader
+import com.niefigger.wptoolkit.generator.common.GeneratorTile
+import com.niefigger.wptoolkit.generator.common.GeneratorToggle
 import kotlin.random.Random
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -35,15 +39,7 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
     var advancedExpanded by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(scrollState).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Surface(shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
-                Icon(Icons.Filled.Cloud, null, Modifier.padding(14.dp).size(28.dp), tint = MaterialTheme.colorScheme.primary)
-            }
-            Column(Modifier.weight(1f)) {
-                Text("WARP Generator", style = MaterialTheme.typography.headlineSmall)
-                Text("Generate a Cloudflare WARP configuration", style = MaterialTheme.typography.bodyMedium)
-            }
-        }
+        GeneratorHeader("WARP Generator", "Generate a Cloudflare WARP configuration", Icons.Filled.Cloud)
         if (state.accountAddress != null) {
             Text("Using the existing WARP account. No new registration is needed.",
                 style = MaterialTheme.typography.bodySmall)
@@ -52,60 +48,60 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
         WarpTransportChoice(state.transport, enabled && state.accountAddress == null,
             model.availableTransports, model::transport, dpiSettings)
         state.strategyProgress?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-        WarpTileChoice("Config Format", Icons.Filled.Description, WarpGenerator.Format.entries, s.format, enabled,
-                { model.settings(s.copy(format = it)) }, { format -> when (format) {
+        GeneratorChoice("Config Format", WarpGenerator.Format.entries, s.format, enabled,
+                { model.settings(s.copy(format = it)) }, Icons.Filled.Description, { format -> when (format) {
                     WarpGenerator.Format.AWG -> "AmneziaWG (.conf)"
                     WarpGenerator.Format.WIRESOCK -> "WireSock (.conf)"
                     WarpGenerator.Format.CLASH -> "Clash / Mihomo (.yaml)"
                     WarpGenerator.Format.XRAY -> "Xray (.json)"
                 } })
-        WarpTileChoice("Endpoint", Icons.Filled.Dns, WarpPresets.EndpointMode.entries, s.endpointMode, enabled,
-                { model.settings(s.copy(endpointMode = it)) })
+        GeneratorChoice("Endpoint", WarpPresets.EndpointMode.entries, s.endpointMode, enabled,
+                { model.settings(s.copy(endpointMode = it)) }, Icons.Filled.Dns)
             if (s.endpointMode == WarpPresets.EndpointMode.CUSTOM)
-                WarpField("Custom endpoint", s.customEndpoint, enabled) { model.settings(s.copy(customEndpoint = it)) }
-        WarpTile("Advanced settings", if (advancedExpanded) "Hide advanced settings" else "Show advanced settings", Icons.Filled.Tune, true, { advancedExpanded = !advancedExpanded }, advancedExpanded)
+                GeneratorField("Custom endpoint", s.customEndpoint, enabled) { model.settings(s.copy(customEndpoint = it)) }
+        GeneratorTile("Advanced settings", if (advancedExpanded) "Hide advanced settings" else "Show advanced settings", Icons.Filled.Tune, true, advancedExpanded) { advancedExpanded = !advancedExpanded }
         if (advancedExpanded) {
-        WarpCard("Configuration options") {
+        GeneratorCard("Configuration options") {
             if (s.format == WarpGenerator.Format.AWG)
-                WarpChoice("Variant", WarpConfExporter.Variant.entries, s.variant, enabled,
+                GeneratorChoice("Variant", WarpConfExporter.Variant.entries, s.variant, enabled,
                     { model.settings(s.copy(variant = it)) })
             if (s.format == WarpGenerator.Format.WIRESOCK || s.format == WarpGenerator.Format.XRAY ||
                 (s.format == WarpGenerator.Format.AWG && s.variant == WarpConfExporter.Variant.DOMAIN))
-                WarpField("Domain", s.domain, enabled) { model.settings(s.copy(domain = it)) }
+                GeneratorField("Domain", s.domain, enabled) { model.settings(s.copy(domain = it)) }
             if (s.format == WarpGenerator.Format.WIRESOCK) {
-                WarpChoice("IP masking", listOf("QUIC", "DNS"), s.wireSockIp, enabled,
+                GeneratorChoice("IP masking", listOf("QUIC", "DNS"), s.wireSockIp, enabled,
                     { model.settings(s.copy(wireSockIp = it)) })
-                WarpChoice("Browser", listOf("Chrome", "Firefox", "cURL"), s.wireSockIb, enabled,
+                GeneratorChoice("Browser", listOf("Chrome", "Firefox", "cURL"), s.wireSockIb, enabled,
                     { model.settings(s.copy(wireSockIb = it)) })
             }
         }
-        WarpCard("Network") {
-            WarpChoice("DNS", model.presets.dns.map { it.id }, s.dnsId, enabled,
+        GeneratorCard("Network") {
+            GeneratorChoice("DNS", model.presets.dns.map { it.id }, s.dnsId, enabled,
                 { model.settings(s.copy(dnsId = it)) },
-                { id -> model.presets.dns.first { it.id == id }.label })
-            WarpField("MTU", s.mtu.toString(), enabled) { it.toIntOrNull()?.let { n -> model.settings(s.copy(mtu = n)) } }
-            WarpToggle("IPv6", s.ipv6, enabled) { model.settings(s.copy(ipv6 = it)) }
-            WarpToggle("Persistent keepalive", s.keepalive != null, enabled) {
+                display = { id -> model.presets.dns.first { it.id == id }.label })
+            GeneratorField("MTU", s.mtu.toString(), enabled) { it.toIntOrNull()?.let { n -> model.settings(s.copy(mtu = n)) } }
+            GeneratorToggle("IPv6", s.ipv6, enabled) { model.settings(s.copy(ipv6 = it)) }
+            GeneratorToggle("Persistent keepalive", s.keepalive != null, enabled) {
                 model.settings(s.copy(keepalive = if (it) 25 else null))
             }
             s.keepalive?.let { value ->
-                WarpField("Keepalive (seconds)", value.toString(), enabled) {
+                GeneratorField("Keepalive (seconds)", value.toString(), enabled) {
                     it.toIntOrNull()?.let { n -> model.settings(s.copy(keepalive = n)) }
                 }
             }
-            WarpToggle("No junk packets", s.noJunk, enabled) { model.settings(s.copy(noJunk = it)) }
+            GeneratorToggle("No junk packets", s.noJunk, enabled) { model.settings(s.copy(noJunk = it)) }
         }
         if (s.format == WarpGenerator.Format.AWG || s.format == WarpGenerator.Format.CLASH) {
             var expanded by remember { mutableStateOf(false) }
-            WarpCard("Advanced obfuscation") {
+            GeneratorCard("Advanced obfuscation") {
                 TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Hide AWG options" else "Show AWG options") }
                 if (expanded) {
                     val keys = listOf("ContentPaddingAddition", "MaxHandshakeAttempts", "KeepaliveTimeout",
                         "RejectAfterTime", "RekeyAfterTime", "RekeyTimeout")
-                    WarpToggle("AWG 3.0", s.awg3Enabled, enabled) { model.settings(s.copy(awg3Enabled = it)) }
+                    GeneratorToggle("AWG 3.0", s.awg3Enabled, enabled) { model.settings(s.copy(awg3Enabled = it)) }
                     if (s.awg3Enabled) {
                     keys.forEach { key ->
-                        WarpField(key, s.awg3[key].orEmpty(), enabled) {
+                        GeneratorField(key, s.awg3[key].orEmpty(), enabled) {
                             model.settings(s.copy(awg3 = s.awg3 + (key to it)))
                         }
                     }
@@ -120,13 +116,13 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                             "RekeyTimeout" to range(3,9,10,15))))
                     }) { Text("Randomize") }
                     }
-                    WarpToggle("AWG 3.1", s.awg31Enabled, enabled) { model.settings(s.copy(awg31Enabled = it)) }
+                    GeneratorToggle("AWG 3.1", s.awg31Enabled, enabled) { model.settings(s.copy(awg31Enabled = it)) }
                     if (s.awg31Enabled) {
-                    WarpToggle("Random trailers", s.randomTrailers, enabled) { model.settings(s.copy(randomTrailers = it)) }
+                    GeneratorToggle("Random trailers", s.randomTrailers, enabled) { model.settings(s.copy(randomTrailers = it)) }
                     Text("Requires matching server support. Leave off for standard WARP servers.",
                         style = MaterialTheme.typography.bodySmall)
 
-                    WarpToggle("Disable cookies", s.disableCookies, enabled) { model.settings(s.copy(disableCookies = it)) }
+                    GeneratorToggle("Disable cookies", s.disableCookies, enabled) { model.settings(s.copy(disableCookies = it)) }
                     Text("Disables local handshake flood protection.", style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -134,13 +130,13 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
         }
         if (s.format == WarpGenerator.Format.AWG || s.format == WarpGenerator.Format.WIRESOCK) {
             var expanded by remember { mutableStateOf(false) }
-            WarpCard("Split tunneling") {
-                WarpToggle("Exclude LAN", s.excludeLan, enabled) {
+            GeneratorCard("Split tunneling") {
+                GeneratorToggle("Exclude LAN", s.excludeLan, enabled) {
                     model.settings(s.copy(excludeLan = it, sites = if (it) emptySet() else s.sites))
                 }
                 TextButton(onClick = { expanded = !expanded }) { Text("Select services (${s.sites.size})") }
                 if (expanded) model.presets.siteNames.forEach { (id, name) ->
-                    WarpToggle(name, id in s.sites, enabled && !s.excludeLan) {
+                    GeneratorToggle(name, id in s.sites, enabled && !s.excludeLan) {
                         model.settings(s.copy(sites = if (it) s.sites + id else s.sites - id))
                     }
                 }
@@ -163,7 +159,7 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                     Icon(Icons.Filled.CheckCircle, null); Spacer(Modifier.width(12.dp)); Column { Text("Configuration generated", style = MaterialTheme.typography.titleMedium); Text("Ready to use") }
                 }
             }
-            WarpCard("Configuration") {
+            GeneratorCard("Configuration") {
                 Text(output.fileName)
                 ConfigurationPreview(output.text)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -193,39 +189,6 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
     }
 }
 
-@Composable private fun WarpCard(title: String, content: @Composable ColumnScope.() -> Unit) {
-    OutlinedCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            content()
-        }
-    }
-}
-@Composable private fun WarpField(label: String, value: String, enabled: Boolean, change: (String) -> Unit) {
-    OutlinedTextField(value, change, Modifier.fillMaxWidth(), enabled = enabled, singleLine = true, label = { Text(label) })
-}
-@Composable private fun WarpToggle(label: String, value: Boolean, enabled: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f))
-        Switch(value, change, enabled = enabled)
-    }
-}
-@Composable private fun <T> WarpChoice(label: String, options: List<T>, value: T, enabled: Boolean,
-                                       change: (T) -> Unit, display: (T) -> String = { it.toString() }) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        Row(Modifier.fillMaxWidth().clickable(enabled = enabled) { expanded = true }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(display(value), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            Icon(Icons.Filled.KeyboardArrowDown, null)
-        }
-        DropdownMenu(expanded, { expanded = false }) {
-            options.forEach { option ->
-                DropdownMenuItem(text = { Text(display(option)) }, onClick = { expanded = false; change(option) })
-            }
-        }
-    }
-}
-
 @Composable
 private fun WarpTransportChoice(value: WarpViewModel.Transport, enabled: Boolean, options: List<WarpViewModel.Transport>, change: (WarpViewModel.Transport) -> Unit, dpiSettings: (@Composable (() -> Unit) -> Unit)?) {
     var expanded by remember { mutableStateOf(false) }
@@ -233,7 +196,7 @@ private fun WarpTransportChoice(value: WarpViewModel.Transport, enabled: Boolean
     fun label(t: WarpViewModel.Transport) = if (t == WarpViewModel.Transport.BYEDPI) "ByeDPI (automatic)" else if (t == WarpViewModel.Transport.LOCAL_PROXY) "Local proxy" else "Direct"
     Box {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { WarpTile("API Connection", label(value), Icons.Filled.AccountTree, enabled, { expanded = true }) }
+            Box(Modifier.weight(1f)) { GeneratorTile("API Connection", label(value), Icons.Filled.AccountTree, enabled, expanded) { expanded = true } }
             if (value == WarpViewModel.Transport.BYEDPI) IconButton(onClick = { settings = true }, enabled = enabled) {
                 Icon(Icons.Filled.Settings, contentDescription = "ByeDPI settings")
             }
@@ -253,26 +216,4 @@ private fun WarpTransportChoice(value: WarpViewModel.Transport, enabled: Boolean
         }
     }
     if (settings && enabled) dpiSettings?.invoke { settings = false }
-}
-
-@Composable private fun WarpTile(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, enabled: Boolean, onClick: () -> Unit, expanded: Boolean = false) {
-    OutlinedCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-        Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(icon, null, Modifier.size(26.dp), tint = MaterialTheme.colorScheme.primary)
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Icon(if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null)
-        }
-    }
-}
-@Composable private fun <T> WarpTileChoice(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, options: List<T>, value: T, enabled: Boolean, change: (T) -> Unit, display: (T) -> String = { it.toString() }) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        WarpTile(title, display(value), icon, enabled, { expanded = true }, expanded)
-        DropdownMenu(expanded, { expanded = false }) {
-            options.forEach { option -> DropdownMenuItem(text = { Text(display(option)) }, onClick = { expanded = false; change(option) }) }
-        }
-    }
 }

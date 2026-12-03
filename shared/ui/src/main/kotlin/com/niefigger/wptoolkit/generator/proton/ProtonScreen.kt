@@ -1,17 +1,19 @@
 package com.niefigger.wptoolkit.generator.proton
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Input
 import androidx.compose.material.icons.filled.*
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import com.niefigger.wptoolkit.generator.common.ConfigurationPreview
+import com.niefigger.wptoolkit.generator.common.GeneratorCard
+import com.niefigger.wptoolkit.generator.common.GeneratorChoice
+import com.niefigger.wptoolkit.generator.common.GeneratorField
+import com.niefigger.wptoolkit.generator.common.GeneratorHeader
+import com.niefigger.wptoolkit.generator.common.GeneratorTile
+import com.niefigger.wptoolkit.generator.common.GeneratorToggle
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
@@ -53,8 +55,8 @@ internal fun ProtonScreen(
     } else {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ProtonHeader()
-        ProtonCard("Source configuration", Icons.Filled.FolderOpen) {
+        GeneratorHeader("ProtonVPN Converter", "Convert Proton WireGuard configurations", Icons.Filled.Security)
+        GeneratorCard("Source configuration", Icons.Filled.FolderOpen) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(onClick = onPick, enabled = !busy, modifier = Modifier.weight(1f)) { Icon(Icons.Filled.FolderOpen, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Select files") }
                 OutlinedButton(onClick = { paste = true }, enabled = !busy, modifier = Modifier.weight(1f)) { Icon(Icons.Filled.ContentPaste, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Paste text") }
@@ -67,7 +69,7 @@ internal fun ProtonScreen(
                 }
             }
         }
-        ProtonChoice("Config Format", Conf.Format.entries, s.format, !busy, { change(presets.selectFormat(s, it)) }) {
+        GeneratorChoice("Config Format", Conf.Format.entries, s.format, !busy, { change(presets.selectFormat(s, it)) }, Icons.Filled.Description) {
                 when (it) {
                     Conf.Format.AWG -> "AmneziaWG (.conf)"
                     Conf.Format.WIRESOCK -> "WireSock (.conf)"
@@ -75,13 +77,13 @@ internal fun ProtonScreen(
                     Conf.Format.XRAY -> "Xray (.json)"
                 }
             }
-        ProtonChoice("Endpoint", listOf<Int?>(null) + Conf.ports, s.port, !busy, { change(s.copy(port = it)) }) {
+        GeneratorChoice("Endpoint", listOf<Int?>(null) + Conf.ports, s.port, !busy, { change(s.copy(port = it)) }, Icons.Filled.Dns) {
             it?.let { port -> "Port: $port" } ?: "Original port"
         }
-        ProtonTile("Advanced settings", if (advanced) "Hide advanced settings" else "Show advanced settings", Icons.Filled.Tune, !busy, advanced) { state.advanced = !advanced }
+        GeneratorTile("Advanced settings", if (advanced) "Hide advanced settings" else "Show advanced settings", Icons.Filled.Tune, !busy, advanced) { state.advanced = !advanced }
         if (advanced) {
-            ProtonCard("Junk packets") {
-                ProtonChoice("Preset", Conf.Junk.entries, s.junk, !busy, { change(s.copy(junk = it)) }) {
+            GeneratorCard("Junk packets") {
+                GeneratorChoice("Preset", Conf.Junk.entries, s.junk, !busy, { change(s.copy(junk = it)) }, Icons.Filled.Description) {
                     when (it) { Conf.Junk.LIGHT -> "Jc 3 · 1–3"; Conf.Junk.HEAVY -> "Jc 30 · 10–30"; Conf.Junk.CUSTOM -> "Custom" }
                 }
                 if (s.junk == Conf.Junk.CUSTOM) {
@@ -90,19 +92,19 @@ internal fun ProtonScreen(
                     ProtonNumber("Jmax", s.jmax, !busy) { change(s.copy(jmax = it)) }
                 }
                 TextButton(onClick = { change(presets.randomJunk(s)) }, enabled = !busy) { Text("Randomize") }
-                ProtonToggle("No junk packets", s.noJunk, !busy) { change(s.copy(noJunk = it)) }
+                GeneratorToggle("No junk packets", s.noJunk, !busy) { change(s.copy(noJunk = it)) }
             }
             if (s.format == Conf.Format.WIRESOCK) {
-                ProtonCard("Protocol masking") {
-                    ProtonField("Id (domain)", s.wsDomain, !busy) { change(s.copy(wsDomain = it)) }
-                    ProtonChoice("Ip", listOf("quic", "dns"), s.wsIp, !busy, { change(s.copy(wsIp = it)) })
-                    ProtonChoice("Ib", listOf("chrome", "firefox", "curl"), s.wsBrowser, !busy, { change(s.copy(wsBrowser = it)) })
+                GeneratorCard("Protocol masking") {
+                    GeneratorField("Id (domain)", s.wsDomain, !busy) { change(s.copy(wsDomain = it)) }
+                    GeneratorChoice("Ip", listOf("quic", "dns"), s.wsIp, !busy, { change(s.copy(wsIp = it)) }, Icons.Filled.Description)
+                    GeneratorChoice("Ib", listOf("chrome", "firefox", "curl"), s.wsBrowser, !busy, { change(s.copy(wsBrowser = it)) }, Icons.Filled.Description)
                     TextButton(onClick = { change(presets.randomWireSock(s)) }, enabled = !busy) { Text("Random domain") }
                 }
             } else {
-                ProtonCard("Protocol masking (I1–I5)") {
+                GeneratorCard("Protocol masking (I1–I5)") {
                     s.i.take(if (s.format == Conf.Format.XRAY) 1 else 5).forEachIndexed { index, value ->
-                        ProtonField("I${index + 1}", value, !busy, false) { v ->
+                        GeneratorField("I${index + 1}", value, !busy, false) { v ->
                             change(s.copy(i = s.i.toMutableList().apply { set(index, v) }))
                         }
                     }
@@ -114,33 +116,33 @@ internal fun ProtonScreen(
                 }
             }
             if (s.format != Conf.Format.XRAY) {
-                ProtonCard("Advanced obfuscation") {
+                GeneratorCard("Advanced obfuscation") {
                     if (s.format == Conf.Format.WIRESOCK) {
                         Text("AWG 3.x options require a compatible WireSock version.", style = MaterialTheme.typography.bodySmall)
                     }
-                    ProtonToggle("AWG 3.0", s.awg3, !busy) { change(s.copy(awg3 = it)) }
+                    GeneratorToggle("AWG 3.0", s.awg3, !busy) { change(s.copy(awg3 = it)) }
                     if (s.awg3) {
                         Conf.rangeKeys.forEach { key ->
-                            ProtonField(key, s.ranges[key].orEmpty(), !busy) { change(s.copy(ranges = s.ranges + (key to it))) }
+                            GeneratorField(key, s.ranges[key].orEmpty(), !busy) { change(s.copy(ranges = s.ranges + (key to it))) }
                         }
                         TextButton(onClick = { change(presets.randomAwg3(s)) }, enabled = !busy) { Text("Randomize") }
                     }
-                    ProtonToggle("AWG 3.1 — Disable cookies", s.awg31, !busy) { change(s.copy(awg31 = it)) }
+                    GeneratorToggle("AWG 3.1 — Disable cookies", s.awg31, !busy) { change(s.copy(awg31 = it)) }
                 }
             }
-            ProtonCard("Network") {
-                ProtonToggle("Preserve original MTU", s.mtu == null, !busy) {
+            GeneratorCard("Network") {
+                GeneratorToggle("Preserve original MTU", s.mtu == null, !busy) {
                     change(s.copy(mtu = if (it) null else 1420))
                 }
                 s.mtu?.let { ProtonNumber("MTU", it, !busy) { n -> change(s.copy(mtu = n)) } }
-                ProtonToggle("Preserve original keepalive", s.keepalive == null, !busy) {
+                GeneratorToggle("Preserve original keepalive", s.keepalive == null, !busy) {
                     change(s.copy(keepalive = if (it) null else 25))
                 }
                 s.keepalive?.let {
                     ProtonNumber("Keepalive (seconds, 0 = off)", it, !busy) { n -> change(s.copy(keepalive = n)) }
                 }
                 if (s.format == Conf.Format.AWG || s.format == Conf.Format.WIRESOCK)
-                    ProtonToggle("Exclude LAN", s.excludeLan, !busy) { change(presets.excludeLan(s, it)) }
+                    GeneratorToggle("Exclude LAN", s.excludeLan, !busy) { change(presets.excludeLan(s, it)) }
             }
         }
         Button(enabled = !busy && sources.isNotEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), onClick = {
@@ -197,18 +199,6 @@ internal fun ProtonScreen(
     }
 }
 
-@Composable private fun ProtonHeader() {
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
-            Icon(Icons.Filled.Security, null, Modifier.padding(14.dp).size(28.dp), tint = MaterialTheme.colorScheme.primary)
-        }
-        Column(Modifier.weight(1f)) {
-            Text("ProtonVPN Converter", style = MaterialTheme.typography.headlineSmall)
-            Text("Convert Proton WireGuard configurations", style = MaterialTheme.typography.bodyMedium)
-        }
-    }
-}
-
 @Composable
 private fun ProtonResults(
     batch: ProtonStructuredExporter.Batch,
@@ -223,7 +213,7 @@ private fun ProtonResults(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item(key = "header") { ProtonHeader() }
+        item(key = "header") { GeneratorHeader("ProtonVPN Converter", "Convert Proton WireGuard configurations", Icons.Filled.Security) }
         items(batch.errors.size, key = { "error-$it" }) { index ->
             Text(batch.errors[index], color = MaterialTheme.colorScheme.error)
         }
@@ -240,7 +230,7 @@ private fun ProtonResults(
             }
         }
         item(key = "actions") {
-            ProtonCard("Generated configurations (${batch.outputs.size})") {
+            GeneratorCard("Generated configurations (${batch.outputs.size})") {
                 if (batch.outputs.size > 1) {
                     Row {
                         TextButton(onClick = { onCopy(batch.outputs.joinToString("\n") { "### ${it.fileName}\n${it.text}" }) }) { Text("Copy all") }
@@ -250,7 +240,7 @@ private fun ProtonResults(
             }
         }
         items(batch.outputs, key = { "output:${it.fileName}" }) { output ->
-            ProtonCard(output.fileName) {
+            GeneratorCard(output.fileName) {
                 ConfigurationPreview(output.text)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(onClick = { onCopy(output.text) }) { Icon(Icons.Filled.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Copy") }
@@ -269,38 +259,9 @@ private fun ProtonResults(
     }
 }
 
-@Composable private fun ProtonCard(title: String, icon: ImageVector? = null, content: @Composable ColumnScope.() -> Unit) {
-    OutlinedCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                icon?.let { Icon(it, null, tint = MaterialTheme.colorScheme.primary) }
-                Text(title, style = MaterialTheme.typography.titleMedium)
-            }
-            content()
-        }
-    }
-}
-@Composable private fun ProtonField(label: String, value: String, enabled: Boolean, singleLine: Boolean = true, change: (String) -> Unit) {
-    OutlinedTextField(value, change, Modifier.fillMaxWidth(), enabled = enabled, singleLine = singleLine, label = { Text(label) })
-}
 @Composable private fun ProtonNumber(label: String, value: Int, enabled: Boolean, change: (Int) -> Unit) {
     var draft by remember(value) { mutableStateOf(value.toString()) }
-    ProtonField(label, draft, enabled) { text -> if (text.all { it.isDigit() }) { draft = text; text.toIntOrNull()?.let(change) } }
-}
-@Composable private fun ProtonToggle(label: String, value: Boolean, enabled: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f))
-        Switch(value, change, enabled = enabled)
-    }
-}
-@Composable private fun <T> ProtonChoice(label: String, options: List<T>, value: T, enabled: Boolean, change: (T) -> Unit, display: (T) -> String = { it.toString() }) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        ProtonTile(label, display(value), if (label == "Endpoint") Icons.Filled.Dns else Icons.Filled.Description, enabled, expanded) { expanded = true }
-        DropdownMenu(expanded, { expanded = false }) {
-            options.forEach { option -> DropdownMenuItem(text = { Text(display(option)) }, onClick = { expanded = false; change(option) }) }
-        }
-    }
+    GeneratorField(label, draft, enabled) { text -> if (text.all { it.isDigit() }) { draft = text; text.toIntOrNull()?.let(change) } }
 }
 @Composable private fun ProtonTextDialog(title: String, label: String, multiline: Boolean, dismiss: () -> Unit, submit: (String) -> Unit) {
     var value by remember { mutableStateOf("") }
@@ -308,17 +269,4 @@ private fun ProtonResults(
         OutlinedTextField(value, { value = it }, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = !multiline, minLines = if (multiline) 5 else 1, maxLines = if (multiline) 10 else 1)
     }, confirmButton = { TextButton(onClick = { submit(value.trim()) }, enabled = value.isNotBlank()) { Text("Confirm") } },
         dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
-}
-
-@Composable private fun ProtonTile(title: String, subtitle: String, icon: ImageVector, enabled: Boolean, expanded: Boolean, onClick: () -> Unit) {
-    OutlinedCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-        Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(icon, null, Modifier.size(26.dp), tint = MaterialTheme.colorScheme.primary)
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Icon(if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null)
-        }
-    }
 }
