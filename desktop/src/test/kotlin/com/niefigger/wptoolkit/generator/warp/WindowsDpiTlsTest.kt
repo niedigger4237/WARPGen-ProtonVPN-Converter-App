@@ -106,4 +106,19 @@ class WindowsDpiTlsTest {
             executor.shutdownNow()
         }
     }
+
+    @Test fun peerControlledDiagnosticValuesCannotLeakSecrets() {
+        val secret = "private-key-and-short-token"
+        assertEquals("other", DpiResponse.diagnosticEncoding(secret, "identity"))
+        assertEquals("unknown", DpiResponse.diagnosticLength(secret))
+        assertEquals("gzip", DpiResponse.diagnosticEncoding("GZIP", "identity"))
+        assertEquals("123", DpiResponse.diagnosticLength("123"))
+        val failure = javax.net.ssl.SSLHandshakeException("PrivateKey = " + secret).apply {
+            initCause(java.security.cert.CertificateException("token=" + secret))
+        }
+        val description = WindowsDpiTls.describeFailure(failure)
+        assertTrue(description.contains("SSLHandshakeException"))
+        assertTrue(description.contains("CertificateException"))
+        assertFalse(description.contains(secret))
+    }
 }

@@ -9,6 +9,23 @@ import java.io.InputStream
 internal object DpiResponse {
     private const val MAX_BODY = 2 * 1024 * 1024
 
+    // Header values are controlled by the remote peer. Never log raw values.
+    internal fun diagnosticEncoding(value: String?, absent: String): String =
+        when (value?.trim()?.lowercase(java.util.Locale.ROOT)) {
+            null -> absent
+            "identity" -> "identity"
+            "gzip" -> "gzip"
+            "deflate" -> "deflate"
+            "br" -> "br"
+            "zstd" -> "zstd"
+            "chunked" -> "chunked"
+            else -> "other"
+        }
+
+    internal fun diagnosticLength(value: String?): String =
+        value?.takeIf { it.length in 1..19 && it.all { c -> c in '0'..'9' } }
+            ?.toLongOrNull()?.toString() ?: "unknown"
+
     fun read(response: Response, log: (String) -> Unit): ByteArray {
         val output = ByteArrayOutputStream()
         consumeResponse(response, log, output)
@@ -23,14 +40,14 @@ internal object DpiResponse {
                                 output: ByteArrayOutputStream?): Int {
         val body = response.body
         val declared = body.contentLength()
-        val transfer = response.header("Transfer-Encoding")?.take(80) ?: "none"
-        val encoding = response.header("Content-Encoding")?.take(80) ?: "identity"
-        val wireEncoding = response.networkResponse?.header("Content-Encoding")?.take(40) ?: "identity"
-        val wireLength = response.networkResponse?.header("Content-Length")?.take(24) ?: "unknown"
+        val transfer = diagnosticEncoding(response.header("Transfer-Encoding"), "none")
+        val encoding = response.header("Content-Encoding") ?: "identity"
+        val wireEncoding = diagnosticEncoding(response.networkResponse?.header("Content-Encoding"), "identity")
+        val wireLength = diagnosticLength(response.networkResponse?.header("Content-Length"))
         // OkHttp transparently decompresses gzip and removes the compressed
         // Content-Length. Check the decoded stream to EOF, never compare its
         // size against the compressed wire length.
-        log("Body start: status=${response.code}, contentLength=$declared, transferEncoding=$transfer, contentEncoding=$encoding, wireEncoding=$wireEncoding, wireLength=$wireLength")
+        log("Body start: status=${response.code}, contentLength=$declared, transferEncoding=$transfer, contentEncoding=${diagnosticEncoding(encoding, "identity")}, wireEncoding=$wireEncoding, wireLength=$wireLength")
         if (!encoding.equals("identity", ignoreCase = true)) {
             throw IOException("Unexpected response content encoding")
         }

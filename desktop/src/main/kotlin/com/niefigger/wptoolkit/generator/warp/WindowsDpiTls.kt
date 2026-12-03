@@ -120,23 +120,17 @@ internal object WindowsDpiTls {
             configured(delegate.createSocket(host, port, local, localPort), host.hostAddress)
     }
 
-    /** Limit diagnostics to exception classes and TLS/certificate-specific messages.
-     * Do not include arbitrary HTTP errors, payloads, URLs or credentials. */
+    /** Never emit arbitrary exception messages, even from TLS/certificate providers.
+     * Preserve a few exact known diagnostics without forwarding peer-controlled text. */
     internal fun describeFailure(failure: Throwable): String {
         val parts = mutableListOf<String>()
         var current: Throwable? = failure
         val seen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Throwable, Boolean>())
         while (current != null && parts.size < 8 && seen.add(current)) {
             val e = current
-            val detail = if (e is SSLException || e is java.security.cert.CertificateException ||
-                e is java.security.GeneralSecurityException) {
-                e.message.orEmpty()
-                    .replace(Regex("(?i)https?://[^\\s]+"), "[url]")
-                    .replace(Regex("(?i)bearer\\s+[^\\s]+"), "[redacted]")
-                    .replace(Regex("[A-Za-z0-9_+/=-]{32,}"), "[redacted]")
-                    .replace(Regex("[\\r\\n\\t]+"), " ").take(300)
-            } else ""
-            parts += e.javaClass.name + if (detail.isBlank()) "" else ": $detail"
+            val detail = if (e is java.security.cert.CertificateException &&
+                e.message == "Unknown authType: GENERIC") ": Unknown authType: GENERIC" else ""
+            parts += e.javaClass.name + detail
             current = e.cause
         }
         return parts.joinToString(" <- ")

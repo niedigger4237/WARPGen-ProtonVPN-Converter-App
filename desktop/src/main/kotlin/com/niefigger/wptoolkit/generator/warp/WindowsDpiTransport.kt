@@ -79,7 +79,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                         compatible.drop(offset), null,
                         { strategy ->
                             val engine = try { WindowsCiadpiDll.open(strategy, log::write) } catch (e: IOException) {
-                                log.write("Initialization failed: ${e.message.orEmpty().take(180)}")
+                                log.write("Initialization failed: ${WindowsDpiTls.describeFailure(e)}")
                                 throw e
                             }
                             try {
@@ -154,7 +154,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                 override fun connectionAcquired(call: Call, connection: okhttp3.Connection) {
                     val socket = connection.socket()
                     val alpn = if (socket is javax.net.ssl.SSLSocket) runCatching { socket.applicationProtocol }.getOrNull() else null
-                    log.write("Negotiated HTTP protocol=${connection.protocol()}; alpn=${alpn?.ifBlank { "none" } ?: "unknown"}; socket=${socket.javaClass.simpleName}")
+                    log.write("Negotiated HTTP protocol=${connection.protocol()}; alpn=${when (alpn) { null -> "unknown"; "" -> "none"; "h2" -> "h2"; "http/1.1" -> "http/1.1"; else -> "other" }}; socket=${socket.javaClass.simpleName}")
                 }
                 override fun callFailed(call: Call, ioe: IOException) {
                     log.write("Call failed: ${call.request().method}; ${WindowsDpiTls.describeFailure(ioe)}")
@@ -170,7 +170,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                 override fun responseBodyEnd(call: Call, byteCount: Long) { log.write("HTTP response body end: bytes=$byteCount; ${engine.status()}") }
                 override fun responseHeadersStart(call: Call) { log.write("Waiting for HTTP response headers") }
                 override fun responseHeadersEnd(call: Call, response: okhttp3.Response) {
-                    log.write("HTTP ${response.code}; wire_encoding=${response.header("Content-Encoding")?.take(40) ?: "identity"}; wire_length=${response.header("Content-Length")?.take(24) ?: "unknown"}; ${engine.status()}")
+                    log.write("HTTP ${response.code}; wire_encoding=${DpiResponse.diagnosticEncoding(response.header("Content-Encoding"), "identity")}; wire_length=${DpiResponse.diagnosticLength(response.header("Content-Length"))}; ${engine.status()}")
                 }
             })
             // Original embedded ciadpi SOCKS5 route.
