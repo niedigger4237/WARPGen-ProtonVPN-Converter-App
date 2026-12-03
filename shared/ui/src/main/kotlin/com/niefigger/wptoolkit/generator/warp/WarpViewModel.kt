@@ -21,14 +21,17 @@ internal class WarpViewModel(
         listOf(Transport.DIRECT, Transport.LOCAL_PROXY) else Transport.entries.toList()
     enum class Transport { DIRECT, LOCAL_PROXY, BYEDPI }
     data class State(
-        val settings: WarpGenerator.Settings = WarpGenerator.Settings(),
+        val settings: WarpGenerator.Settings = WarpGenerator.Settings(noJunk = true),
         val transport: Transport = Transport.DIRECT,
         val accountAddress: String? = null,
         val output: WarpConfExporter.Output? = null,
         val busy: Boolean = false,
         val strategyProgress: String? = null,
         val error: String? = null
-    )
+    ) {
+        /** An existing account can be reapplied without another registration. */
+        val canShowEditActions: Boolean get() = accountAddress != null && (output == null || busy)
+    }
     private val generator = WarpGenerator(readAsset)
     val presets get() = generator.presets
     private val mutableState = MutableStateFlow(State())

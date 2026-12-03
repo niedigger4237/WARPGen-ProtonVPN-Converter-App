@@ -49,6 +49,7 @@ private fun launchApplication() = application {
         val dpiSettings = remember { WindowsDpiSettings(PortableSettings.dataDirectory(System.getProperty("jpackage.app-path"), Path.of(System.getProperty("user.dir"))), ::asset) }
         val dpi = remember(dpiSettings) { WindowsDpiTransport(dpiSettings) }
         val model = remember(scope, dpi) { WarpViewModel(::asset, scope, dpi::register) }
+        val warpState by model.state.collectAsState()
         DisposableEffect(model) {
             onDispose { model.dispose() }
         }
@@ -78,6 +79,32 @@ private fun launchApplication() = application {
                                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     NavigationDrawerItem(label = { Text("WARP Generator") }, selected = tab == 0, onClick = { tab = 0 })
                                     NavigationDrawerItem(label = { Text("ProtonVPN Converter") }, selected = tab == 1, onClick = { tab = 1 })
+                                    if (tab == 0 && warpState.canShowEditActions) {
+                                        Spacer(Modifier.weight(1f))
+                                        HorizontalDivider()
+                                        Text("Configuration", style = MaterialTheme.typography.labelLarge,
+                                            modifier = Modifier.padding(horizontal = 8.dp))
+                                        warpState.error?.let {
+                                            Text(it, color = MaterialTheme.colorScheme.error,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                        }
+                                        if (warpState.busy) {
+                                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                                            OutlinedButton(onClick = model::cancel, modifier = Modifier.fillMaxWidth()) {
+                                                Text("Cancel")
+                                            }
+                                        } else {
+                                            Button(onClick = model::generate, modifier = Modifier.fillMaxWidth()) {
+                                                Text("Apply configuration")
+                                            }
+                                        }
+                                        OutlinedButton(onClick = model::resetAccount, enabled = !warpState.busy,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                                            Text("Reset account")
+                                        }
+                                    }
                                 }
                                 VerticalDivider()
                             }
@@ -91,7 +118,7 @@ private fun launchApplication() = application {
                                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                                     Box(Modifier.widthIn(max = 960.dp).fillMaxSize()) {
                                         stateHolder.SaveableStateProvider(tab) {
-                                            if (tab == 0) WarpScreen(model, files::copy, { files.save(listOf(it.fileName to it.text)) }, files::copy, dpiSettings = { dismiss -> WindowsDpiSettingsDialog(dpiSettings, dismiss) })
+                                            if (tab == 0) WarpScreen(model, files::copy, { files.save(listOf(it.fileName to it.text)) }, files::copy, dpiSettings = { dismiss -> WindowsDpiSettingsDialog(dpiSettings, dismiss) }, externalEditActions = !compact)
                                             else ProtonScreen(presets, proton, files::pick, files::copy,
                                                 { outputs -> files.save(outputs.map { it.fileName to it.text }) }, files::copy)
                                         }

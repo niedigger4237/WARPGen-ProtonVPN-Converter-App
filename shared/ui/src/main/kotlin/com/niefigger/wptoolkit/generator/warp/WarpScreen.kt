@@ -38,10 +38,12 @@ import kotlinx.coroutines.launch
 internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                         onSave: (WarpConfExporter.Output) -> Unit,
                         onImport: (String) -> Unit,
-                        dpiSettings: (@Composable (() -> Unit) -> Unit)? = null) {
+                        dpiSettings: (@Composable (() -> Unit) -> Unit)? = null,
+                        externalEditActions: Boolean = false) {
     val state by model.state.collectAsState()
     val s = state.settings
     val enabled = !state.busy
+    val useExternalActions = externalEditActions && state.canShowEditActions
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
     // Keep expansion state outside the conditional editor so it survives
@@ -170,8 +172,8 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
         }
         if (state.busy) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
-            OutlinedButton(onClick = model::cancel) { Text("Cancel") }
-        } else Button(onClick = model::generate, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+            if (!useExternalActions) OutlinedButton(onClick = model::cancel) { Text("Cancel") }
+        } else if (!useExternalActions) Button(onClick = model::generate, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
             Icon(Icons.Filled.PlayArrow, null)
             Spacer(Modifier.width(8.dp))
             Text(if (state.accountAddress == null) "Generate Configuration" else "Apply Configuration")
@@ -205,7 +207,7 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                 Text("Regenerate configuration")
             }
         }
-        if (state.accountAddress != null && enabled) {
+        if (state.accountAddress != null && enabled && !useExternalActions) {
             OutlinedButton(onClick = model::resetAccount, modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                 Text("Reset account")

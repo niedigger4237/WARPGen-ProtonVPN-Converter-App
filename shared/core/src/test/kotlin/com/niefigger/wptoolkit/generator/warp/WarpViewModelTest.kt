@@ -132,7 +132,7 @@ class WarpViewModelTest {
         var registrations = 0
         val model = WarpViewModel(::asset, this, registerNetwork = { account(++registrations) })
         model.settings(model.state.value.settings.copy(
-            junkOverrides = mapOf("jc" to "9", "jmin" to "20", "jmax" to "80"),
+            noJunk = false, junkOverrides = mapOf("jc" to "9", "jmin" to "20", "jmax" to "80"),
             paddingHeaders = mapOf("s1" to "12", "h1" to "100-199"),
             i = listOf("<b 0xaabb>", "", "", "", "<t>")))
         model.generate()
@@ -191,5 +191,24 @@ class WarpViewModelTest {
         gate.complete(Unit)
         kotlinx.coroutines.yield()
         assertEquals(WarpViewModel.State(), model.state.value)
+    }
+
+    @Test fun initialAwg1ModeAndExternalEditActionsFollowAccountLifecycle() = runBlocking {
+        val model = WarpViewModel(::asset, this, registerNetwork = { account(1) })
+        assertTrue(model.state.value.settings.noJunk)
+        assertFalse(model.state.value.canShowEditActions)
+        model.generate()
+        val generated = idle(model)
+        val output = requireNotNull(generated.output)
+        val omitted = setOf("Jc", "Jmin", "Jmax") + (1..4).map { "S$it" } + (1..4).map { "H$it" }
+        assertTrue(output.text.lineSequence().none { it.substringBefore('=').trim() in omitted })
+        assertFalse(generated.canShowEditActions)
+        model.editConfiguration()
+        assertTrue(model.state.value.canShowEditActions)
+        model.generate()
+        assertEquals(output.text, requireNotNull(idle(model).output).text)
+        model.editConfiguration()
+        model.resetAccount()
+        assertFalse(model.state.value.canShowEditActions)
     }
 }
