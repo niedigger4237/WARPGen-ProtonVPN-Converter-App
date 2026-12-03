@@ -1,3 +1,7 @@
+import java.nio.file.Files
+import java.util.zip.ZipFile
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+
 plugins {
     kotlin("jvm") version "2.2.21"
     id("org.jetbrains.kotlin.plugin.compose") version "2.2.21"
@@ -32,6 +36,7 @@ compose.desktop {
             // renaming out of the initial rollout for native/reflection safety.
             obfuscate.set(false)
             optimize.set(false)
+            joinOutputJars.set(false)
             configurationFiles.from(project.file("compose-desktop.pro"))
         }
         nativeDistributions {
@@ -53,18 +58,55 @@ tasks.withType<Test>().configureEach {
 }
 
 // Package the application image, not an installer. The bundled runtime travels with the EXE.
-// Signed dependency JARs must remain intact in production packages.
-// Shrinking is experimental until packaged cryptography passes validation.
 val shrinkPortable = providers.gradleProperty("wptoolkit.shrinkPortable")
-    .map { it.toBooleanStrict() }.orElse(false)
-tasks.register<Zip>("portableZip") {
-    val shrink = shrinkPortable.get()
+    .map { it.toBooleanStrict() }.orElse(true)
+val shrink = shrinkPortable.get()
+val image = layout.buildDirectory.dir(
+    if (shrink) "compose/binaries/main-release/app/WPToolkit" else "compose/binaries/main/app/WPToolkit"
+)
+
+// ProGuard rewrites signed JAR entries, invalidating their signature digests.
+// Restore the exact resolved BC artifact under its existing classpath filename.
+// Use a separate staging image so Compose's own outputs remain untouched.
+val originalBc = configurations.named("runtimeClasspath").map { configuration ->
+    configuration.incoming.artifactView {
+        componentFilter { component ->
+            component is ModuleComponentIdentifier &&
+                component.group == "org.bouncycastle" && component.module == "bcprov-jdk18on"
+        }
+    }.files
+}
+val portableImage = layout.buildDirectory.dir("portable-image")
+val preparePortableImage = tasks.register<Sync>("preparePortableImage") {
     dependsOn(if (shrink) "createReleaseDistributable" else "createDistributable")
-    duplicatesStrategy = DuplicatesStrategy.FAIL
-    val image = layout.buildDirectory.dir(
-        if (shrink) "compose/binaries/main-release/app/WPToolkit" else "compose/binaries/main/app/WPToolkit"
-    )
     from(image)
+    into(portableImage)
+    inputs.files(originalBc).withPathSensitivity(PathSensitivity.NAME_ONLY)
+    inputs.property("shrinkPortable", shrink)
+    // Sync must restore the original signed artifact on each execution;
+    // its source image contains the transformed version.
+    doLast {
+        val original = originalBc.get().singleFile
+        val app = portableImage.get().dir("app").asFile
+        val candidates = app.listFiles().orEmpty().filter { jar ->
+            jar.isFile && jar.extension.equals("jar", ignoreCase = true) &&
+                ZipFile(jar).use {
+                    it.getEntry("org/bouncycastle/util/encoders/Base64.class") != null
+                }
+        }
+        require(candidates.size == 1) { "Expected exactly one packaged BouncyCastle JAR; found ${candidates.map { it.name }}" }
+        val target = candidates.single()
+        original.copyTo(target, overwrite = true)
+        require(Files.mismatch(original.toPath(), target.toPath()) == -1L) {
+            "Packaged BouncyCastle JAR differs from the signed original"
+        }
+        logger.lifecycle("Preserved original signed BouncyCastle JAR: ${target.name} (${target.length()} bytes)")
+    }
+}
+tasks.register<Zip>("portableZip") {
+    dependsOn(preparePortableImage)
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+    from(portableImage)
     exclude("**/warp_dpi_windows.dll", "**/ciadpi.exe")
     from(ciadpiDll) { into("app") }
     from(ciadpiLicense) { into("app"); rename { "ciadpi-LICENSE.txt" } }
@@ -75,7 +117,7 @@ tasks.register<Zip>("portableZip") {
     doFirst {
         require(ciadpiDll.get().asFile.isFile) { "Original ciadpi DLL missing" }
         require(ciadpiLicense.get().asFile.isFile) { "Original ciadpi license missing" }
-        require(image.get().file("WPToolkit.exe").asFile.isFile) { "Windows launcher missing" }
-        require(image.get().file("runtime/bin/java.dll").asFile.isFile) { "Bundled Java runtime missing" }
+        require(portableImage.get().file("WPToolkit.exe").asFile.isFile) { "Windows launcher missing" }
+        require(portableImage.get().file("runtime/bin/java.dll").asFile.isFile) { "Bundled Java runtime missing" }
     }
 }

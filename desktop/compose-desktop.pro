@@ -13,6 +13,10 @@
 -keep class org.jetbrains.skia.** { *; }
 -keep class org.jetbrains.skiko.** { *; }
 
+# Keep BC API links intact: the portable staging task restores the original
+# signed bcprov JAR rather than shipping the rewritten ProGuard output.
+-keep class org.bouncycastle.** { *; }
+
 # Dispatchers.Main is located via ServiceLoader at runtime.
 -keep class kotlinx.coroutines.swing.** { *; }
 -keep class * implements kotlinx.coroutines.internal.MainDispatcherFactory { *; }

@@ -26,6 +26,10 @@ internal object PackageSelfTest {
             check(org.bouncycastle.util.encoders.Base64.decode(encoded).contentEquals(ByteArray(32) { 7 }))
             val privateKey = org.bouncycastle.crypto.params.X25519PrivateKeyParameters(ByteArray(32) { 7 }, 0)
             check(privateKey.generatePublicKey().encoded.size == 32)
+            check(!privateKey.javaClass.signers.isNullOrEmpty()) { "X25519 class has no JAR signer" }
+            check(!org.bouncycastle.util.encoders.Base64::class.java.signers.isNullOrEmpty()) {
+                "Base64 class has no JAR signer"
+            }
             check(Native.POINTER_SIZE == 8)
             val ole = Ole32.INSTANCE
             check(ole.CoInitializeEx(null, 0x2 or 0x4).toInt() >= 0)
