@@ -157,4 +157,34 @@ class WarpViewModelTest {
         assertEquals(first.text, restored.text)
         assertEquals(1, registrations)
     }
+
+    @Test fun disposeClearsAccountAndRejectsNewOperations() = runBlocking {
+        var registrations = 0
+        val model = WarpViewModel(::asset, this, registerNetwork = { account(++registrations) })
+        model.generate()
+        assertNotNull(idle(model).output)
+        model.dispose()
+        assertEquals(WarpViewModel.State(), model.state.value)
+        model.generate()
+        model.regenerate()
+        model.settings(model.state.value.settings.copy(mtu = 1400))
+        model.transport(WarpViewModel.Transport.LOCAL_PROXY)
+        assertEquals(WarpViewModel.State(), model.state.value)
+        assertEquals(1, registrations)
+    }
+
+    @Test fun disposeDuringRegistrationRejectsLateAccount() = runBlocking {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val model = WarpViewModel(::asset, this, registerNetwork = {
+            // Simulate a provider that completes after cancellation.
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { gate.await() }
+            account(1)
+        })
+        model.generate()
+        assertTrue(model.state.value.busy)
+        model.dispose()
+        gate.complete(Unit)
+        kotlinx.coroutines.yield()
+        assertEquals(WarpViewModel.State(), model.state.value)
+    }
 }

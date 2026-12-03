@@ -36,33 +36,34 @@ internal class WarpViewModel(
     private var account: WarpRegistration.Account? = null
     private var seed: WarpPresets.Seed? = null
     private var job: Job? = null
-    private var revision = 0L
+    @Volatile private var revision = 0L
+    private var disposed = false
 
     // UI entry points must be called on the main thread.
     fun settings(value: WarpGenerator.Settings) {
-        if (mutableState.value.busy || mutableState.value.settings == value) return
+        if (disposed || mutableState.value.busy || mutableState.value.settings == value) return
         mutableState.value = mutableState.value.copy(settings = value, error = null, output = null)
     }
 
     fun transport(value: Transport) {
-        if (!mutableState.value.busy && account == null && value in availableTransports)
+        if (!disposed && !mutableState.value.busy && account == null && value in availableTransports)
             mutableState.value = mutableState.value.copy(transport = value)
     }
 
     fun editConfiguration() {
-        if (!mutableState.value.busy) {
+        if (!disposed && !mutableState.value.busy) {
             mutableState.value = mutableState.value.copy(output = null, error = null)
         }
     }
 
     fun generate() {
         // First generation needs a seed; editing reuses the current one.
-        if (!mutableState.value.busy) render(false)
+        if (!disposed && !mutableState.value.busy) render(false)
     }
 
     fun regenerate() {
         // Randomize configuration parameters, not account credentials.
-        if (!mutableState.value.busy && account != null) render(true)
+        if (!disposed && !mutableState.value.busy && account != null) render(true)
     }
 
     fun cancel() {
@@ -72,10 +73,23 @@ internal class WarpViewModel(
     }
 
     fun resetAccount() {
-        if (mutableState.value.busy) return
+        if (disposed || mutableState.value.busy) return
         account = null
         seed = null
         mutableState.value = mutableState.value.copy(accountAddress = null, output = null, error = null)
+    }
+
+    /** End this session permanently; invalidate callbacks before cancelling work. */
+    fun dispose() {
+        if (disposed) return
+        disposed = true
+        revision++
+        account = null
+        seed = null
+        val active = job
+        job = null
+        mutableState.value = State()
+        active?.cancel()
     }
 
     private fun render(newSeed: Boolean) {
@@ -95,7 +109,8 @@ internal class WarpViewModel(
                 val current = existing ?: if (snapshot.transport == Transport.BYEDPI) {
                     requireNotNull(registerDpi) { "Native ByeDPI is not available on this platform" }.invoke { index, count, strategy ->
                         mutableState.update { state ->
-                            state.copy(strategyProgress = "ByeDPI strategy $index/$count · ${strategy.name}")
+                            if (id == revision) state.copy(strategyProgress = "ByeDPI strategy $index/$count · ${strategy.name}")
+                            else state
                         }
                     }
                 } else {

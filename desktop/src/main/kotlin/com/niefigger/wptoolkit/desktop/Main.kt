@@ -49,6 +49,9 @@ private fun launchApplication() = application {
         val dpiSettings = remember { WindowsDpiSettings(PortableSettings.dataDirectory(System.getProperty("jpackage.app-path"), Path.of(System.getProperty("user.dir"))), ::asset) }
         val dpi = remember(dpiSettings) { WindowsDpiTransport(dpiSettings) }
         val model = remember(scope, dpi) { WarpViewModel(::asset, scope, dpi::register) }
+        DisposableEffect(model) {
+            onDispose { model.dispose() }
+        }
         val presets by remember { lazy { ProtonPresets(::asset) } }
         val proton by remember { lazy { ProtonScreenState(presets.defaults()) } }
         val stateHolder = rememberSaveableStateHolder()

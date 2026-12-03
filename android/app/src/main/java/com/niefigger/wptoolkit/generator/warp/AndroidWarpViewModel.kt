@@ -11,4 +11,9 @@ internal class AndroidWarpViewModel(application: Application) : AndroidViewModel
         viewModelScope,
         dpi::register
     )
+
+    override fun onCleared() {
+        model.dispose()
+        super.onCleared()
+    }
 }

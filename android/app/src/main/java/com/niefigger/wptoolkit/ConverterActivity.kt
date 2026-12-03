@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.PersistableBundle
 import android.os.Build
 import android.provider.OpenableColumns
 import android.widget.Toast
@@ -48,6 +49,14 @@ class ConverterActivity : ComponentActivity() {
         internal var proton: ProtonScreenState? = null
         internal var pending: List<Pair<String, String>> = emptyList()
         internal var importing = false
+
+        override fun onCleared() {
+            proton?.reset()
+            proton = null
+            pending = emptyList()
+            importing = false
+            super.onCleared()
+        }
     }
     private val files by lazy { ViewModelProvider(this)[FileState::class.java] }
     private val warp by lazy { ViewModelProvider(this)[AndroidWarpViewModel::class.java].model }
@@ -57,7 +66,15 @@ class ConverterActivity : ComponentActivity() {
     }
     private fun notify(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     private fun copy(text: String) {
-        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("config", text))
+        val clip = ClipData.newPlainText("config", text)
+        // Android 13+ hides the sensitive clipboard preview. Older supported
+        // versions accept the extras key without changing clipboard behavior.
+        if (Build.VERSION.SDK_INT >= 24) {
+            clip.description.extras = PersistableBundle().apply {
+                putBoolean("android.content.extra.IS_SENSITIVE", true)
+            }
+        }
+        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip)
     }
     private fun share(text: String) {
         startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share configuration"))
@@ -90,7 +107,12 @@ class ConverterActivity : ComponentActivity() {
     }
     private fun write(uri: Uri, name: String, text: String) {
         val destination = contentResolver.ensureExportExtension(uri, name)
-        requireNotNull(contentResolver.openOutputStream(destination, "wt")).use { it.write(text.toByteArray(Charsets.UTF_8)) }
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        try {
+            requireNotNull(contentResolver.openOutputStream(destination, "wt")).use { it.write(bytes) }
+        } finally {
+            bytes.fill(0)
+        }
     }
     private val save = registerForActivityResult(CreateExportDocument()) { uri ->
         val output = files.pending.singleOrNull()
