@@ -24,8 +24,8 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:5.1.0")
     implementation("org.conscrypt:conscrypt-openjdk-uber:2.9.0")
     testImplementation("com.squareup.okhttp3:okhttp-tls:5.1.0")
-    implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
-    implementation("org.json:json:20240303")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
+    implementation("org.json:json:20260814")
     testImplementation("junit:junit:4.13.2")
 }
 
