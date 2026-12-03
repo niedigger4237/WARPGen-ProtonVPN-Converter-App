@@ -6,6 +6,11 @@ import androidx.compose.material.icons.filled.*
 import com.niefigger.wptoolkit.generator.common.ConfigurationPreview
 import com.niefigger.wptoolkit.generator.common.GeneratorActions
 import com.niefigger.wptoolkit.generator.common.PaddingHeaderEditor
+import com.niefigger.wptoolkit.generator.common.NetworkEditor
+import com.niefigger.wptoolkit.generator.common.AwgAdvancedEditor
+import com.niefigger.wptoolkit.generator.common.WireSockMaskingEditor
+import com.niefigger.wptoolkit.generator.common.SignatureEditor
+import com.niefigger.wptoolkit.generator.common.JunkPacketEditor
 import com.niefigger.wptoolkit.generator.common.GeneratorCard
 import com.niefigger.wptoolkit.generator.common.GeneratorChoice
 import com.niefigger.wptoolkit.generator.common.GeneratorExpandable
@@ -63,119 +68,90 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                 { model.settings(s.copy(endpointMode = it)) }, Icons.Filled.Dns)
             if (s.endpointMode == WarpPresets.EndpointMode.CUSTOM)
                 GeneratorField("Custom endpoint", s.customEndpoint, enabled) { model.settings(s.copy(customEndpoint = it)) }
-        GeneratorSectionTile("Advanced settings", if (advancedExpanded) "Hide advanced settings" else "Show advanced settings", Icons.Filled.Tune, true, advancedExpanded) { advancedExpanded = !advancedExpanded }
+        GeneratorSectionTile("Advanced settings", if (advancedExpanded) "Hide advanced settings" else "Show advanced settings", Icons.Filled.Tune, enabled, advancedExpanded) { advancedExpanded = !advancedExpanded }
         GeneratorExpandable(advancedExpanded) {
-        GeneratorCard("Configuration options") {
-            if (s.format == WarpGenerator.Format.AWG)
-                GeneratorChoice("Variant", WarpConfExporter.Variant.entries, s.variant, enabled,
-                    { model.settings(s.copy(variant = it)) })
-            if (s.format == WarpGenerator.Format.WIRESOCK || s.format == WarpGenerator.Format.XRAY ||
-                (s.format == WarpGenerator.Format.AWG && s.variant == WarpConfExporter.Variant.DOMAIN))
-                GeneratorField("Domain", s.domain, enabled) { model.settings(s.copy(domain = it)) }
-            if (s.format == WarpGenerator.Format.WIRESOCK) {
-                GeneratorChoice("IP masking", listOf("QUIC", "DNS"), s.wireSockIp, enabled,
-                    { model.settings(s.copy(wireSockIp = it)) })
-                GeneratorChoice("Browser", listOf("Chrome", "Firefox", "cURL"), s.wireSockIb, enabled,
-                    { model.settings(s.copy(wireSockIb = it)) })
+        if (s.format == WarpGenerator.Format.AWG || s.format == WarpGenerator.Format.XRAY) {
+            GeneratorCard("Configuration options") {
+                if (s.format == WarpGenerator.Format.AWG)
+                    GeneratorChoice("Variant", WarpConfExporter.Variant.entries, s.variant, enabled,
+                        { model.settings(s.copy(variant = it)) })
+                if (s.format == WarpGenerator.Format.XRAY || s.variant == WarpConfExporter.Variant.DOMAIN)
+                    GeneratorField("Domain", s.domain, enabled) { model.settings(s.copy(domain = it)) }
             }
         }
-        GeneratorCard("Network") {
-            GeneratorChoice("DNS", model.presets.dns.map { it.id }, s.dnsId, enabled,
-                { model.settings(s.copy(dnsId = it)) },
-                display = { id -> model.presets.dns.first { it.id == id }.label })
-            GeneratorField("MTU", s.mtu.toString(), enabled) { it.toIntOrNull()?.let { n -> model.settings(s.copy(mtu = n)) } }
-            GeneratorToggle("IPv6", s.ipv6, enabled) { model.settings(s.copy(ipv6 = it)) }
-            GeneratorToggle("Persistent keepalive", s.keepalive != null, enabled) {
-                model.settings(s.copy(keepalive = if (it) 25 else null))
-            }
-            s.keepalive?.let { value ->
-                GeneratorField("Keepalive (seconds)", value.toString(), enabled) {
-                    it.toIntOrNull()?.let { n -> model.settings(s.copy(keepalive = n)) }
+        val defaults = WarpConfigValidation.junk(emptyMap(), xray = s.format == WarpGenerator.Format.XRAY)
+        JunkPacketEditor(s.noJunk, enabled,
+            onToggle = { model.settings(s.copy(noJunk = it)) },
+            onRandomize = {
+                val min = Random.nextInt(1, 201)
+                model.settings(s.copy(junkOverrides = mapOf(
+                    "jc" to Random.nextInt(1, 101).toString(),
+                    "jmin" to min.toString(), "jmax" to Random.nextInt(min + 1, 202).toString())))
+            },
+            onReset = { model.settings(s.copy(junkOverrides = emptyMap())) },
+            preset = {
+                val custom = s.junkOverrides.isNotEmpty()
+                GeneratorChoice("Preset", listOf(false, true), custom, enabled, {
+                    model.settings(s.copy(junkOverrides = if (it) defaults else emptyMap()))
+                }, Icons.Filled.Description) {
+                    if (it) "Custom" else "Jc ${defaults.getValue("jc")} · ${defaults.getValue("jmin")}–${defaults.getValue("jmax")}"
+                }
+            }) { label ->
+                val key = label.lowercase(java.util.Locale.ROOT)
+                GeneratorField(label, s.junkOverrides[key]?.ifEmpty { "" } ?: defaults.getValue(key),
+                    enabled && s.junkOverrides.isNotEmpty()) {
+                    model.settings(s.copy(junkOverrides = s.junkOverrides + (key to it)))
                 }
             }
-        }
-        GeneratorCard("Junk packets") {
-            GeneratorToggle("No junk packets", s.noJunk, enabled) { model.settings(s.copy(noJunk = it)) }
-            if (!s.noJunk) {
-                val defaults = WarpConfigValidation.junk(emptyMap(), xray = s.format == WarpGenerator.Format.XRAY)
-                listOf("Jc", "Jmin", "Jmax").forEach { label ->
-                    val key = label.lowercase(java.util.Locale.ROOT)
-                    GeneratorField("$label (default ${defaults.getValue(key)})", s.junkOverrides[key].orEmpty(), enabled) {
-                        model.settings(s.copy(junkOverrides = s.junkOverrides + (key to it)))
-                    }
-                }
-                Text("Empty fields use the format defaults.", style = MaterialTheme.typography.bodySmall)
-                GeneratorActions {
-                    TextButton(enabled = enabled, onClick = {
-                        val min = Random.nextInt(1, 201)
-                        model.settings(s.copy(junkOverrides = mapOf(
-                            "jc" to Random.nextInt(1, 101).toString(),
-                            "jmin" to min.toString(), "jmax" to Random.nextInt(min + 1, 202).toString())))
-                    }) { Text("Randomize") }
-                    TextButton(enabled = enabled, onClick = { model.settings(s.copy(junkOverrides = emptyMap())) }) {
-                        Text("Reset to defaults")
-                    }
-                }
-            }
-        }
         if (s.format != WarpGenerator.Format.XRAY) {
             PaddingHeaderEditor(s.paddingHeaders, enabled, preserveSource = false) {
                 model.settings(s.copy(paddingHeaders = it))
             }
         }
-        if (s.format != WarpGenerator.Format.WIRESOCK) {
-            val xray = s.format == WarpGenerator.Format.XRAY
-            GeneratorCard(if (xray) "Protocol masking (I1)" else "Protocol masking (I1–I5)") {
-                s.i.take(if (xray) 1 else 5).forEachIndexed { index, value ->
-                    GeneratorField("I${index + 1}", value, enabled, false) { text ->
-                        model.settings(s.copy(i = s.i.toMutableList().apply { set(index, text) }))
-                    }
-                }
-                Text(if (xray) "Empty I1 uses the selected domain or bundled packet. Xray requires static hexadecimal tags."
-                    else "Empty fields use the selected preset. Enter signature tags, for example <b 0xaabb>.",
-                    style = MaterialTheme.typography.bodySmall)
-                TextButton(enabled = enabled, onClick = { model.settings(s.copy(i = List(5) { "" })) }) {
-                    Text("Reset to presets")
-                }
-            }
+        if (s.format == WarpGenerator.Format.WIRESOCK) {
+            WireSockMaskingEditor(s.domain, s.wireSockIp, s.wireSockIb, enabled,
+                listOf("QUIC", "DNS"), listOf("Chrome", "Firefox", "cURL"),
+                { model.settings(s.copy(domain = it)) }, { model.settings(s.copy(wireSockIp = it)) },
+                { model.settings(s.copy(wireSockIb = it)) })
+        } else {
+            SignatureEditor(s.i, s.format == WarpGenerator.Format.XRAY, enabled,
+                "Empty fields use the selected variant or bundled packet.",
+                { model.settings(s.copy(i = it)) })
         }
         if (s.format == WarpGenerator.Format.AWG || s.format == WarpGenerator.Format.CLASH) {
-            var expanded by remember { mutableStateOf(false) }
-            GeneratorCard("Advanced obfuscation") {
-                TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Hide AWG options" else "Show AWG options") }
-                if (expanded) {
-                    val keys = listOf("ContentPaddingAddition", "MaxHandshakeAttempts", "KeepaliveTimeout",
-                        "RejectAfterTime", "RekeyAfterTime", "RekeyTimeout")
-                    GeneratorToggle("AWG 3.0", s.awg3Enabled, enabled) { model.settings(s.copy(awg3Enabled = it)) }
-                    if (s.awg3Enabled) {
-                    keys.forEach { key ->
-                        GeneratorField(key, s.awg3[key].orEmpty(), enabled) {
-                            model.settings(s.copy(awg3 = s.awg3 + (key to it)))
-                        }
-                    }
-                    TextButton(enabled = enabled, onClick = {
-                        fun range(a: Int, b: Int, c: Int, d: Int) = "${Random.nextInt(a, b + 1)}-${Random.nextInt(c, d + 1)}"
-                        model.settings(s.copy(awg3 = mapOf(
-                            "ContentPaddingAddition" to range(5,49,50,110),
-                            "MaxHandshakeAttempts" to range(5,24,25,40),
-                            "KeepaliveTimeout" to range(5,10,11,25),
-                            "RejectAfterTime" to range(50,99,100,200),
-                            "RekeyAfterTime" to range(50,99,100,150),
-                            "RekeyTimeout" to range(3,9,10,15))))
-                    }) { Text("Randomize") }
-                    }
+            AwgAdvancedEditor(s.awg3Enabled, s.awg3, enabled,
+                { model.settings(s.copy(awg3Enabled = it)) }, { model.settings(s.copy(awg3 = it)) },
+                onRandomize = {
+                    fun range(a: Int, b: Int, c: Int, d: Int) = "${Random.nextInt(a, b + 1)}-${Random.nextInt(c, d + 1)}"
+                    model.settings(s.copy(awg3 = mapOf(
+                        "ContentPaddingAddition" to range(5,49,50,110),
+                        "MaxHandshakeAttempts" to range(5,24,25,40),
+                        "KeepaliveTimeout" to range(5,10,11,25),
+                        "RejectAfterTime" to range(50,99,100,200),
+                        "RekeyAfterTime" to range(50,99,100,150),
+                        "RekeyTimeout" to range(3,9,10,15))))
+                }) {
                     GeneratorToggle("AWG 3.1", s.awg31Enabled, enabled) { model.settings(s.copy(awg31Enabled = it)) }
                     if (s.awg31Enabled) {
-                    GeneratorToggle("Random trailers", s.randomTrailers, enabled) { model.settings(s.copy(randomTrailers = it)) }
-                    Text("Requires matching server support. Leave off for standard WARP servers.",
-                        style = MaterialTheme.typography.bodySmall)
-
-                    GeneratorToggle("Disable cookies", s.disableCookies, enabled) { model.settings(s.copy(disableCookies = it)) }
-                    Text("Disables local handshake flood protection.", style = MaterialTheme.typography.bodySmall)
+                        GeneratorToggle("Random trailers", s.randomTrailers, enabled) { model.settings(s.copy(randomTrailers = it)) }
+                        Text("Requires matching server support. Leave off for standard WARP servers.",
+                            style = MaterialTheme.typography.bodySmall)
+                        GeneratorToggle("Disable cookies", s.disableCookies, enabled) { model.settings(s.copy(disableCookies = it)) }
+                        Text("Disables local handshake flood protection.", style = MaterialTheme.typography.bodySmall)
                     }
                 }
-            }
         }
+        NetworkEditor(s.mtu, s.keepalive, enabled, preserveSource = false,
+            onMtu = { it?.let { n -> model.settings(s.copy(mtu = n)) } },
+            onKeepalive = { model.settings(s.copy(keepalive = it)) },
+            beforeMtu = {
+                GeneratorChoice("DNS", model.presets.dns.map { it.id }, s.dnsId, enabled,
+                    { model.settings(s.copy(dnsId = it)) },
+                    display = { id -> model.presets.dns.first { it.id == id }.label })
+            },
+            beforeKeepalive = {
+                GeneratorToggle("IPv6", s.ipv6, enabled) { model.settings(s.copy(ipv6 = it)) }
+            })
         if (s.format == WarpGenerator.Format.AWG || s.format == WarpGenerator.Format.WIRESOCK) {
             var expanded by remember { mutableStateOf(false) }
             GeneratorCard("Split tunneling") {

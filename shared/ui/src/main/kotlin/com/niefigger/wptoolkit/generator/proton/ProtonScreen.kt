@@ -10,10 +10,15 @@ import androidx.compose.foundation.lazy.items
 import com.niefigger.wptoolkit.generator.common.ConfigurationPreview
 import com.niefigger.wptoolkit.generator.common.GeneratorActions
 import com.niefigger.wptoolkit.generator.common.PaddingHeaderEditor
+import com.niefigger.wptoolkit.generator.common.NetworkEditor
+import com.niefigger.wptoolkit.generator.common.GeneratorNumberField
+import com.niefigger.wptoolkit.generator.common.AwgAdvancedEditor
+import com.niefigger.wptoolkit.generator.common.WireSockMaskingEditor
+import com.niefigger.wptoolkit.generator.common.SignatureEditor
+import com.niefigger.wptoolkit.generator.common.JunkPacketEditor
 import com.niefigger.wptoolkit.generator.common.GeneratorCard
 import com.niefigger.wptoolkit.generator.common.GeneratorChoice
 import com.niefigger.wptoolkit.generator.common.GeneratorExpandable
-import com.niefigger.wptoolkit.generator.common.GeneratorField
 import com.niefigger.wptoolkit.generator.common.GeneratorHeader
 import com.niefigger.wptoolkit.generator.common.GeneratorSectionTile
 import com.niefigger.wptoolkit.generator.common.GeneratorToggle
@@ -85,72 +90,69 @@ internal fun ProtonScreen(
         }
         GeneratorSectionTile("Advanced settings", if (advanced) "Hide advanced settings" else "Show advanced settings", Icons.Filled.Tune, !busy, advanced) { state.advanced = !advanced }
         GeneratorExpandable(advanced) {
-            GeneratorCard("Junk packets") {
-                GeneratorChoice("Preset", Conf.Junk.entries, s.junk, !busy, { change(s.copy(junk = it)) }, Icons.Filled.Description) {
-                    when (it) { Conf.Junk.LIGHT -> "Jc 3 · 1–3"; Conf.Junk.HEAVY -> "Jc 30 · 10–30"; Conf.Junk.CUSTOM -> "Custom" }
-                }
-                if (s.junk == Conf.Junk.CUSTOM) {
-                    ProtonNumber("Jc", s.jc, !busy) { change(s.copy(jc = it)) }
-                    ProtonNumber("Jmin", s.jmin, !busy) { change(s.copy(jmin = it)) }
-                    ProtonNumber("Jmax", s.jmax, !busy) { change(s.copy(jmax = it)) }
-                }
-                TextButton(onClick = { change(presets.randomJunk(s)) }, enabled = !busy) { Text("Randomize") }
-                GeneratorToggle("No junk packets", s.noJunk, !busy) { change(s.copy(noJunk = it)) }
+            val defaultJunk = if (s.format == Conf.Format.XRAY) Conf.Junk.CUSTOM else Conf.Junk.LIGHT
+            val effectiveJunk = when (s.junk) {
+                Conf.Junk.LIGHT -> listOf(3, 1, 3)
+                Conf.Junk.HEAVY -> listOf(30, 10, 30)
+                Conf.Junk.CUSTOM -> listOf(s.jc, s.jmin, s.jmax)
             }
+            JunkPacketEditor(s.noJunk, !busy,
+                onToggle = { change(s.copy(noJunk = it)) },
+                onRandomize = { change(presets.randomJunk(s)) },
+                onReset = {
+                    change(if (defaultJunk == Conf.Junk.CUSTOM)
+                        s.copy(junk = defaultJunk, jc = 5, jmin = 40, jmax = 70)
+                    else s.copy(junk = defaultJunk, jc = 128, jmin = 1279, jmax = 1280))
+                },
+                preset = {
+                    GeneratorChoice("Preset", Conf.Junk.entries, s.junk, !busy, { change(s.copy(junk = it)) }, Icons.Filled.Description) {
+                        when (it) { Conf.Junk.LIGHT -> "Jc 3 · 1–3"; Conf.Junk.HEAVY -> "Jc 30 · 10–30"; Conf.Junk.CUSTOM -> "Custom" }
+                    }
+                }) { label ->
+                    val index = listOf("Jc", "Jmin", "Jmax").indexOf(label)
+                    GeneratorNumberField(label, effectiveJunk[index], !busy && s.junk == Conf.Junk.CUSTOM) { value ->
+                        change(when (index) {
+                            0 -> s.copy(jc = value)
+                            1 -> s.copy(jmin = value)
+                            else -> s.copy(jmax = value)
+                        })
+                    }
+                }
             if (s.format != Conf.Format.XRAY) {
                 PaddingHeaderEditor(s.paddingHeaders, !busy, preserveSource = true) {
                     change(s.copy(paddingHeaders = it))
                 }
             }
             if (s.format == Conf.Format.WIRESOCK) {
-                GeneratorCard("Protocol masking") {
-                    GeneratorField("Id (domain)", s.wsDomain, !busy) { change(s.copy(wsDomain = it)) }
-                    GeneratorChoice("Ip", listOf("quic", "dns"), s.wsIp, !busy, { change(s.copy(wsIp = it)) }, Icons.Filled.Description)
-                    GeneratorChoice("Ib", listOf("chrome", "firefox", "curl"), s.wsBrowser, !busy, { change(s.copy(wsBrowser = it)) }, Icons.Filled.Description)
-                    TextButton(onClick = { change(presets.randomWireSock(s)) }, enabled = !busy) { Text("Random domain") }
-                }
-            } else {
-                GeneratorCard("Protocol masking (I1–I5)") {
-                    s.i.take(if (s.format == Conf.Format.XRAY) 1 else 5).forEachIndexed { index, value ->
-                        GeneratorField("I${index + 1}", value, !busy, false) { v ->
-                            change(s.copy(i = s.i.toMutableList().apply { set(index, v) }))
-                        }
+                WireSockMaskingEditor(s.wsDomain, s.wsIp, s.wsBrowser, !busy,
+                    listOf("quic", "dns"), listOf("chrome", "firefox", "curl"),
+                    { change(s.copy(wsDomain = it)) }, { change(s.copy(wsIp = it)) },
+                    { change(s.copy(wsBrowser = it)) }) {
+                        TextButton(onClick = { change(presets.randomWireSock(s)) }, enabled = !busy) { Text("Random domain") }
                     }
-                    Text("Empty signature fields use the source values; if I1 is absent, the bundled packet is used.", style = MaterialTheme.typography.bodySmall)
-                    GeneratorActions {
+            } else {
+                SignatureEditor(s.i, s.format == Conf.Format.XRAY, !busy,
+                    "Empty fields preserve the source; if I1 is absent, the bundled packet is used.",
+                    { change(s.copy(i = it)) }) {
                         TextButton(onClick = { change(presets.randomI1(s)) }, enabled = !busy) { Text("Randomize") }
                         TextButton(onClick = { domainDialog = true }, enabled = !busy) { Text("From domain") }
                     }
-                }
             }
             if (s.format != Conf.Format.XRAY) {
-                GeneratorCard("Advanced obfuscation") {
-                    if (s.format == Conf.Format.WIRESOCK) {
-                        Text("AWG 3.x options require a compatible WireSock version.", style = MaterialTheme.typography.bodySmall)
+                AwgAdvancedEditor(s.awg3, s.ranges, !busy,
+                    { change(s.copy(awg3 = it)) }, { change(s.copy(ranges = it)) },
+                    onRandomize = { change(presets.randomAwg3(s)) },
+                    note = if (s.format == Conf.Format.WIRESOCK) "AWG 3.x options require a compatible WireSock version." else null) {
+                        GeneratorToggle("AWG 3.1 — Disable cookies", s.awg31, !busy) { change(s.copy(awg31 = it)) }
                     }
-                    GeneratorToggle("AWG 3.0", s.awg3, !busy) { change(s.copy(awg3 = it)) }
-                    if (s.awg3) {
-                        Conf.rangeKeys.forEach { key ->
-                            GeneratorField(key, s.ranges[key].orEmpty(), !busy) { change(s.copy(ranges = s.ranges + (key to it))) }
-                        }
-                        TextButton(onClick = { change(presets.randomAwg3(s)) }, enabled = !busy) { Text("Randomize") }
-                    }
-                    GeneratorToggle("AWG 3.1 — Disable cookies", s.awg31, !busy) { change(s.copy(awg31 = it)) }
-                }
             }
-            GeneratorCard("Network") {
-                GeneratorToggle("Preserve original MTU", s.mtu == null, !busy) {
-                    change(s.copy(mtu = if (it) null else 1420))
-                }
-                s.mtu?.let { ProtonNumber("MTU", it, !busy) { n -> change(s.copy(mtu = n)) } }
-                GeneratorToggle("Preserve original keepalive", s.keepalive == null, !busy) {
-                    change(s.copy(keepalive = if (it) null else 25))
-                }
-                s.keepalive?.let {
-                    ProtonNumber("Keepalive (seconds, 0 = off)", it, !busy) { n -> change(s.copy(keepalive = n)) }
-                }
-                if (s.format == Conf.Format.AWG || s.format == Conf.Format.WIRESOCK)
+            NetworkEditor(s.mtu, s.keepalive, !busy, preserveSource = true,
+                onMtu = { change(s.copy(mtu = it)) },
+                onKeepalive = { change(s.copy(keepalive = it)) })
+            if (s.format == Conf.Format.AWG || s.format == Conf.Format.WIRESOCK) {
+                GeneratorCard("Split tunneling") {
                     GeneratorToggle("Exclude LAN", s.excludeLan, !busy) { change(presets.excludeLan(s, it)) }
+                }
             }
         }
         Button(enabled = !busy && sources.isNotEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), onClick = {
@@ -267,10 +269,6 @@ private fun ProtonResults(
     }
 }
 
-@Composable private fun ProtonNumber(label: String, value: Int, enabled: Boolean, change: (Int) -> Unit) {
-    var draft by remember(value) { mutableStateOf(value.toString()) }
-    GeneratorField(label, draft, enabled) { text -> if (text.all { it.isDigit() }) { draft = text; text.toIntOrNull()?.let(change) } }
-}
 @Composable private fun ProtonTextDialog(title: String, label: String, multiline: Boolean, dismiss: () -> Unit, submit: (String) -> Unit) {
     var value by remember { mutableStateOf("") }
     AlertDialog(onDismissRequest = dismiss, title = { Text(title) }, text = {
