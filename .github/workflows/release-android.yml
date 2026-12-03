@@ -4,8 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Tag (e.g. android-v1.0)'
+        description: 'Version (e.g. 1.0 or 1.0.1)'
         required: true
+        default: '1.0'
         type: string
 
 permissions:
@@ -18,22 +19,29 @@ concurrency:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - uses: actions/checkout@v5
       - name: Validate release tag
+        id: tag
         env:
-          RELEASE_VERSION: ${{ inputs.version }}
+          VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
           if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
             echo "::error::Stable releases must be built from main. Use Preview for audit branches."
             exit 1
           fi
+          RELEASE_VERSION="android-v$VERSION"
+          export RELEASE_VERSION
           python3 tools/version.py --platform android --release --json
-          if [[ -n "$(git ls-remote --tags origin "refs/tags/$RELEASE_VERSION")" ]]; then
+          existing=$(git ls-remote --tags origin "refs/tags/$RELEASE_VERSION")
+          if [[ -n "$existing" ]]; then
             echo "::error::Tag already exists; choose a new version"
             exit 1
           fi
+          printf 'tag=%s\n' "$RELEASE_VERSION" >> "$GITHUB_OUTPUT"
 
   build:
     needs: validate
@@ -41,14 +49,14 @@ jobs:
     with:
       platform: android
       release: true
-      version: ${{ inputs.version }}
+      version: ${{ needs.validate.outputs.tag }}
     secrets:
       KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
       KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
       ALIAS_PASS: ${{ secrets.ALIAS_PASS }}
 
   publish:
-    needs: build
+    needs: [validate, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -61,12 +69,13 @@ jobs:
       - name: Publish Android release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.version }}
+          TAG: ${{ needs.validate.outputs.tag }}
         run: |
           set -euo pipefail
           export RELEASE_VERSION="$TAG"
           python3 tools/version.py --platform android --release --json
-          if [[ -n "$(git ls-remote --tags origin "refs/tags/$TAG")" ]]; then
+          existing=$(git ls-remote --tags origin "refs/tags/$TAG")
+          if [[ -n "$existing" ]]; then
             echo "::error::Tag already exists"
             exit 1
           fi
