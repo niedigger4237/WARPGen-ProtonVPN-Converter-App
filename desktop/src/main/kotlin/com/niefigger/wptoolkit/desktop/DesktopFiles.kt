@@ -18,7 +18,8 @@ import kotlinx.coroutines.withContext
 internal class DesktopFiles(
     private val window: Component,
     private val scope: CoroutineScope,
-    private val onSources: (List<ProtonParser.Source>) -> Unit,
+    private val sourceRevision: () -> Long,
+    private val onSources: (Long, List<ProtonParser.Source>) -> Boolean,
     private val notify: (String) -> Unit
 ) {
     private var dialogOpen = false
@@ -52,6 +53,7 @@ internal class DesktopFiles(
     }
 
     fun pick() = choose { owner ->
+        val revision = sourceRevision()
         val files = withContext(Dispatchers.IO) { WindowsFileDialogs.open(owner) }
         if (files.isEmpty()) return@choose
         val loaded = withContext(Dispatchers.IO) {
@@ -63,7 +65,10 @@ internal class DesktopFiles(
                 ProtonParser.Source(file.name, text)
             }.getOrNull() }
         }
-        if (loaded.isNotEmpty()) onSources(loaded)
+        if (loaded.isNotEmpty() && !onSources(revision, loaded)) {
+            notify("Import discarded because configurations changed")
+            return@choose
+        }
         notify("Loaded ${loaded.size} of ${files.size} files")
     }
 

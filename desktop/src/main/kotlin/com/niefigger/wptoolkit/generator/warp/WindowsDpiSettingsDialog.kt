@@ -92,6 +92,9 @@ internal fun WindowsDpiSettingsDialog(store: WindowsDpiSettings, dismiss: () -> 
                     httpMode = WindowsDpiTls.HttpMode.HTTP_1_1
                     timeout = settings.timeout.toString()
                     forgetOnSave = true
+                    search = ""
+                    editing = null
+                    saveError = null
                     confirmReset = false
                 }) { Text("Reset") }
             },

@@ -49,6 +49,7 @@ class ConverterActivity : ComponentActivity() {
         internal var proton: ProtonScreenState? = null
         internal var pending: List<Pair<String, String>> = emptyList()
         internal var importing = false
+        internal var pendingImportRevision: Long? = null
         internal var saving = false
 
         override fun onCleared() {
@@ -56,6 +57,7 @@ class ConverterActivity : ComponentActivity() {
             proton = null
             pending = emptyList()
             importing = false
+            pendingImportRevision = null
             saving = false
             super.onCleared()
         }
@@ -81,8 +83,21 @@ class ConverterActivity : ComponentActivity() {
     private fun share(text: String) {
         startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share configuration"))
     }
+    private fun pickSources() {
+        if (files.importing || files.pendingImportRevision != null) return
+        files.pendingImportRevision = proton.sourceRevision
+        try {
+            pick.launch(arrayOf("*/*"))
+        } catch (_: Exception) {
+            files.pendingImportRevision = null
+            notify("Unable to open file picker")
+        }
+    }
+
     private val pick = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty() && !files.importing) lifecycleScope.launch {
+        val revision = files.pendingImportRevision
+        files.pendingImportRevision = null
+        if (revision != null && uris.isNotEmpty() && !files.importing) lifecycleScope.launch {
             files.importing = true
             try {
             val loaded = withContext(Dispatchers.IO) {
@@ -100,8 +115,11 @@ class ConverterActivity : ComponentActivity() {
                     } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                 }
             }
-            if (loaded.isNotEmpty()) proton.updateSources(loaded)
-            notify("Loaded ${loaded.size} configuration(s), skipped/failed: ${uris.size - loaded.size}")
+            if (loaded.isNotEmpty() && !proton.publishImport(revision, loaded)) {
+                notify("Import discarded because configurations changed")
+            } else {
+                notify("Loaded ${loaded.size} configuration(s), skipped/failed: ${uris.size - loaded.size}")
+            }
             } finally {
                 files.importing = false
             }
@@ -198,7 +216,7 @@ class ConverterActivity : ComponentActivity() {
                                 stateHolder.SaveableStateProvider(tab) {
                                     if (tab == 0) WarpScreen(warp, ::copy, { saveOutputs(listOf(it.fileName to it.text)) }, ::share, dpiSettings = { dismiss -> WarpDpiSettingsDialog(dismiss) })
                                     else ProtonScreen(presets, proton,
-                                        onPick = { if (!files.importing) pick.launch(arrayOf("*/*")) }, onCopy = ::copy,
+                                        onPick = ::pickSources, onCopy = ::copy,
                                         onSave = { outputs -> saveOutputs(outputs.map { it.fileName to it.text }) }, onImport = ::share)
                                 }
                             }

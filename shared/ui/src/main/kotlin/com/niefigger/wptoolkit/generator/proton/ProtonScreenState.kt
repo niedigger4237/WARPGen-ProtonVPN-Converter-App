@@ -17,6 +17,8 @@ internal class ProtonScreenState(initial: ProtonConfExporter.Options) {
         private set
     var revision = 0L
         private set
+    var sourceRevision = 0L
+        private set
 
     private fun invalidate() {
         revision++
@@ -32,10 +34,19 @@ internal class ProtonScreenState(initial: ProtonConfExporter.Options) {
     fun updateSources(next: List<ProtonParser.Source>) {
         if (sources == next) return
         sources = next.toList()
+        sourceRevision++
         invalidate()
     }
 
+    /** Reject imports completed after a reset or another source edit. */
+    fun publishImport(expectedRevision: Long, next: List<ProtonParser.Source>): Boolean {
+        if (sourceRevision != expectedRevision) return false
+        updateSources(next)
+        return true
+    }
+
     fun reset() {
+        sourceRevision++
         sources = emptyList()
         invalidate()
     }

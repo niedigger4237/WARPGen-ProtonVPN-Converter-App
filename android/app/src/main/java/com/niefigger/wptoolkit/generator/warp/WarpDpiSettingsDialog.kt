@@ -46,6 +46,9 @@ internal fun WarpDpiSettingsDialog(dismiss: () -> Unit) {
                 StrategyToggle("Remember successful strategy", settings.rememberSuccessful) {
                     settings = settings.copy(rememberSuccessful = it)
                 }
+                TextButton(onClick = { forgetOnSave = true }, enabled = !forgetOnSave) {
+                    Text(if (forgetOnSave) "History will be cleared on save" else "Clear strategy history on save")
+                }
                 DpiStrategyEditor(settingsState, imported, search, { search = it }, { editing = it })
                 TextButton(onClick = { confirmReset = true }) { Text("Reset to defaults") }
             }
@@ -72,6 +75,9 @@ internal fun WarpDpiSettingsDialog(dismiss: () -> Unit) {
                     settings = DpiStrategyCatalog.Settings()
                     timeout = settings.timeout.toString()
                     forgetOnSave = true
+                    search = ""
+                    editing = null
+                    saveError = null
                     confirmReset = false
                 }) { Text("Reset") }
             },

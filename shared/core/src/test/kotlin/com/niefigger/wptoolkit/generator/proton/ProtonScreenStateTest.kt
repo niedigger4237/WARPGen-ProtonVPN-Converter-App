@@ -37,4 +37,25 @@ class ProtonScreenStateTest {
         state.publish(next, batch)
         assertNull(state.result)
     }
+
+    @Test fun resetRejectsLateImportEvenIfSourcesWereEmpty() {
+        val state = ProtonScreenState(ProtonConfExporter.Options())
+        val revision = state.sourceRevision
+        val loaded = listOf(ProtonParser.Source("test.conf", "test"))
+        state.reset()
+        assertFalse(state.publishImport(revision, loaded))
+        assertTrue(state.sources.isEmpty())
+        assertTrue(state.publishImport(state.sourceRevision, loaded))
+        assertEquals(loaded, state.sources)
+    }
+
+    @Test fun sourceEditsInvalidateImportButOptionChangesDoNot() {
+        val state = ProtonScreenState(ProtonConfExporter.Options())
+        val revision = state.sourceRevision
+        state.change(state.options.copy(noJunk = true))
+        val first = listOf(ProtonParser.Source("first.conf", "first"))
+        assertTrue(state.publishImport(revision, first))
+        assertFalse(state.publishImport(revision, listOf(ProtonParser.Source("old.conf", "old"))))
+        assertEquals(first, state.sources)
+    }
 }
