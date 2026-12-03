@@ -59,7 +59,7 @@ internal fun ProtonScreen(
     val batch = state.result
     val reset = state::reset
     if (batch != null && batch.outputs.isNotEmpty()) {
-        ProtonResults(batch, s.format, onCopy, onSave, onImport, reset)
+        ProtonResults(batch, s.format, onCopy, onSave, onImport, state::editConfiguration, reset)
     } else {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -118,7 +118,7 @@ internal fun ProtonScreen(
                         })
                     }
                 }
-            if (s.format != Conf.Format.XRAY) {
+            if (!s.noJunk && s.format != Conf.Format.XRAY) {
                 PaddingHeaderEditor(s.paddingHeaders, !busy, preserveSource = true) {
                     change(s.copy(paddingHeaders = it))
                 }
@@ -216,6 +216,7 @@ private fun ProtonResults(
     onCopy: (String) -> Unit,
     onSave: (List<Conf.Output>) -> Unit,
     onImport: (String) -> Unit,
+    editConfiguration: () -> Unit,
     reset: () -> Unit
 ) {
     LazyColumn(
@@ -258,6 +259,11 @@ private fun ProtonResults(
                     if (format == Conf.Format.AWG || format == Conf.Format.WIRESOCK)
                         FilledTonalButton(onClick = { onImport(output.text) }) { Icon(Icons.AutoMirrored.Filled.Input, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Share") }
                 }
+            }
+        }
+        item(key = "edit") {
+            OutlinedButton(onClick = editConfiguration, modifier = Modifier.fillMaxWidth()) {
+                Text("Edit configuration")
             }
         }
         item(key = "reset") {

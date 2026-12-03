@@ -45,6 +45,12 @@ internal class ProtonScreenState(initial: ProtonConfExporter.Options) {
         return true
     }
 
+    /** Return to the editor without discarding imported files or options. */
+    fun editConfiguration() {
+        advanced = true
+        invalidate()
+    }
+
     fun reset() {
         sourceRevision++
         sources = emptyList()

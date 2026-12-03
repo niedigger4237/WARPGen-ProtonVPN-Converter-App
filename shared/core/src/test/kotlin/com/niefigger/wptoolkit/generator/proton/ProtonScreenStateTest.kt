@@ -58,4 +58,27 @@ class ProtonScreenStateTest {
         assertFalse(state.publishImport(revision, listOf(ProtonParser.Source("old.conf", "old"))))
         assertEquals(first, state.sources)
     }
+
+    @Test fun editConfigurationKeepsSourcesAndOptionsAndRejectsStaleResult() {
+        val state = ProtonScreenState(ProtonConfExporter.Options(noJunk = true,
+            paddingHeaders = mapOf("s1" to "12", "h1" to "100-199")))
+        val sources = listOf(ProtonParser.Source("test.conf", "test"))
+        state.updateSources(sources)
+        val options = state.options
+        val sourceRevision = state.sourceRevision
+        val revision = state.beginConversion()
+        val batch = ProtonStructuredExporter.Batch(listOf(ProtonConfExporter.Output("test.conf", "output")), emptyList())
+        state.publish(revision, batch)
+        state.editConfiguration()
+        assertNull(state.result)
+        assertNull(state.error)
+        assertTrue(state.advanced)
+        assertEquals(sources, state.sources)
+        assertEquals(options, state.options)
+        assertEquals(sourceRevision, state.sourceRevision)
+        state.publish(revision, batch)
+        assertNull(state.result)
+        state.publish(state.beginConversion(), batch)
+        assertSame(batch, state.result)
+    }
 }

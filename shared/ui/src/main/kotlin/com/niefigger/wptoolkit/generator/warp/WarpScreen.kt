@@ -103,7 +103,7 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                     model.settings(s.copy(junkOverrides = s.junkOverrides + (key to it)))
                 }
             }
-        if (s.format != WarpGenerator.Format.XRAY) {
+        if (!s.noJunk && s.format != WarpGenerator.Format.XRAY) {
             PaddingHeaderEditor(s.paddingHeaders, enabled, preserveSource = false) {
                 model.settings(s.copy(paddingHeaders = it))
             }

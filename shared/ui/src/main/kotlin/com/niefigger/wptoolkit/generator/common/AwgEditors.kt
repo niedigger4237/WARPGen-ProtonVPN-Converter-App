@@ -13,8 +13,11 @@ internal fun JunkPacketEditor(noJunk: Boolean, enabled: Boolean, onToggle: (Bool
                               preset: @Composable () -> Unit = {},
                               fields: @Composable (String) -> Unit) {
     GeneratorCard("Junk packets") {
-        GeneratorToggle("No junk packets", noJunk, enabled, onToggle)
-        if (!noJunk) {
+        GeneratorToggle("AWG 1.0", noJunk, enabled, onToggle)
+        if (noJunk) {
+            Text("Jc, Jmin, Jmax, S1–S4 and H1–H4 are omitted from the output.",
+                style = MaterialTheme.typography.bodySmall)
+        } else {
             preset()
             listOf("Jc", "Jmin", "Jmax").forEach { fields(it) }
             GeneratorActions {
