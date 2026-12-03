@@ -1,6 +1,7 @@
 package com.niefigger.wptoolkit.generator.warp
 
 import com.niefigger.wptoolkit.generator.common.QuicI1Generator
+import com.niefigger.wptoolkit.generator.proton.ProtonAwgValidation
 
 /** Stateless configuration rendering; account and seed are owned by the caller. */
 internal class WarpGenerator(readAsset: (String) -> String) {
@@ -25,11 +26,17 @@ internal class WarpGenerator(readAsset: (String) -> String) {
         val randomTrailers: Boolean = false,
         val disableCookies: Boolean = true,
         val wireSockIp: String = "QUIC",
-        val wireSockIb: String = "Chrome"
+        val wireSockIb: String = "Chrome",
+        val junkOverrides: Map<String, String> = emptyMap(),
+        val paddingHeaders: Map<String, String> = emptyMap(),
+        val i: List<String> = List(5) { "" }
     )
 
     fun validate(s: Settings) {
         WarpConfigValidation.network(s.mtu, s.keepalive, s.ipv6)
+        if (!s.noJunk) WarpConfigValidation.junk(s.junkOverrides, s.format == Format.XRAY, s.format == Format.WIRESOCK)
+        if (s.format != Format.XRAY) ProtonAwgValidation.paddingHeaders(s.paddingHeaders)
+        if (s.format != Format.WIRESOCK) WarpConfigValidation.signatures(s.i, s.format == Format.XRAY)
         require(presets.dns.any { it.id == s.dnsId }) { "Unknown DNS preset" }
         if (s.endpointMode == WarpPresets.EndpointMode.CUSTOM && s.customEndpoint.isNotBlank()) {
             WarpConfigValidation.endpoint(s.customEndpoint)
@@ -71,7 +78,8 @@ internal class WarpGenerator(readAsset: (String) -> String) {
             else presets.allowedIps(s.ipv6, false, emptySet()),
             ipv6 = s.ipv6, mtu = s.mtu, keepalive = s.keepalive,
             noJunk = s.noJunk, awg3 = if (s.awg3Enabled && (s.format == Format.AWG || s.format == Format.CLASH)) WarpConfigValidation.ranges(s.awg3) else emptyMap(),
-            randomTrailers = awg31 && s.randomTrailers, disableCookies = awg31 && s.disableCookies
+            randomTrailers = awg31 && s.randomTrailers, disableCookies = awg31 && s.disableCookies,
+            junkOverrides = s.junkOverrides, paddingHeaders = s.paddingHeaders, i = s.i
         )
         return when (s.format) {
             Format.AWG -> {
@@ -85,8 +93,10 @@ internal class WarpGenerator(readAsset: (String) -> String) {
                 domain, s.wireSockIp, s.wireSockIb)
             Format.CLASH -> WarpStructuredExporter.clash(account, options, seed.number, presets.clash)
             Format.XRAY -> WarpStructuredExporter.xray(account, options, seed.number,
-                if (s.domain.isBlank()) seed.xray
-                else QuicI1Generator.generate(domain).removePrefix("<b 0x").removeSuffix(">"))
+                WarpConfigValidation.signatures(s.i, xray = true).first().ifBlank {
+                    if (s.domain.isBlank()) seed.xray
+                    else QuicI1Generator.generate(domain).removePrefix("<b 0x").removeSuffix(">")
+                })
         }
     }
 }

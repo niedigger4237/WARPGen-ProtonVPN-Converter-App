@@ -25,7 +25,8 @@ internal object ProtonConfExporter {
         val awg3: Boolean = false,
         val awg31: Boolean = false,
         val ranges: Map<String, String> = emptyMap(),
-        val excludeLan: Boolean = false
+        val excludeLan: Boolean = false,
+        val paddingHeaders: Map<String, String> = emptyMap()
     )
     data class Output(val fileName: String, val text: String) {
         override fun toString() = "Output(redacted)"
@@ -62,7 +63,7 @@ internal object ProtonConfExporter {
             result["jmax"] = max.toString()
         }
         // Junk and signature packets are client-side choices; padding/header
-        // settings must match the server, so keep them from the source.
+        // settings must match the server; preserve source unless explicitly overridden.
         require(p.awg["headerprotectionkey"].isNullOrBlank()) {
             "Source HeaderProtectionKey is not supported by this converter"
         }
@@ -70,20 +71,8 @@ internal object ProtonConfExporter {
             p.awg["randomtrailers"]?.lowercase(java.util.Locale.ROOT) in listOf("off", "false", "0")) {
             "Source RandomTrailers requires matching server support and cannot be converted"
         }
-        for (n in 1..4) {
-            result["s$n"] = ProtonAwgValidation.padding(p.awg["s$n"] ?: "0", "S$n")
-        }
-        val headers = (1..4).map { n ->
-            ProtonAwgValidation.header(p.awg["h$n"] ?: n.toString(), "H$n")
-        }
-        for (i in headers.indices) for (j in i + 1 until headers.size) {
-            require(headers[i].last < headers[j].first || headers[j].last < headers[i].first) {
-                "H1-H4 header ranges must not overlap"
-            }
-        }
-        headers.forEachIndexed { i, h ->
-            result["h${i + 1}"] = if (h.first == h.last) h.first.toString() else "${h.first}-${h.last}"
-        }
+        result.putAll(ProtonAwgValidation.paddingHeaders(
+            if (o.format == Format.XRAY) emptyMap() else o.paddingHeaders, p.awg))
         if (o.format == Format.WIRESOCK && !o.noJunk) {
             require(min in 0..1280 && max in 0..1280) { "WireSock junk sizes must be between 0 and 1280" }
         }

@@ -23,6 +23,27 @@ internal object ProtonAwgValidation {
         return numbers.first()..numbers.last()
     }
 
+    val paddingHeaderKeys = (1..4).map { "s$it" } + (1..4).map { "h$it" }
+
+    /** Empty overrides keep source values (or standard WireGuard defaults). */
+    fun paddingHeaders(overrides: Map<String, String>, source: Map<String, String> = emptyMap()): Map<String, String> {
+        require(overrides.keys.all { it in paddingHeaderKeys }) { "Unknown padding/header field" }
+        fun value(key: String, fallback: String) =
+            overrides[key]?.trim().orEmpty().ifEmpty { source[key] ?: fallback }
+        val result = linkedMapOf<String, String>()
+        for (n in 1..4) result["s$n"] = padding(value("s$n", "0"), "S$n")
+        val headers = (1..4).map { n -> header(value("h$n", n.toString()), "H$n") }
+        for (i in headers.indices) for (j in i + 1 until headers.size) {
+            require(headers[i].last < headers[j].first || headers[j].last < headers[i].first) {
+                "H1-H4 header ranges must not overlap"
+            }
+        }
+        headers.forEachIndexed { i, h ->
+            result["h${i + 1}"] = if (h.first == h.last) h.first.toString() else "${h.first}-${h.last}"
+        }
+        return result
+    }
+
     fun signature(value: String, field: String): String {
         val text = value.trim()
         require(text.isNotEmpty() && text.length <= 400000 && text.none { it.isISOControl() }) {

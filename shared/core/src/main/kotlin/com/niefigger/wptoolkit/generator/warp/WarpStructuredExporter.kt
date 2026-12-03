@@ -1,6 +1,7 @@
 package com.niefigger.wptoolkit.generator.warp
 
 import org.json.JSONArray
+import com.niefigger.wptoolkit.generator.proton.ProtonAwgValidation
 import org.json.JSONObject
 
 internal object WarpStructuredExporter {
@@ -24,6 +25,9 @@ internal object WarpStructuredExporter {
         require(number in 10..99 && presets.size == 3)
         WarpConfigValidation.network(o.mtu, o.keepalive, o.ipv6)
         val validatedRanges = WarpConfigValidation.ranges(o.awg3)
+        val headers = ProtonAwgValidation.paddingHeaders(o.paddingHeaders)
+        val signatures = WarpConfigValidation.signatures(o.i)
+        val junk = if (o.noJunk) emptyMap() else WarpConfigValidation.junk(o.junkOverrides)
         val names = presets.indices.map { "Стандартный ${it + 1}" }
         val endpoint = WarpConfigValidation.endpoint(o.endpoint)
         val server = endpoint.substringBeforeLast(':').removeSurrounding("[", "]")
@@ -51,12 +55,14 @@ internal object WarpStructuredExporter {
                 appendLine("  port: $port")
                 appendLine("  amnezia-wg-option:")
                 appendLine("   version: 3")
-                if (!o.noJunk) {
-                    appendLine("   jc: 4")
-                    appendLine("   jmin: 40")
-                    appendLine("   jmax: 70")
+                junk.forEach { (key, value) -> appendLine("   $key: $value") }
+                if (o.paddingHeaders.values.any { it.isNotBlank() }) headers.forEach { (key, value) ->
+                    appendLine("   $key: ${if ('-' in value) quote(value) else value}")
                 }
-                packets.forEachIndexed { k, packet -> appendLine("   i${k + 1}: ${quote(packet)}") }
+                signatures.forEachIndexed { k, custom ->
+                    val packet = custom.ifBlank { packets.getOrNull(k).orEmpty() }
+                    if (packet.isNotBlank()) appendLine("   i${k + 1}: ${quote(packet)}")
+                }
                 ranges.forEach { (key, yaml) ->
                     validatedRanges[key]?.let { appendLine("   $yaml: $it") }
                 }
@@ -88,7 +94,12 @@ internal object WarpStructuredExporter {
         val addresses = arr(a.ipv4.substringBefore('/') + "/32")
         if (o.ipv6) addresses.put(a.ipv6.substringBefore('/') + "/128")
         val noises = arr(obj("delay" to "1-2", "packet" to hex, "type" to "hex"))
-        if (!o.noJunk) repeat(8) { noises.put(obj("delay" to "1-3", "packet" to "23-911", "type" to "rand")) }
+        if (!o.noJunk) {
+            val junk = WarpConfigValidation.junk(o.junkOverrides, xray = true)
+            repeat(junk.getValue("jc").toInt()) {
+                noises.put(obj("delay" to "1-3", "packet" to "${junk.getValue("jmin")}-${junk.getValue("jmax")}", "type" to "rand"))
+            }
+        }
         fun inbound(protocol: String, port: Int, settings: JSONObject) = obj(
             "listen" to "127.0.0.1", "port" to port, "protocol" to protocol,
             "settings" to settings, "sniffing" to obj("destOverride" to arr("http", "tls"), "enabled" to true),

@@ -1,6 +1,7 @@
 package com.niefigger.wptoolkit.generator.warp
 
 import okhttp3.HttpUrl
+import com.niefigger.wptoolkit.generator.proton.ProtonAwgValidation
 import java.net.IDN
 
 /** Local validation only: no DNS or Cloudflare requests. */
@@ -12,6 +13,35 @@ internal object WarpConfigValidation {
         val minimum = if (ipv6) 1280 else 576
         require(mtu in minimum..65535) { "MTU must be between $minimum and 65535" }
         require(keepalive == null || keepalive in 0..65535) { "Keepalive must be between 0 and 65535 seconds" }
+    }
+
+    val junkKeys = listOf("jc", "jmin", "jmax")
+
+    fun junk(overrides: Map<String, String>, xray: Boolean = false, wireSock: Boolean = false): Map<String, String> {
+        require(overrides.keys.all { it in junkKeys }) { "Unknown junk field" }
+        val defaults = if (xray) listOf(8, 23, 911) else listOf(4, 40, 70)
+        val values = junkKeys.mapIndexed { i, key ->
+            val raw = overrides[key]?.trim().orEmpty()
+            if (raw.isEmpty()) defaults[i] else {
+                require(raw.matches(Regex("[0-9]{1,5}"))) { "Invalid $key" }
+                raw.toInt()
+            }
+        }
+        val limit = if (wireSock) 1280 else 65535
+        require(values[0] in 0..128) { "Jc must be between 0 and 128" }
+        require(values[1] in 0..limit && values[2] in values[1]..limit) {
+            "Jmin and Jmax must be ordered and between 0 and $limit"
+        }
+        return junkKeys.zip(values.map { it.toString() }).toMap()
+    }
+
+    fun signatures(values: List<String>, xray: Boolean = false): List<String> {
+        require(values.size == 5) { "Expected five signature fields" }
+        return values.mapIndexed { i, value ->
+            if (value.isBlank() || (xray && i > 0)) ""
+            else if (xray) ProtonAwgValidation.staticHex(value)
+            else ProtonAwgValidation.signature(value, "I${i + 1}")
+        }
     }
 
     fun domain(value: String): String {
