@@ -10,6 +10,7 @@ import android.os.Build
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -21,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -132,13 +134,19 @@ class ConverterActivity : ComponentActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The root surface paints behind system bars; existing inset padding
+        // keeps controls clear of the status/navigation bars and keyboard.
+        enableEdgeToEdge()
         setContent {
             var tab by rememberSaveable { mutableStateOf(0) }
             val dark = isSystemInDarkTheme()
             val context = LocalContext.current
-            val colors = if (Build.VERSION.SDK_INT >= 31) {
-                if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            } else if (dark) darkColorScheme() else lightColorScheme()
+            val configuration = LocalConfiguration.current
+            val colors = remember(context, dark, configuration) {
+                if (Build.VERSION.SDK_INT >= 31) {
+                    if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+                } else if (dark) darkColorScheme() else lightColorScheme()
+            }
             MaterialTheme(colorScheme = colors) {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {

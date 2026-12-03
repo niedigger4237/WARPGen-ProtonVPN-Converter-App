@@ -2,6 +2,7 @@ package com.niefigger.wptoolkit.generator.common
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
@@ -17,7 +18,12 @@ import androidx.compose.ui.unit.dp
 internal fun ConfigurationPreview(text: String) {
     val preview = remember(text) { PreviewText.prefix(text) }
     Column {
-        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface
+        ) {
             Text(preview, Modifier.padding(12.dp).horizontalScroll(rememberScrollState()),
                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), softWrap = false)
         }

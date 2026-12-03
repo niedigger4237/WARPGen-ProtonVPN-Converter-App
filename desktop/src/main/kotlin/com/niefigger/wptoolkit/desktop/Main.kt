@@ -56,7 +56,8 @@ private fun launchApplication() = application {
         var message by remember { mutableStateOf("") }
         val dark = isSystemInDarkTheme()
         val files = remember(window, scope) { DesktopFiles(window, scope, { proton.updateSources(it) }, { message = it }) }
-        MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
+        val colors = remember(dark) { if (dark) darkColorScheme() else lightColorScheme() }
+        MaterialTheme(colorScheme = colors) {
             Surface(Modifier.fillMaxSize()) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val compact = maxWidth < 720.dp
