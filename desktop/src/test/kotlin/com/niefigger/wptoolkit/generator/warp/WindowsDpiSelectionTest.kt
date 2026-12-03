@@ -124,4 +124,46 @@ class WindowsDpiSelectionTest {
             directory.toFile().deleteRecursively()
         }
     }
+
+    @Test fun corruptSettingsAreNotOverwrittenByAutomaticHistory() {
+        val directory = java.nio.file.Files.createTempDirectory("warp-corrupt-settings")
+        try {
+            val file = directory.resolve("warp-dpi.json")
+            val broken = "{broken"
+            java.nio.file.Files.writeString(file, broken)
+            val store = WindowsDpiSettings(directory) { "" }
+            val settings = store.settings()
+            assertEquals(DpiStrategyCatalog.Settings(), settings)
+            val strategy = store.available(settings).first { it.id == "tlsrec" }
+            val tls = store.tlsMode()
+            val http = store.httpMode()
+            assertFalse(store.recordFailure(strategy, settings, tls, http))
+            store.recordSuccess(DpiStrategySelector.Match(strategy, 1), settings, tls, http)
+            assertEquals(broken, java.nio.file.Files.readString(file))
+            store.save(settings.copy(timeout = 15))
+            assertEquals(15, store.settings().timeout)
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun oversizedSettingsAreRejectedAndCanBeExplicitlyReplaced() {
+        val directory = java.nio.file.Files.createTempDirectory("warp-large-settings")
+        try {
+            val file = directory.resolve("warp-dpi.json")
+            val oversized = "{\"timeout\":42,\"extra\":\"" +
+                "x".repeat(WindowsDpiSettings.MAX_SETTINGS_BYTES) + "\"}"
+            java.nio.file.Files.writeString(file, oversized)
+            val store = WindowsDpiSettings(directory) { "" }
+            val settings = store.settings()
+            assertEquals(6, settings.timeout)
+            val strategy = store.available(settings).first { it.id == "tlsrec" }
+            assertFalse(store.recordFailure(strategy, settings, store.tlsMode(), store.httpMode()))
+            assertEquals(oversized.length.toLong(), java.nio.file.Files.size(file))
+            store.save(settings.copy(timeout = 12))
+            assertEquals(12, store.settings().timeout)
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
 }

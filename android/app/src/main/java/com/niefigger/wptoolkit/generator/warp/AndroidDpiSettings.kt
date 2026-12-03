@@ -21,14 +21,16 @@ internal object AndroidDpiSettings {
         context.getSharedPreferences("warp_dpi", Context.MODE_PRIVATE)
 
     fun settings(context: Context): Settings {
-        val p = prefs(context)
-        val array = runCatching { JSONArray(p.getString("custom", "[]") ?: "[]") }.getOrNull()
+        val p = prefs(context).all
+        val array = (p["custom"] as? String)?.let { raw ->
+            runCatching { JSONArray(raw) }.getOrNull()
+        }
         val custom = DpiSettingsCodec.decodeCustom(array)
         return Settings(
-            p.getInt("timeout", 6).coerceIn(1, 120),
+            ((p["timeout"] as? Int) ?: 6).coerceIn(1, 120),
             custom,
-            p.getBoolean("remember_successful", true),
-            p.getStringSet("disabled", emptySet()).orEmpty().toSet()
+            (p["remember_successful"] as? Boolean) ?: true,
+            (p["disabled"] as? Set<*>)?.filterIsInstance<String>()?.toSet().orEmpty()
         )
     }
 
@@ -55,9 +57,9 @@ internal object AndroidDpiSettings {
     @Synchronized
     fun preferred(context: Context, settings: Settings): String? {
         if (!settings.rememberSuccessful) return null
-        val p = prefs(context)
-        return DpiStrategyCatalog.preferred(p.getString("strategy", null),
-            p.getString("strategy_fingerprint", null), available(context, settings))
+        val p = prefs(context).all
+        return DpiStrategyCatalog.preferred(p["strategy"] as? String,
+            p["strategy_fingerprint"] as? String, available(context, settings))
     }
 
     @Synchronized
@@ -75,8 +77,9 @@ internal object AndroidDpiSettings {
     fun forgetFailed(context: Context, match: DpiStrategySelector.Match, expectedRevision: Long) {
         if (revision != expectedRevision) return
         val p = prefs(context)
-        if (p.getString("strategy", null) == match.strategy.id &&
-            p.getString("strategy_fingerprint", null) == DpiStrategyCatalog.fingerprint(match.strategy)) {
+        val snapshot = p.all
+        if (snapshot["strategy"] == match.strategy.id &&
+            snapshot["strategy_fingerprint"] == DpiStrategyCatalog.fingerprint(match.strategy)) {
             p.edit().remove("strategy").remove("strategy_fingerprint").apply()
         }
     }

@@ -13,14 +13,31 @@ internal class WindowsDpiSettings(private val directory: Path, readAsset: (Strin
     private var revision = 0L
     @Synchronized fun revision(): Long = revision
     val diagnosticPath: Path get() = directory.resolve("warp-dpi.log")
-    private fun read(): JSONObject = runCatching {
-        if (Files.isRegularFile(file)) JSONObject(Files.readString(file)) else JSONObject()
-    }.getOrElse { JSONObject() }
+    companion object {
+        internal const val MAX_SETTINGS_BYTES = 4 * 1024 * 1024
+    }
+
+    // Missing files are normal on first launch. Malformed or unreadable files
+    // are different: automatic history updates must not overwrite them.
+    private fun readOrNull(): JSONObject? = try {
+        if (Files.notExists(file)) JSONObject()
+        else if (!Files.isRegularFile(file)) null
+        else {
+            val bytes = Files.newInputStream(file).use { it.readNBytes(MAX_SETTINGS_BYTES + 1) }
+            if (bytes.size > MAX_SETTINGS_BYTES) null
+            else JSONObject(Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString())
+        }
+    } catch (_: Exception) { null }
+
+    private fun read(): JSONObject = readOrNull() ?: JSONObject()
+
     private fun write(json: JSONObject) {
+        val bytes = json.toString().toByteArray(Charsets.UTF_8)
+        require(bytes.size <= MAX_SETTINGS_BYTES) { "Settings exceed the 4 MiB limit" }
         Files.createDirectories(directory)
         val temp = Files.createTempFile(directory, "warp-dpi-", ".tmp")
         try {
-            Files.writeString(temp, json.toString())
+            Files.write(temp, bytes)
             try { Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE) }
             catch (_: AtomicMoveNotSupportedException) { Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING) }
         } finally { Files.deleteIfExists(temp) }
@@ -62,7 +79,7 @@ internal class WindowsDpiSettings(private val directory: Path, readAsset: (Strin
 
     @Synchronized fun recordFailure(strategy: DpiStrategySelector.Strategy, settings: DpiStrategyCatalog.Settings, tlsMode: WindowsDpiTls.Mode, httpMode: WindowsDpiTls.HttpMode, backend: WindowsDpiBackend = backend(), expectedRevision: Long = revision): Boolean {
         if (revision != expectedRevision) return false
-        val p = read()
+        val p = readOrNull() ?: return false
         if (!sameContext(p, settings, tlsMode, httpMode, backend) || !available(settings).contains(strategy)) return false
         val failures = activeFailures(p).toMutableMap()
         failures[strategy.id] = System.currentTimeMillis()
@@ -96,7 +113,7 @@ internal class WindowsDpiSettings(private val directory: Path, readAsset: (Strin
     }
     @Synchronized fun recordSuccess(match: DpiStrategySelector.Match, settings: DpiStrategyCatalog.Settings, tlsMode: WindowsDpiTls.Mode, httpMode: WindowsDpiTls.HttpMode, backend: WindowsDpiBackend = backend(), expectedRevision: Long = revision) {
         if (revision != expectedRevision) return
-        val p = read()
+        val p = readOrNull() ?: return
         if (!sameContext(p, settings, tlsMode, httpMode, backend) || !available(settings).contains(match.strategy)) return
         val failures = activeFailures(p).filterKeys { it != match.strategy.id }
         if (!hasCurrentBackend(p)) {
