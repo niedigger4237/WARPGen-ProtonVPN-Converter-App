@@ -14,17 +14,17 @@ class WindowsDpiSelectionTest {
 
     @Test fun twoCompleteProbesAreRequired() {
         val attempts = mutableListOf<Int>()
-        assertFalse(WindowsDpiSelection.repeatProbe({}) { attempts.add(it); it == 1 })
+        assertFalse(DpiProbe.repeat({}) { attempts.add(it); it == 1 })
         assertEquals(listOf(1, 2), attempts)
         attempts.clear()
-        assertFalse(WindowsDpiSelection.repeatProbe({}) { attempts.add(it); false })
+        assertFalse(DpiProbe.repeat({}) { attempts.add(it); false })
         assertEquals(listOf(1), attempts)
-        assertTrue(WindowsDpiSelection.repeatProbe({}) { true })
+        assertTrue(DpiProbe.repeat({}) { true })
     }
 
     @Test fun rejectBlockAndRateLimitStatuses() {
-        for (code in listOf(301, 403, 429, 451, 500)) assertFalse(WindowsDpiSelection.acceptableProbeStatus(code))
-        for (code in listOf(200, 404, 405)) assertTrue(WindowsDpiSelection.acceptableProbeStatus(code))
+        for (code in listOf(301, 403, 429, 451, 500)) assertFalse(DpiProbe.acceptableStatus(code))
+        for (code in listOf(200, 404, 405)) assertTrue(DpiProbe.acceptableStatus(code))
     }
 
     @Test fun retiredBackendDoesNotCarryStrategyHistoryIntoDll() {

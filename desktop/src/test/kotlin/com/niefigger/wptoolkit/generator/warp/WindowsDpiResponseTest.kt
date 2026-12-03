@@ -10,7 +10,7 @@ class WindowsDpiResponseTest {
         val data = "test body".toByteArray()
         for (length in listOf(data.size.toLong(), -1L)) {
             val logs = mutableListOf<String>()
-            assertArrayEquals(data, WindowsDpiResponse.readStream(ByteArrayInputStream(data), length, logs::add))
+            assertArrayEquals(data, DpiResponse.readStream(ByteArrayInputStream(data), length, logs::add))
             assertTrue(logs.last().contains("Body complete"))
         }
     }
@@ -47,7 +47,7 @@ class WindowsDpiResponseTest {
             val request = okhttp3.Request.Builder().url("http://127.0.0.1:${listener.localPort}/").build()
             val logs = mutableListOf<String>()
             client.newCall(request).execute().use { response ->
-                assertArrayEquals(plain, WindowsDpiResponse.read(response, logs::add))
+                assertArrayEquals(plain, DpiResponse.read(response, logs::add))
             }
             task.get(6, java.util.concurrent.TimeUnit.SECONDS)
             assertTrue(logs.any { it.contains("wireEncoding=gzip") })
@@ -63,7 +63,7 @@ class WindowsDpiResponseTest {
     @Test fun truncatedResponseIsNotSuccessful() {
         val logs = mutableListOf<String>()
         val failure = runCatching {
-            WindowsDpiResponse.readStream(ByteArrayInputStream(byteArrayOf(1, 2)), 5, logs::add)
+            DpiResponse.readStream(ByteArrayInputStream(byteArrayOf(1, 2)), 5, logs::add)
         }.exceptionOrNull()
         assertTrue(failure is IOException)
         assertTrue(logs.last().contains("Body incomplete: bytes=2, expected=5"))
@@ -71,7 +71,7 @@ class WindowsDpiResponseTest {
 
     @Test fun oversizedDeclaredBodyIsRejected() {
         val failure = runCatching {
-            WindowsDpiResponse.readStream(ByteArrayInputStream(byteArrayOf()), 3_000_000L) {}
+            DpiResponse.readStream(ByteArrayInputStream(byteArrayOf()), 3_000_000L) {}
         }.exceptionOrNull()
         assertTrue(failure is IOException)
     }

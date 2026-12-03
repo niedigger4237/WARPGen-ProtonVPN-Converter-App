@@ -211,14 +211,14 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                 .build()
             val start = System.nanoTime()
             try {
-                val ok = WindowsDpiSelection.repeatProbe(calls::checkCancelled) { attempt ->
+                val ok = DpiProbe.repeat(calls::checkCancelled) { attempt ->
                     // Do not create accounts during strategy selection. Each
                     // independent GET must have an acceptable status and a full body.
                     WarpRateLimit.shared.check()
                     val call = probeClient.newCall(requestWithClose("GET", "reg", null, null))
                     calls.execute(call) { response ->
                         WarpApi.checkRateLimit(response, log::write)
-                        val accepted = WindowsDpiSelection.acceptableProbeStatus(response.code)
+                        val accepted = DpiProbe.acceptableStatus(response.code)
                         if (!accepted) {
                             log.write("Probe $attempt/2 rejected: HTTP ${response.code}")
                             false

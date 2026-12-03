@@ -7,11 +7,4 @@ internal object WindowsDpiSelection {
     fun order(candidates: List<DpiStrategySelector.Strategy>, preferred: String?, recentFailures: Set<String>): List<DpiStrategySelector.Strategy> =
         candidates.distinctBy { it.id }.sortedWith(compareBy<DpiStrategySelector.Strategy> { it.id in recentFailures }
             .thenBy { it.id != preferred })
-
-    // Known API GET returns 404. Reject redirects, authentication/permission
-    // errors, rate limits, and unrelated 4xx; no registration is performed.
-    fun acceptableProbeStatus(code: Int): Boolean = DpiProbe.acceptableStatus(code)
-
-    fun repeatProbe(checkCancelled: () -> Unit, probe: (Int) -> Boolean): Boolean =
-        DpiProbe.repeat(checkCancelled, probe)
 }
