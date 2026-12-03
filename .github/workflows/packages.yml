@@ -42,13 +42,18 @@ jobs:
         env:
           BUILD_PLATFORM: ${{ inputs.platform }}
           RELEASE_BUILD: ${{ inputs.release }}
+          RELEASE_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
           case "$BUILD_PLATFORM" in
             android|windows) ;;
-            all) test "$RELEASE_BUILD" != true || { echo '::error::Release requires a single platform'; exit 1; } ;;
+            all) ;;
             *) echo '::error::Unsupported build platform'; exit 1 ;;
           esac
+          if [[ "$RELEASE_BUILD" == true && ( "$BUILD_PLATFORM" != all || "$RELEASE_VERSION" != release-v* ) ]]; then
+            echo "::error::Stable releases require both platforms and a shared release-v tag"
+            exit 1
+          fi
       - id: version
         if: ${{ inputs.platform != 'windows' }}
         env:

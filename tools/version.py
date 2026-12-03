@@ -20,27 +20,29 @@ def resolve_tag(release, platform):
         return explicit
     if os.environ.get("GITHUB_REF_TYPE") == "tag":
         return os.environ["GITHUB_REF_NAME"]
-    patterns = [f"{platform}-v[0-9]*"]
-    # Ignore retired unscoped tags when deriving the new platform previews.
-    for pattern in patterns:
-        command = ["git", "describe", "--tags", "--abbrev=0", "--match", pattern]
-        if release:
-            command.append("--exact-match")
-        try:
-            return subprocess.check_output(command, text=True, stderr=subprocess.DEVNULL).strip()
-        except subprocess.CalledProcessError:
-            pass
+    # Find the nearest shared or legacy platform tag in Git history.
+    # Retired unscoped tags are still excluded from automatic version lookup.
+    command = ["git", "describe", "--tags", "--abbrev=0",
+               "--match", "release-v[0-9]*", "--match", f"{platform}-v[0-9]*"]
     if release:
-        raise SystemExit(f"Release requires a {platform}-vMAJOR.MINOR[.PATCH] tag")
+        command.append("--exact-match")
+    try:
+        return subprocess.check_output(command, text=True, stderr=subprocess.DEVNULL).strip()
+    except subprocess.CalledProcessError:
+        pass
+    if release:
+        raise SystemExit(f"Release requires a release-vMAJOR.MINOR[.PATCH] or {platform}-vMAJOR.MINOR[.PATCH] tag")
     return "v1.0"  # First stable platform release is 1.0.
 
 
 def versions(tag, platform="android", release=False):
     prefix = f"{platform}-"
-    if tag.startswith(prefix):
+    if tag.startswith("release-"):
+        tag = tag[len("release-"):]
+    elif tag.startswith(prefix):
         tag = tag[len(prefix):]
     elif release:
-        raise SystemExit(f"Expected {platform}-vMAJOR.MINOR[.PATCH]")
+        raise SystemExit(f"Expected release-vMAJOR.MINOR[.PATCH] or {platform}-vMAJOR.MINOR[.PATCH]")
     match = TAG.fullmatch(tag)
     if not match:
         raise SystemExit(f"Invalid release tag {tag!r}; expected vMAJOR.MINOR[.PATCH]")

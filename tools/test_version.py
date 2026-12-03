@@ -1,4 +1,4 @@
-"""Regression tests for platform-specific release versions."""
+"""Regression tests for shared and legacy platform release versions."""
 import os
 import subprocess
 import unittest
@@ -17,6 +17,31 @@ class VersionTest(unittest.TestCase):
                          ("2.0", "2.0.0", 40101))
         self.assertEqual(versions("windows-v2.0.1", "windows", True),
                          ("2.0.1", "2.0.1", 40102))
+
+    def test_shared_release_preserves_platform_version_numbers(self):
+        for platform in ("android", "windows"):
+            for suffix in ("1.0", "1.2.3", "255.99.99"):
+                with self.subTest(platform=platform, suffix=suffix):
+                    self.assertEqual(versions("release-v" + suffix, platform, True),
+                                     versions(platform + "-v" + suffix, platform, True))
+
+    def test_shared_tag_is_selected_for_both_previews(self):
+        for platform in ("android", "windows"):
+            with patch.dict(os.environ, {}, clear=True), patch(
+                "version.subprocess.check_output", return_value="release-v1.2\n",
+            ) as describe:
+                self.assertEqual(resolve_tag(False, platform), "release-v1.2")
+                describe.assert_called_once_with(
+                    ["git", "describe", "--tags", "--abbrev=0", "--match",
+                     "release-v[0-9]*", "--match", platform + "-v[0-9]*"],
+                    text=True, stderr=subprocess.DEVNULL)
+
+    def test_shared_release_validation(self):
+        for tag in ("release-v1.02", "release-v1.2-preview", "release-v1.2.100"):
+            with self.subTest(tag=tag), self.assertRaises(SystemExit):
+                versions(tag, "android", True)
+        with self.assertRaises(SystemExit):
+            versions("release-v256.0", "windows", True)
 
     def test_wrong_platform_or_legacy_release_rejected(self):
         for tag in ("v2.0", "windows-v2.0", "android-v2.00",
@@ -45,7 +70,8 @@ class VersionTest(unittest.TestCase):
         ) as describe:
             self.assertEqual(resolve_tag(False, "windows"), "v1.0")
             describe.assert_called_once_with(
-                ["git", "describe", "--tags", "--abbrev=0", "--match", "windows-v[0-9]*"],
+                ["git", "describe", "--tags", "--abbrev=0", "--match",
+                 "release-v[0-9]*", "--match", "windows-v[0-9]*"],
                 text=True, stderr=subprocess.DEVNULL)
 
     def test_explicit_tag_is_used(self):
