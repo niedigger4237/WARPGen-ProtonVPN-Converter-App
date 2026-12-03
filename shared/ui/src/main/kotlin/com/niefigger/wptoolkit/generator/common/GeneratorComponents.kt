@@ -10,12 +10,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -65,6 +67,38 @@ internal fun GeneratorHeader(title: String, subtitle: String, icon: ImageVector)
                 Column(Modifier.weight(1f)) {
                     Text(title, style = MaterialTheme.typography.titleMedium)
                     Text(subtitle, style = MaterialTheme.typography.bodyMedium)
+                }
+                GeneratorDisclosureArrow(expanded)
+            }
+        }
+    }
+}
+
+/** Parent disclosure for a section, not a selector for an individual value. */
+@Composable
+internal fun GeneratorSectionTile(title: String, subtitle: String, icon: ImageVector,
+                                  enabled: Boolean, expanded: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val foreground = colors.onPrimaryContainer
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = colors.primaryContainer,
+        contentColor = foreground,
+        border = BorderStroke(1.dp, if (expanded && enabled) colors.primary else colors.outlineVariant)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            val content = if (enabled) foreground else foreground.copy(alpha = 0.38f)
+            CompositionLocalProvider(LocalContentColor provides content) {
+                Icon(icon, null, Modifier.size(28.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold)
+                    Text(subtitle, style = MaterialTheme.typography.bodySmall)
                 }
                 GeneratorDisclosureArrow(expanded)
             }
@@ -136,7 +170,8 @@ private fun GeneratorDisclosureArrow(expanded: Boolean) {
 @Composable
 internal fun GeneratorExpandable(expanded: Boolean, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        modifier = Modifier.fillMaxWidth().animateContentSize(tween(durationMillis = 180)),
+        modifier = Modifier.fillMaxWidth().animateContentSize(tween(durationMillis = 180))
+            .padding(start = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (expanded) content()

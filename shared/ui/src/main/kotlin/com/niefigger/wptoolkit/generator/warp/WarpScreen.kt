@@ -10,6 +10,7 @@ import com.niefigger.wptoolkit.generator.common.GeneratorChoice
 import com.niefigger.wptoolkit.generator.common.GeneratorExpandable
 import com.niefigger.wptoolkit.generator.common.GeneratorField
 import com.niefigger.wptoolkit.generator.common.GeneratorHeader
+import com.niefigger.wptoolkit.generator.common.GeneratorSectionTile
 import com.niefigger.wptoolkit.generator.common.GeneratorTile
 import com.niefigger.wptoolkit.generator.common.GeneratorToggle
 import kotlin.random.Random
@@ -61,7 +62,7 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                 { model.settings(s.copy(endpointMode = it)) }, Icons.Filled.Dns)
             if (s.endpointMode == WarpPresets.EndpointMode.CUSTOM)
                 GeneratorField("Custom endpoint", s.customEndpoint, enabled) { model.settings(s.copy(customEndpoint = it)) }
-        GeneratorTile("Advanced settings", if (advancedExpanded) "Hide advanced settings" else "Show advanced settings", Icons.Filled.Tune, true, advancedExpanded) { advancedExpanded = !advancedExpanded }
+        GeneratorSectionTile("Advanced settings", if (advancedExpanded) "Hide advanced settings" else "Show advanced settings", Icons.Filled.Tune, true, advancedExpanded) { advancedExpanded = !advancedExpanded }
         GeneratorExpandable(advancedExpanded) {
         GeneratorCard("Configuration options") {
             if (s.format == WarpGenerator.Format.AWG)

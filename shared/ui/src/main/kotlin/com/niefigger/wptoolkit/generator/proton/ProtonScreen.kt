@@ -14,7 +14,7 @@ import com.niefigger.wptoolkit.generator.common.GeneratorChoice
 import com.niefigger.wptoolkit.generator.common.GeneratorExpandable
 import com.niefigger.wptoolkit.generator.common.GeneratorField
 import com.niefigger.wptoolkit.generator.common.GeneratorHeader
-import com.niefigger.wptoolkit.generator.common.GeneratorTile
+import com.niefigger.wptoolkit.generator.common.GeneratorSectionTile
 import com.niefigger.wptoolkit.generator.common.GeneratorToggle
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -82,7 +82,7 @@ internal fun ProtonScreen(
         GeneratorChoice("Endpoint", listOf<Int?>(null) + Conf.ports, s.port, !busy, { change(s.copy(port = it)) }, Icons.Filled.Dns) {
             it?.let { port -> "Port: $port" } ?: "Original port"
         }
-        GeneratorTile("Advanced settings", if (advanced) "Hide advanced settings" else "Show advanced settings", Icons.Filled.Tune, !busy, advanced) { state.advanced = !advanced }
+        GeneratorSectionTile("Advanced settings", if (advanced) "Hide advanced settings" else "Show advanced settings", Icons.Filled.Tune, !busy, advanced) { state.advanced = !advanced }
         GeneratorExpandable(advanced) {
             GeneratorCard("Junk packets") {
                 GeneratorChoice("Preset", Conf.Junk.entries, s.junk, !busy, { change(s.copy(junk = it)) }, Icons.Filled.Description) {
