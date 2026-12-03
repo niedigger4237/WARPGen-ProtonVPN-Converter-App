@@ -108,6 +108,11 @@ jobs:
           done
           unzip -p "android/app/build/outputs/apk/$APK" assets/generator/licenses/byedpi-LICENSE.txt > "$RUNNER_TEMP/byedpi-license"
           cmp shared/native/byedpi/LICENSE "$RUNNER_TEMP/byedpi-license"
+          for name in LICENSE NOTICE.txt; do
+            unzip -p "android/app/build/outputs/apk/$APK" "assets/generator/byedpi-manager/$name" > "$RUNNER_TEMP/manager-$name"
+            test -s "$RUNNER_TEMP/manager-$name"
+            cmp "shared/core/src/main/resources/generator/byedpi-manager/$name" "$RUNNER_TEMP/manager-$name"
+          done
       - name: Sign and verify APK
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}

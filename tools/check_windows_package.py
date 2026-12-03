@@ -6,6 +6,8 @@ REQUIRED = (
     "WPToolkit.exe",
     "app/ciadpi.dll",
     "app/ciadpi-LICENSE.txt",
+    "licenses/ByeDPIManager/LICENSE",
+    "licenses/ByeDPIManager/NOTICE.txt",
     "runtime/bin/java.dll",
 )
 FORBIDDEN = {

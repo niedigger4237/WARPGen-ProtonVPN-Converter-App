@@ -42,7 +42,7 @@ compose.desktop {
         }
         nativeDistributions {
             packageName = "WPToolkit"
-            packageVersion = providers.environmentVariable("DESKTOP_PACKAGE_VERSION").orElse("2.0.0").get()
+            packageVersion = providers.environmentVariable("DESKTOP_PACKAGE_VERSION").orElse("1.0.0").get()
             modules("java.desktop", "java.net.http", "java.naming", "java.logging", "jdk.crypto.ec", "jdk.unsupported")
             windows {
                 iconFile.set(project.file("src/main/resources/icon.ico"))
@@ -111,8 +111,12 @@ tasks.register<Zip>("portableZip") {
     exclude("**/warp_dpi_windows.dll", "**/ciadpi.exe")
     from(ciadpiDll) { into("app") }
     from(ciadpiLicense) { into("app"); rename { "ciadpi-LICENSE.txt" } }
+    from("../shared/core/src/main/resources/generator/byedpi-manager") {
+        include("LICENSE", "NOTICE.txt")
+        into("licenses/ByeDPIManager")
+    }
     destinationDirectory.set(layout.buildDirectory.dir("portable"))
-    archiveFileName.set("WPToolkit-${providers.environmentVariable("DESKTOP_VERSION").orElse("2.0.0").get()}-windows-x64.zip")
+    archiveFileName.set("WPToolkit-${providers.environmentVariable("DESKTOP_VERSION").orElse("1.0.0").get()}-windows-x64.zip")
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
     doFirst {

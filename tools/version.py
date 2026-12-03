@@ -21,8 +21,7 @@ def resolve_tag(release, platform):
     if os.environ.get("GITHUB_REF_TYPE") == "tag":
         return os.environ["GITHUB_REF_NAME"]
     patterns = [f"{platform}-v[0-9]*"]
-    if not release:
-        patterns.append("v[0-9]*")  # Legacy tags before platform-specific releases.
+    # Ignore retired unscoped tags when deriving the new platform previews.
     for pattern in patterns:
         command = ["git", "describe", "--tags", "--abbrev=0", "--match", pattern]
         if release:
@@ -33,7 +32,7 @@ def resolve_tag(release, platform):
             pass
     if release:
         raise SystemExit(f"Release requires a {platform}-vMAJOR.MINOR[.PATCH] tag")
-    return "v2.0"  # Shared native preview before the first platform release.
+    return "v1.0"  # First stable platform release is 1.0.
 
 
 def versions(tag, platform="android", release=False):

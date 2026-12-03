@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Tag (e.g. android-v2.0)'
+        description: 'Tag (e.g. android-v1.0)'
         required: true
         type: string
 
