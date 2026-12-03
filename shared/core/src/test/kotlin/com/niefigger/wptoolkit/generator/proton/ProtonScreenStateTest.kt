@@ -2,6 +2,11 @@ package com.niefigger.wptoolkit.generator.proton
 
 import org.junit.Assert.*
 import org.junit.Test
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 
 class ProtonScreenStateTest {
     @Test fun retainedStateKeepsSettingsAndCompletedResultUntilReset() {
@@ -40,18 +45,18 @@ class ProtonScreenStateTest {
 
     @Test fun resetRejectsLateImportEvenIfSourcesWereEmpty() {
         val state = ProtonScreenState(ProtonConfExporter.Options())
-        val revision = state.sourceRevision
+        val revision = requireNotNull(state.beginImport())
         val loaded = listOf(ProtonParser.Source("test.conf", "test"))
         state.reset()
         assertFalse(state.publishImport(revision, loaded))
         assertTrue(state.sources.isEmpty())
-        assertTrue(state.publishImport(state.sourceRevision, loaded))
+        assertTrue(state.publishImport(requireNotNull(state.beginImport()), loaded))
         assertEquals(loaded, state.sources)
     }
 
     @Test fun sourceEditsInvalidateImportButOptionChangesDoNot() {
         val state = ProtonScreenState(ProtonConfExporter.Options())
-        val revision = state.sourceRevision
+        val revision = requireNotNull(state.beginImport())
         state.change(state.options.copy(noJunk = true))
         val first = listOf(ProtonParser.Source("first.conf", "first"))
         assertTrue(state.publishImport(revision, first))
@@ -110,5 +115,71 @@ class ProtonScreenStateTest {
         assertEquals(options, state.options)
         assertFalse(state.resetRequested)
         assertFalse(state.canConvert)
+    }
+
+    @Test fun pendingImportBlocksConversionAndCanBeResetWithNoSources() = runBlocking {
+        var conversions = 0
+        val state = ProtonScreenState(ProtonConfExporter.Options()) { _, _ ->
+            conversions++
+            ProtonStructuredExporter.Batch(emptyList(), emptyList())
+        }
+        val first = requireNotNull(state.beginImport())
+        assertTrue(state.importing)
+        assertTrue(state.busy)
+        assertTrue(state.canReset)
+        assertNull(state.beginImport())
+        state.requestReset()
+        state.confirmReset()
+        assertFalse(state.busy)
+        assertFalse(state.publishImport(first, listOf(ProtonParser.Source("old.conf", "old"))))
+        val next = requireNotNull(state.beginImport())
+        state.finishImport(first)
+        assertTrue(state.importing)
+        assertTrue(state.publishImport(next, listOf(ProtonParser.Source("new.conf", "new"))))
+        val pending = requireNotNull(state.beginImport())
+        assertFalse(state.canConvert)
+        state.convert(this)
+        assertEquals(0, conversions)
+        state.cancelWork()
+        assertTrue(state.canConvert)
+        assertFalse(state.publishImport(pending, listOf(ProtonParser.Source("stale.conf", "stale"))))
+        assertEquals("new.conf", state.sources.single().name)
+    }
+
+    @Test fun cancelledConversionCannotPublishErrorOrClearNewOperation() = runBlocking {
+        val firstGate = CompletableDeferred<Unit>()
+        val secondGate = CompletableDeferred<Unit>()
+        val firstFinished = CompletableDeferred<Unit>()
+        var calls = 0
+        val batch = ProtonStructuredExporter.Batch(listOf(ProtonConfExporter.Output("new.conf", "new")), emptyList())
+        val state = ProtonScreenState(ProtonConfExporter.Options()) { _, _ ->
+            if (++calls == 1) {
+                try { withContext(NonCancellable) { firstGate.await(); error("late error") } }
+                finally { firstFinished.complete(Unit) }
+            } else {
+                secondGate.await()
+                batch
+            }
+        }
+        state.updateSources(listOf(ProtonParser.Source("test.conf", "test")))
+        state.convert(this)
+        assertTrue(state.busy)
+        state.convert(this)
+        assertEquals(1, calls)
+        state.cancelWork()
+        assertFalse(state.busy)
+        state.convert(this)
+        assertTrue(state.busy)
+        firstGate.complete(Unit)
+        firstFinished.await()
+        yield()
+        assertTrue(state.busy)
+        assertNull(state.error)
+        assertNull(state.result)
+        secondGate.complete(Unit)
+        while (state.busy) yield()
+        assertSame(batch, state.result)
+        assertNull(state.error)
+        assertEquals(2, calls)
     }
 }

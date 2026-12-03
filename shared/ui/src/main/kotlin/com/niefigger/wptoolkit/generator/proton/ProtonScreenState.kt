@@ -14,7 +14,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Session-only screen data. Never put credentials or exports in saveable state. */
-internal class ProtonScreenState(initial: ProtonConfExporter.Options) {
+internal class ProtonScreenState(
+    initial: ProtonConfExporter.Options,
+    private val convertBatch: suspend (List<ProtonParser.Source>, ProtonConfExporter.Options) -> ProtonStructuredExporter.Batch =
+        { input, options ->
+            withContext(Dispatchers.Default) {
+                val context = currentCoroutineContext()
+                ProtonStructuredExporter.convert(input, options) { context.ensureActive() }
+            }
+        }
+) {
     var options by mutableStateOf(initial)
         private set
     var sources by mutableStateOf<List<ProtonParser.Source>>(emptyList())
@@ -24,8 +33,12 @@ internal class ProtonScreenState(initial: ProtonConfExporter.Options) {
         private set
     var error by mutableStateOf<String?>(null)
         private set
-    var busy by mutableStateOf(false)
-        private set
+    private var operationBusy by mutableStateOf(false)
+    private var importToken by mutableStateOf<Long?>(null)
+    val importing: Boolean get() = importToken != null
+    val busy: Boolean get() = operationBusy || importing
+    val canReset: Boolean get() = !operationBusy && !resetRequested &&
+        (importing || sources.isNotEmpty() || result != null || error != null)
     var resetRequested by mutableStateOf(false)
         private set
     val isEditing: Boolean get() = result?.outputs.isNullOrEmpty()
@@ -52,15 +65,38 @@ internal class ProtonScreenState(initial: ProtonConfExporter.Options) {
     fun updateSources(next: List<ProtonParser.Source>) {
         if (sources == next) return
         sources = next.toList()
+        importToken = null
         sourceRevision++
         invalidate()
     }
 
-    /** Reject imports completed after a reset or another source edit. */
-    fun publishImport(expectedRevision: Long, next: List<ProtonParser.Source>): Boolean {
-        if (sourceRevision != expectedRevision) return false
-        updateSources(next)
+    /** Allocate a unique token before opening a native picker, not after reading. */
+    fun beginImport(): Long? {
+        if (busy || resetRequested || !isEditing) return null
+        val token = ++sourceRevision
+        importToken = token
+        return token
+    }
+
+    fun isImportCurrent(token: Long): Boolean = importToken == token && sourceRevision == token
+
+    fun finishImport(token: Long) {
+        if (importToken == token) importToken = null
+    }
+
+    /** Ignore stale native picker/read callbacks, including after cancellation. */
+    fun publishImport(token: Long, next: List<ProtonParser.Source>): Boolean {
+        if (!isImportCurrent(token)) return false
+        finishImport(token)
+        if (next.isNotEmpty()) updateSources(next)
         return true
+    }
+
+    fun cancelImport() {
+        if (importing) {
+            importToken = null
+            sourceRevision++
+        }
     }
 
     /** Return to the editor without discarding imported files or options. */
@@ -70,17 +106,18 @@ internal class ProtonScreenState(initial: ProtonConfExporter.Options) {
     }
 
     fun requestReset() {
-        if (!busy && (sources.isNotEmpty() || result != null || error != null)) resetRequested = true
+        if (canReset) resetRequested = true
     }
 
     fun dismissReset() { resetRequested = false }
 
     fun confirmReset() {
-        if (!busy && resetRequested) reset()
+        if (!operationBusy && resetRequested) reset()
     }
 
     fun reset() {
         cancelOperation()
+        cancelImport()
         resetRequested = false
         sourceRevision++
         sources = emptyList()
@@ -92,19 +129,25 @@ internal class ProtonScreenState(initial: ProtonConfExporter.Options) {
         operationId++
         val active = operation
         operation = null
-        busy = false
+        if (operationBusy) revision++
+        operationBusy = false
         active?.cancel()
     }
 
-    private fun launchOperation(scope: CoroutineScope, block: suspend () -> Unit) {
+    fun cancelWork() {
+        cancelOperation()
+        cancelImport()
+    }
+
+    private fun launchOperation(scope: CoroutineScope, block: suspend (Long) -> Unit) {
         if (busy || resetRequested) return
         val id = ++operationId
-        busy = true
+        operationBusy = true
         val job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            try { block() }
+            try { block(id) }
             finally {
                 if (id == operationId) {
-                    busy = false
+                    operationBusy = false
                     operation = null
                 }
             }
@@ -117,16 +160,15 @@ internal class ProtonScreenState(initial: ProtonConfExporter.Options) {
         val snapshot = options
         val input = sources
         val expected = beginConversion()
-        launchOperation(scope) {
+        launchOperation(scope) { id ->
             try {
-                val converted = withContext(Dispatchers.Default) {
-                    val context = currentCoroutineContext()
-                    ProtonStructuredExporter.convert(input, snapshot) { context.ensureActive() }
-                }
+                val converted = convertBatch(input, snapshot)
                 currentCoroutineContext().ensureActive()
-                publish(expected, converted)
+                if (id == operationId) publish(expected, converted)
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { fail(expected, e.message ?: "Conversion failed") }
+            catch (e: Exception) {
+                if (id == operationId) fail(expected, e.message ?: "Conversion failed")
+            }
         }
     }
 
@@ -134,13 +176,15 @@ internal class ProtonScreenState(initial: ProtonConfExporter.Options) {
         if (busy || resetRequested || !isEditing) return
         val expected = revision
         val snapshot = options
-        launchOperation(scope) {
+        launchOperation(scope) { id ->
             try {
                 val next = withContext(Dispatchers.Default) { presets.domainI1(snapshot, domain) }
                 currentCoroutineContext().ensureActive()
-                if (revision == expected) change(next)
+                if (id == operationId && revision == expected) change(next)
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { fail(expected, e.message ?: "I1 generation failed") }
+            catch (e: Exception) {
+                if (id == operationId) fail(expected, e.message ?: "I1 generation failed")
+            }
         }
     }
 

@@ -153,9 +153,14 @@ internal fun ProtonScreen(
             }
         }
         if (!externalEditActions) {
-            Button(enabled = state.canConvert, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                onClick = { state.convert(scope) }) {
-                Icon(Icons.Filled.PlayArrow, null); Spacer(Modifier.width(8.dp)); Text("Convert Configuration")
+            if (busy) {
+                OutlinedButton(onClick = state::cancelWork, enabled = !state.resetRequested,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Cancel") }
+            } else {
+                Button(enabled = state.canConvert, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    onClick = { state.convert(scope) }) {
+                    Icon(Icons.Filled.PlayArrow, null); Spacer(Modifier.width(8.dp)); Text("Convert Configuration")
+                }
             }
         }
         Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
@@ -165,10 +170,13 @@ internal fun ProtonScreen(
             }
         }
         if (!externalEditActions) {
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (busy) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(if (state.importing) "Importing configurations…" else "Working…")
+            }
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             batch?.errors?.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
-            OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(),
+            OutlinedButton(enabled = state.canReset, modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 onClick = reset) { Icon(Icons.Filled.Refresh, null); Spacer(Modifier.width(8.dp)); Text("Reset Configuration") }
         }

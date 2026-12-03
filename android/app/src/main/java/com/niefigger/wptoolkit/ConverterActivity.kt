@@ -92,11 +92,13 @@ class ConverterActivity : ComponentActivity() {
     }
     private fun pickSources() {
         if (files.importing || files.pendingImportRevision != null) return
-        files.pendingImportRevision = proton.sourceRevision
+        val token = proton.beginImport() ?: return
+        files.pendingImportRevision = token
         try {
             pick.launch(arrayOf("*/*"))
         } catch (_: Exception) {
             files.pendingImportRevision = null
+            proton.finishImport(token)
             notify("Unable to open file picker")
         }
     }
@@ -104,8 +106,11 @@ class ConverterActivity : ComponentActivity() {
     private val pick = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val revision = files.pendingImportRevision
         files.pendingImportRevision = null
-        if (revision != null && uris.isNotEmpty() && !files.importing) lifecycleScope.launch {
+        if (revision != null && (uris.isEmpty() || !proton.isImportCurrent(revision) || files.importing)) {
+            proton.finishImport(revision)
+        } else if (revision != null) {
             files.importing = true
+            lifecycleScope.launch {
             try {
             val loaded = withContext(Dispatchers.IO) {
                 var remaining = ProtonImport.MAX_BATCH_BYTES
@@ -122,13 +127,13 @@ class ConverterActivity : ComponentActivity() {
                     } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                 }
             }
-            if (loaded.isNotEmpty() && !proton.publishImport(revision, loaded)) {
-                notify("Import discarded because configurations changed")
-            } else {
+            if (proton.publishImport(revision, loaded)) {
                 notify("Loaded ${loaded.size} configuration(s), skipped/failed: ${uris.size - loaded.size}")
             }
             } finally {
                 files.importing = false
+                proton.finishImport(revision)
+            }
             }
         }
     }

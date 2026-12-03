@@ -2,6 +2,7 @@ package com.niefigger.wptoolkit.desktop
 
 import com.niefigger.wptoolkit.generator.proton.ProtonImport
 import com.niefigger.wptoolkit.generator.proton.ProtonParser
+import com.niefigger.wptoolkit.generator.proton.ProtonScreenState
 import com.sun.jna.Native
 import com.sun.jna.Pointer
 import java.awt.Component
@@ -18,8 +19,7 @@ import kotlinx.coroutines.withContext
 internal class DesktopFiles(
     private val window: Component,
     private val scope: CoroutineScope,
-    private val sourceRevision: () -> Long,
-    private val onSources: (Long, List<ProtonParser.Source>) -> Boolean,
+    private val proton: ProtonScreenState,
     private val notify: (String) -> Unit
 ) {
     private var dialogOpen = false
@@ -33,7 +33,7 @@ internal class DesktopFiles(
 
     // Called on the Compose UI thread. Keep that thread free while the
     // owned Windows dialog runs its own modal message loop.
-    private fun choose(block: suspend (Pointer) -> Unit) {
+    private fun choose(onFinished: () -> Unit = {}, block: suspend (Pointer) -> Unit) {
         if (dialogOpen) return
         dialogOpen = true
         scope.launch {
@@ -48,14 +48,17 @@ internal class DesktopFiles(
                 notify("Windows file dialog is unavailable")
             } finally {
                 dialogOpen = false
+                onFinished()
             }
         }
     }
 
-    fun pick() = choose { owner ->
-        val revision = sourceRevision()
+    fun pick() {
+        if (dialogOpen) return
+        val token = proton.beginImport() ?: return
+        choose(onFinished = { proton.finishImport(token) }) { owner ->
         val files = withContext(Dispatchers.IO) { WindowsFileDialogs.open(owner) }
-        if (files.isEmpty()) return@choose
+        if (files.isEmpty() || !proton.isImportCurrent(token)) return@choose
         val loaded = withContext(Dispatchers.IO) {
             var remaining = ProtonImport.MAX_BATCH_BYTES
             files.take(ProtonImport.MAX_FILES).mapNotNull { file -> runCatching {
@@ -65,11 +68,9 @@ internal class DesktopFiles(
                 ProtonParser.Source(file.name, text)
             }.getOrNull() }
         }
-        if (loaded.isNotEmpty() && !onSources(revision, loaded)) {
-            notify("Import discarded because configurations changed")
-            return@choose
-        }
+        if (!proton.publishImport(token, loaded)) return@choose
         notify("Loaded ${loaded.size} of ${files.size} files")
+        }
     }
 
     fun save(outputs: List<Pair<String, String>>) {

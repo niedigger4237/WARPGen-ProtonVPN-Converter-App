@@ -62,8 +62,7 @@ private fun launchApplication() = application {
         var tab by remember { mutableStateOf(0) }
         var message by remember { mutableStateOf("") }
         val dark = isSystemInDarkTheme()
-        val files = remember(window, scope) { DesktopFiles(window, scope, { proton.sourceRevision },
-            { revision, sources -> proton.publishImport(revision, sources) }, { message = it }) }
+        val files = remember(window, scope) { DesktopFiles(window, scope, proton, { message = it }) }
         val colors = remember(dark) { if (dark) darkColorScheme() else lightColorScheme() }
         MaterialTheme(colorScheme = colors) {
             Surface(Modifier.fillMaxSize()) {

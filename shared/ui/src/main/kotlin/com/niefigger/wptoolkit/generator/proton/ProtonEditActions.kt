@@ -25,9 +25,12 @@ internal fun ProtonEditActions(state: ProtonScreenState, horizontal: Boolean, sc
                 errors.forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
         }
-        if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        val canReset = !state.busy && !state.resetRequested &&
-            (state.sources.isNotEmpty() || state.result != null || state.error != null)
+        if (state.busy) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text(if (state.importing) "Importing configurations…" else "Working…",
+                style = MaterialTheme.typography.bodySmall)
+        }
+        val canReset = state.canReset
         if (horizontal) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -36,15 +39,25 @@ internal fun ProtonEditActions(state: ProtonScreenState, horizontal: Boolean, sc
                     Icon(Icons.Filled.Refresh, contentDescription = "Reset Configuration",
                         tint = if (canReset) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
                 }
-                Button(onClick = { focus.clearFocus(); state.convert(scope) },
-                    enabled = state.canConvert, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                    Text(if (state.busy) "Working…" else "Convert Configuration")
+                if (state.busy) {
+                    OutlinedButton(onClick = state::cancelWork, enabled = !state.resetRequested,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Cancel") }
+                } else {
+                    Button(onClick = { focus.clearFocus(); state.convert(scope) },
+                        enabled = state.canConvert, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                        Text("Convert Configuration")
+                    }
                 }
             }
         } else {
-            Button(onClick = { focus.clearFocus(); state.convert(scope) },
-                enabled = state.canConvert, modifier = Modifier.fillMaxWidth()) {
-                Text(if (state.busy) "Working…" else "Convert Configuration")
+            if (state.busy) {
+                OutlinedButton(onClick = state::cancelWork, enabled = !state.resetRequested,
+                    modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
+            } else {
+                Button(onClick = { focus.clearFocus(); state.convert(scope) },
+                    enabled = state.canConvert, modifier = Modifier.fillMaxWidth()) {
+                    Text("Convert Configuration")
+                }
             }
             OutlinedButton(onClick = state::requestReset, enabled = canReset,
                 modifier = Modifier.fillMaxWidth(),
