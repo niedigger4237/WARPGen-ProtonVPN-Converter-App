@@ -1,0 +1,107 @@
+name: Release All
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version (e.g. 1.0 or 1.0.1)'
+        required: true
+        default: '1.0'
+        type: string
+
+permissions:
+  contents: read
+
+# Serialize stable publication across combined and platform-only workflows.
+concurrency:
+  group: stable-release
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    outputs:
+      android_tag: ${{ steps.tags.outputs.android_tag }}
+      windows_tag: ${{ steps.tags.outputs.windows_tag }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Validate release tags
+        id: tags
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error::Stable releases must be built from main. Use Preview for audit branches."
+            exit 1
+          fi
+          android_tag="android-v$VERSION"
+          windows_tag="windows-v$VERSION"
+          RELEASE_VERSION="$android_tag" python3 tools/version.py --platform android --release --json
+          RELEASE_VERSION="$windows_tag" python3 tools/version.py --platform windows --release --json
+          existing=$(git ls-remote --tags origin "refs/tags/$android_tag" "refs/tags/$windows_tag")
+          if [[ -n "$existing" ]]; then
+            echo "::error::One or both release tags already exist. Use a new version or the missing platform's individual release workflow."
+            exit 1
+          fi
+          printf 'android_tag=%s\nwindows_tag=%s\n' "$android_tag" "$windows_tag" >> "$GITHUB_OUTPUT"
+
+  android:
+    needs: validate
+    uses: ./.github/workflows/packages.yml
+    with:
+      platform: android
+      release: true
+      version: ${{ needs.validate.outputs.android_tag }}
+    secrets:
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+      ALIAS_PASS: ${{ secrets.ALIAS_PASS }}
+
+  windows:
+    needs: validate
+    uses: ./.github/workflows/packages.yml
+    with:
+      platform: windows
+      release: true
+      version: ${{ needs.validate.outputs.windows_tag }}
+
+  publish:
+    needs: [validate, android, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
+        with:
+          name: WPToolkit-android
+          path: packages/android
+      - uses: actions/download-artifact@v7
+        with:
+          name: WPToolkit-windows
+          path: packages/windows
+      - name: Publish both platform releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANDROID_TAG: ${{ needs.validate.outputs.android_tag }}
+          WINDOWS_TAG: ${{ needs.validate.outputs.windows_tag }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          RELEASE_VERSION="$ANDROID_TAG" python3 tools/version.py --platform android --release --json
+          RELEASE_VERSION="$WINDOWS_TAG" python3 tools/version.py --platform windows --release --json
+          apk="packages/android/WPToolkit-$VERSION-android.apk"
+          zip="packages/windows/WPToolkit-$VERSION-windows-x64.zip"
+          test -s "$apk"
+          test -s "$zip"
+          existing=$(git ls-remote --tags origin "refs/tags/$ANDROID_TAG" "refs/tags/$WINDOWS_TAG")
+          if [[ -n "$existing" ]]; then
+            echo "::error::One or both release tags already exist"
+            exit 1
+          fi
+          gh release create "$ANDROID_TAG" "$apk" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Android $VERSION" --generate-notes
+          if ! gh release create "$WINDOWS_TAG" "$zip" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Windows $VERSION" --generate-notes; then
+            echo "::error::Android release was created. Check the Windows release status and use Release Windows if it is missing."
+            exit 1
+          fi
