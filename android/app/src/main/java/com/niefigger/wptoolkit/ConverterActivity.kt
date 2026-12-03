@@ -27,7 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -259,8 +260,8 @@ private fun WarpEditActionBar(model: WarpViewModel, state: WarpViewModel.State) 
             state.error?.let {
                 Text(it, color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp)
+                        .heightIn(max = 80.dp).verticalScroll(rememberScrollState()))
             }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -270,7 +271,7 @@ private fun WarpEditActionBar(model: WarpViewModel, state: WarpViewModel.State) 
                 OutlinedIconButton(
                     onClick = {
                         focusManager.clearFocus()
-                        model.resetAccount()
+                        model.requestResetAccount()
                     },
                     enabled = !state.busy,
                     modifier = Modifier.size(48.dp)

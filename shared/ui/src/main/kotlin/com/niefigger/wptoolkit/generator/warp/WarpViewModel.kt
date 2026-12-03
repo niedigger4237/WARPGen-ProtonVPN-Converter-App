@@ -27,7 +27,8 @@ internal class WarpViewModel(
         val output: WarpConfExporter.Output? = null,
         val busy: Boolean = false,
         val strategyProgress: String? = null,
-        val error: String? = null
+        val error: String? = null,
+        val resetRequested: Boolean = false
     ) {
         /** An existing account can be reapplied without another registration. */
         val canShowEditActions: Boolean get() = accountAddress != null && (output == null || busy)
@@ -61,12 +62,12 @@ internal class WarpViewModel(
 
     fun generate() {
         // First generation needs a seed; editing reuses the current one.
-        if (!disposed && !mutableState.value.busy) render(false)
+        if (!disposed && !mutableState.value.busy && !mutableState.value.resetRequested) render(false)
     }
 
     fun regenerate() {
         // Randomize configuration parameters, not account credentials.
-        if (!disposed && !mutableState.value.busy && account != null) render(true)
+        if (!disposed && !mutableState.value.busy && !mutableState.value.resetRequested && account != null) render(true)
     }
 
     fun cancel() {
@@ -75,11 +76,22 @@ internal class WarpViewModel(
         job?.cancel()
     }
 
-    fun resetAccount() {
-        if (disposed || mutableState.value.busy) return
+    fun requestResetAccount() {
+        if (disposed || mutableState.value.busy || account == null) return
+        mutableState.value = mutableState.value.copy(resetRequested = true)
+    }
+
+    fun dismissResetAccount() {
+        if (!disposed && mutableState.value.resetRequested)
+            mutableState.value = mutableState.value.copy(resetRequested = false)
+    }
+
+    fun confirmResetAccount() {
+        if (disposed || mutableState.value.busy || !mutableState.value.resetRequested || account == null) return
         account = null
         seed = null
-        mutableState.value = mutableState.value.copy(accountAddress = null, output = null, error = null)
+        mutableState.value = mutableState.value.copy(accountAddress = null, output = null,
+            error = null, resetRequested = false)
     }
 
     /** End this session permanently; invalidate callbacks before cancelling work. */

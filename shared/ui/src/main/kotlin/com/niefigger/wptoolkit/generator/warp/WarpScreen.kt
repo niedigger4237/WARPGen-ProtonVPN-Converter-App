@@ -171,15 +171,17 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
         }
         }
         if (state.busy) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (!useExternalActions) OutlinedButton(onClick = model::cancel) { Text("Cancel") }
+            if (!useExternalActions) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                OutlinedButton(onClick = model::cancel) { Text("Cancel") }
+            }
         } else if (!useExternalActions) Button(onClick = model::generate, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
             Icon(Icons.Filled.PlayArrow, null)
             Spacer(Modifier.width(8.dp))
             Text(if (state.accountAddress == null) "Generate Configuration" else "Apply Configuration")
         }
         }
-        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (!useExternalActions) state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         state.output?.let { output ->
             Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.tertiaryContainer) {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -208,11 +210,27 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
             }
         }
         if (state.accountAddress != null && enabled && !useExternalActions) {
-            OutlinedButton(onClick = model::resetAccount, modifier = Modifier.fillMaxWidth(),
+            OutlinedButton(onClick = model::requestResetAccount, modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                 Text("Reset account")
             }
         }
+    }
+    if (state.resetRequested) {
+        AlertDialog(
+            onDismissRequest = model::dismissResetAccount,
+            title = { Text("Reset account?") },
+            text = { Text("The current WARP account and generated configuration will be cleared from this app. Your editor settings and previously saved files will be kept. The next generation will register a new account.") },
+            confirmButton = {
+                TextButton(onClick = model::confirmResetAccount,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                    Text("Reset account")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = model::dismissResetAccount) { Text("Cancel") }
+            }
+        )
     }
 }
 

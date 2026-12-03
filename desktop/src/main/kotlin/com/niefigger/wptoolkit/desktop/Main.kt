@@ -1,6 +1,8 @@
 package com.niefigger.wptoolkit.desktop
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -65,7 +67,8 @@ private fun launchApplication() = application {
         MaterialTheme(colorScheme = colors) {
             Surface(Modifier.fillMaxSize()) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val compact = maxWidth < 720.dp
+                    // A short window cannot reliably fit both navigation and edit actions.
+                    val compact = maxWidth < 720.dp || maxHeight < 480.dp
                     Column(Modifier.fillMaxSize()) {
                         if (compact) {
                             TabRow(selectedTabIndex = tab) {
@@ -87,7 +90,8 @@ private fun launchApplication() = application {
                                         warpState.error?.let {
                                             Text(it, color = MaterialTheme.colorScheme.error,
                                                 style = MaterialTheme.typography.bodySmall,
-                                                maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                                modifier = Modifier.fillMaxWidth().heightIn(max = 96.dp)
+                                                    .verticalScroll(rememberScrollState()))
                                         }
                                         if (warpState.busy) {
                                             LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -99,7 +103,7 @@ private fun launchApplication() = application {
                                                 Text("Apply configuration")
                                             }
                                         }
-                                        OutlinedButton(onClick = model::resetAccount, enabled = !warpState.busy,
+                                        OutlinedButton(onClick = model::requestResetAccount, enabled = !warpState.busy,
                                             modifier = Modifier.fillMaxWidth(),
                                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                                             Text("Reset account")
