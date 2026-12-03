@@ -3,6 +3,9 @@ package com.niefigger.wptoolkit.generator.proton
 import org.junit.Assert.*
 import org.junit.Test
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -144,6 +147,52 @@ class ProtonScreenStateTest {
         assertTrue(state.canConvert)
         assertFalse(state.publishImport(pending, listOf(ProtonParser.Source("stale.conf", "stale"))))
         assertEquals("new.conf", state.sources.single().name)
+    }
+
+    @Test fun cancellingOrResettingImportCancelsReadAndRejectsStaleCallback() = runBlocking {
+        val state = ProtonScreenState(ProtonConfExporter.Options())
+        val loaded = listOf(ProtonParser.Source("new.conf", "new"))
+        for (reset in listOf(false, true)) {
+            val token = requireNotNull(state.beginImport())
+            val started = CompletableDeferred<Unit>()
+            val stopped = CompletableDeferred<Unit>()
+            val read = launch(start = CoroutineStart.UNDISPATCHED) {
+                state.readImport(token) {
+                    try {
+                        started.complete(Unit)
+                        awaitCancellation()
+                    } finally { stopped.complete(Unit) }
+                }
+            }
+            started.await()
+            if (reset) {
+                state.requestReset()
+                state.confirmReset()
+            } else state.cancelWork()
+            assertFalse(state.busy)
+            val next = requireNotNull(state.beginImport())
+            stopped.await()
+            read.join()
+            assertFalse(state.publishImport(token, loaded))
+            state.finishImport(token)
+            assertTrue(state.isImportCurrent(next))
+            assertEquals(loaded, state.readImport(next) { loaded })
+            assertTrue(state.publishImport(next, loaded))
+            assertEquals(loaded, state.sources)
+        }
+    }
+
+    @Test fun staleImportCannotStartReading() = runBlocking {
+        val state = ProtonScreenState(ProtonConfExporter.Options())
+        val stale = requireNotNull(state.beginImport())
+        state.cancelWork()
+        val next = requireNotNull(state.beginImport())
+        var reads = 0
+        assertNull(state.readImport(stale) { ++reads })
+        assertEquals(0, reads)
+        assertTrue(state.isImportCurrent(next))
+        assertEquals(1, state.readImport(next) { ++reads })
+        state.finishImport(next)
     }
 
     @Test fun cancelledConversionCannotPublishErrorOrClearNewOperation() = runBlocking {

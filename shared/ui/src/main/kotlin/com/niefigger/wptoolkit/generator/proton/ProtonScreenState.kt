@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -35,6 +36,7 @@ internal class ProtonScreenState(
         private set
     private var operationBusy by mutableStateOf(false)
     private var importToken by mutableStateOf<Long?>(null)
+    private var importRead: Job? = null
     val importing: Boolean get() = importToken != null
     val busy: Boolean get() = operationBusy || importing
     val canReset: Boolean get() = !operationBusy && !resetRequested &&
@@ -64,8 +66,8 @@ internal class ProtonScreenState(
 
     fun updateSources(next: List<ProtonParser.Source>) {
         if (sources == next) return
+        cancelImport()
         sources = next.toList()
-        importToken = null
         sourceRevision++
         invalidate()
     }
@@ -79,6 +81,21 @@ internal class ProtonScreenState(
     }
 
     fun isImportCurrent(token: Long): Boolean = importToken == token && sourceRevision == token
+
+    /** Own only the cancellable read, not the native file picker. Called on the UI dispatcher. */
+    suspend fun <T> readImport(token: Long, read: suspend () -> T): T? = coroutineScope {
+        if (!isImportCurrent(token) || importRead != null) return@coroutineScope null
+        val job = requireNotNull(currentCoroutineContext()[Job])
+        importRead = job
+        try {
+            currentCoroutineContext().ensureActive()
+            val value = read()
+            currentCoroutineContext().ensureActive()
+            value
+        } finally {
+            if (importRead === job) importRead = null
+        }
+    }
 
     fun finishImport(token: Long) {
         if (importToken == token) importToken = null
@@ -96,6 +113,9 @@ internal class ProtonScreenState(
         if (importing) {
             importToken = null
             sourceRevision++
+            val activeRead = importRead
+            importRead = null
+            activeRead?.cancel()
         }
     }
 

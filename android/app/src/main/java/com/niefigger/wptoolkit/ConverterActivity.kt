@@ -48,6 +48,8 @@ import com.niefigger.wptoolkit.ktx.ensureExportExtension
 import com.niefigger.wptoolkit.ktx.exportMimeType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -91,7 +93,10 @@ class ConverterActivity : ComponentActivity() {
         startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share configuration"))
     }
     private fun pickSources() {
-        if (files.importing || files.pendingImportRevision != null) return
+        if (files.importing || files.pendingImportRevision != null) {
+            notify("Previous file operation is still finishing")
+            return
+        }
         val token = proton.beginImport() ?: return
         files.pendingImportRevision = token
         try {
@@ -111,29 +116,33 @@ class ConverterActivity : ComponentActivity() {
         } else if (revision != null) {
             files.importing = true
             lifecycleScope.launch {
-            try {
-            val loaded = withContext(Dispatchers.IO) {
-                var remaining = ProtonImport.MAX_BATCH_BYTES
-                uris.take(ProtonImport.MAX_FILES).mapNotNull { uri ->
-                    try {
-                        val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                            if (it.moveToFirst()) it.getString(0) else null
-                        } ?: "proton.conf"
-                        val text = requireNotNull(contentResolver.openInputStream(uri)).use {
-                            ProtonImport.read(it, remaining)
+                try {
+                    val loaded = proton.readImport(revision) {
+                        withContext(Dispatchers.IO) {
+                            var remaining = ProtonImport.MAX_BATCH_BYTES
+                            uris.take(ProtonImport.MAX_FILES).mapNotNull { uri ->
+                                currentCoroutineContext().ensureActive()
+                                try {
+                                    val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                                        if (it.moveToFirst()) it.getString(0) else null
+                                    } ?: "proton.conf"
+                                    val text = requireNotNull(contentResolver.openInputStream(uri)).use {
+                                        ProtonImport.read(it, remaining)
+                                    }
+                                    currentCoroutineContext().ensureActive()
+                                    remaining -= ProtonImport.size(text)
+                                    ProtonParser.Source(name, text)
+                                } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                            }
                         }
-                        remaining -= ProtonImport.size(text)
-                        ProtonParser.Source(name, text)
-                    } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                    } ?: return@launch
+                    if (proton.publishImport(revision, loaded)) {
+                        notify("Loaded ${loaded.size} configuration(s), skipped/failed: ${uris.size - loaded.size}")
+                    }
+                } finally {
+                    files.importing = false
+                    proton.finishImport(revision)
                 }
-            }
-            if (proton.publishImport(revision, loaded)) {
-                notify("Loaded ${loaded.size} configuration(s), skipped/failed: ${uris.size - loaded.size}")
-            }
-            } finally {
-                files.importing = false
-                proton.finishImport(revision)
-            }
             }
         }
     }

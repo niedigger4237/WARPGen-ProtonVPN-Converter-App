@@ -13,6 +13,8 @@ import javax.swing.JOptionPane
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -33,7 +35,7 @@ internal class DesktopFiles(
 
     // Called on the Compose UI thread. Keep that thread free while the
     // owned Windows dialog runs its own modal message loop.
-    private fun choose(onFinished: () -> Unit = {}, block: suspend (Pointer) -> Unit) {
+    private fun choose(onFinished: () -> Unit = {}, shouldNotify: () -> Boolean = { true }, block: suspend (Pointer) -> Unit) {
         if (dialogOpen) return
         dialogOpen = true
         scope.launch {
@@ -43,9 +45,9 @@ internal class DesktopFiles(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                notify("Unable to complete file operation (" + e.javaClass.simpleName + ")")
+                if (shouldNotify()) notify("Unable to complete file operation (" + e.javaClass.simpleName + ")")
             } catch (e: LinkageError) {
-                notify("Windows file dialog is unavailable")
+                if (shouldNotify()) notify("Windows file dialog is unavailable")
             } finally {
                 dialogOpen = false
                 onFinished()
@@ -54,22 +56,32 @@ internal class DesktopFiles(
     }
 
     fun pick() {
-        if (dialogOpen) return
-        val token = proton.beginImport() ?: return
-        choose(onFinished = { proton.finishImport(token) }) { owner ->
-        val files = withContext(Dispatchers.IO) { WindowsFileDialogs.open(owner) }
-        if (files.isEmpty() || !proton.isImportCurrent(token)) return@choose
-        val loaded = withContext(Dispatchers.IO) {
-            var remaining = ProtonImport.MAX_BATCH_BYTES
-            files.take(ProtonImport.MAX_FILES).mapNotNull { file -> runCatching {
-                require(file.isFile && file.length() <= minOf(ProtonImport.MAX_BYTES, remaining))
-                val text = file.inputStream().use { ProtonImport.read(it, remaining) }
-                remaining -= ProtonImport.size(text)
-                ProtonParser.Source(file.name, text)
-            }.getOrNull() }
+        if (dialogOpen) {
+            notify("Previous file operation is still finishing")
+            return
         }
-        if (!proton.publishImport(token, loaded)) return@choose
-        notify("Loaded ${loaded.size} of ${files.size} files")
+        val token = proton.beginImport() ?: return
+        choose(onFinished = { proton.finishImport(token) },
+            shouldNotify = { proton.isImportCurrent(token) }) { owner ->
+            val files = withContext(Dispatchers.IO) { WindowsFileDialogs.open(owner) }
+            if (files.isEmpty() || !proton.isImportCurrent(token)) return@choose
+            val loaded = proton.readImport(token) {
+                withContext(Dispatchers.IO) {
+                    var remaining = ProtonImport.MAX_BATCH_BYTES
+                    files.take(ProtonImport.MAX_FILES).mapNotNull { file ->
+                        currentCoroutineContext().ensureActive()
+                        try {
+                            require(file.isFile && file.length() <= minOf(ProtonImport.MAX_BYTES, remaining))
+                            val text = file.inputStream().use { ProtonImport.read(it, remaining) }
+                            currentCoroutineContext().ensureActive()
+                            remaining -= ProtonImport.size(text)
+                            ProtonParser.Source(file.name, text)
+                        } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                    }
+                }
+            } ?: return@choose
+            if (!proton.publishImport(token, loaded)) return@choose
+            notify("Loaded ${loaded.size} of ${files.size} files")
         }
     }
 
