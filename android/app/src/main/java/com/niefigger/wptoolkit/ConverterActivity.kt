@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.ViewModel
@@ -144,13 +146,15 @@ class ConverterActivity : ComponentActivity() {
                             Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("WARP Generator") })
                             Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("ProtonVPN Converter") })
                         }
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
-                            val stateHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-                            stateHolder.SaveableStateProvider(tab) {
-                                if (tab == 0) WarpScreen(warp, ::copy, { saveOutputs(listOf(it.fileName to it.text)) }, ::share, dpiSettings = { dismiss -> WarpDpiSettingsDialog(dismiss) })
-                                else ProtonScreen(presets, proton,
-                                    onPick = { if (!files.importing) pick.launch(arrayOf("*/*")) }, onCopy = ::copy,
-                                    onSave = { outputs -> saveOutputs(outputs.map { it.fileName to it.text }) }, onImport = ::share)
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                            Box(Modifier.widthIn(max = 960.dp).fillMaxSize()) {
+                                val stateHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+                                stateHolder.SaveableStateProvider(tab) {
+                                    if (tab == 0) WarpScreen(warp, ::copy, { saveOutputs(listOf(it.fileName to it.text)) }, ::share, dpiSettings = { dismiss -> WarpDpiSettingsDialog(dismiss) })
+                                    else ProtonScreen(presets, proton,
+                                        onPick = { if (!files.importing) pick.launch(arrayOf("*/*")) }, onCopy = ::copy,
+                                        onSave = { outputs -> saveOutputs(outputs.map { it.fileName to it.text }) }, onImport = ::share)
+                                }
                             }
                         }
                     }

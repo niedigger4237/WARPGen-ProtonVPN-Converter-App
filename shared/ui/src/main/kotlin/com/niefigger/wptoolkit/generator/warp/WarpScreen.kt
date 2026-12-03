@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.*
 import com.niefigger.wptoolkit.generator.common.ConfigurationPreview
+import com.niefigger.wptoolkit.generator.common.GeneratorActions
 import com.niefigger.wptoolkit.generator.common.GeneratorCard
 import com.niefigger.wptoolkit.generator.common.GeneratorChoice
 import com.niefigger.wptoolkit.generator.common.GeneratorField
@@ -156,13 +157,13 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
         state.output?.let { output ->
             Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.tertiaryContainer) {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.CheckCircle, null); Spacer(Modifier.width(12.dp)); Column { Text("Configuration generated", style = MaterialTheme.typography.titleMedium); Text("Ready to use") }
+                    Icon(Icons.Filled.CheckCircle, null); Spacer(Modifier.width(12.dp)); Column(Modifier.weight(1f)) { Text("Configuration generated", style = MaterialTheme.typography.titleMedium); Text("Ready to use") }
                 }
             }
             GeneratorCard("Configuration") {
                 Text(output.fileName)
                 ConfigurationPreview(output.text)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GeneratorActions {
                     FilledTonalButton(onClick = { onCopy(output.text) }) { Icon(Icons.Filled.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Copy") }
                     FilledTonalButton(onClick = { onSave(output) }) { Icon(Icons.Filled.FileDownload, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Save") }
                     if (s.format == WarpGenerator.Format.AWG || s.format == WarpGenerator.Format.WIRESOCK)

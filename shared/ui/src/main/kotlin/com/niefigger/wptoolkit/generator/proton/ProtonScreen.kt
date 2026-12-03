@@ -8,6 +8,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import com.niefigger.wptoolkit.generator.common.ConfigurationPreview
+import com.niefigger.wptoolkit.generator.common.GeneratorActions
 import com.niefigger.wptoolkit.generator.common.GeneratorCard
 import com.niefigger.wptoolkit.generator.common.GeneratorChoice
 import com.niefigger.wptoolkit.generator.common.GeneratorField
@@ -57,9 +58,9 @@ internal fun ProtonScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         GeneratorHeader("ProtonVPN Converter", "Convert Proton WireGuard configurations", Icons.Filled.Security)
         GeneratorCard("Source configuration", Icons.Filled.FolderOpen) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = onPick, enabled = !busy, modifier = Modifier.weight(1f)) { Icon(Icons.Filled.FolderOpen, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Select files") }
-                OutlinedButton(onClick = { paste = true }, enabled = !busy, modifier = Modifier.weight(1f)) { Icon(Icons.Filled.ContentPaste, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Paste text") }
+            GeneratorActions {
+                FilledTonalButton(onClick = onPick, enabled = !busy) { Icon(Icons.Filled.FolderOpen, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Select files") }
+                OutlinedButton(onClick = { paste = true }, enabled = !busy) { Icon(Icons.Filled.ContentPaste, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Paste text") }
             }
             if (sources.isEmpty()) Text("No configuration files selected", style = MaterialTheme.typography.bodySmall)
             sources.forEachIndexed { index, source ->
@@ -109,7 +110,7 @@ internal fun ProtonScreen(
                         }
                     }
                     Text("Empty signature fields use the source values; if I1 is absent, the bundled packet is used.", style = MaterialTheme.typography.bodySmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GeneratorActions {
                         TextButton(onClick = { change(presets.randomI1(s)) }, enabled = !busy) { Text("Randomize") }
                         TextButton(onClick = { domainDialog = true }, enabled = !busy) { Text("From domain") }
                     }
@@ -222,7 +223,7 @@ private fun ProtonResults(
                 Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.CheckCircle, null, Modifier.size(30.dp))
-                    Column {
+                    Column(Modifier.weight(1f)) {
                         Text("Configuration generated", style = MaterialTheme.typography.titleMedium)
                         Text(if (batch.errors.isEmpty()) "Ready to use" else "Some files failed")
                     }
@@ -232,7 +233,7 @@ private fun ProtonResults(
         item(key = "actions") {
             GeneratorCard("Generated configurations (${batch.outputs.size})") {
                 if (batch.outputs.size > 1) {
-                    Row {
+                    GeneratorActions {
                         TextButton(onClick = { onCopy(batch.outputs.joinToString("\n") { "### ${it.fileName}\n${it.text}" }) }) { Text("Copy all") }
                         TextButton(onClick = { onSave(batch.outputs) }) { Text("Save all") }
                     }
@@ -242,7 +243,7 @@ private fun ProtonResults(
         items(batch.outputs, key = { "output:${it.fileName}" }) { output ->
             GeneratorCard(output.fileName) {
                 ConfigurationPreview(output.text)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GeneratorActions {
                     FilledTonalButton(onClick = { onCopy(output.text) }) { Icon(Icons.Filled.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Copy") }
                     FilledTonalButton(onClick = { onSave(listOf(output)) }) { Icon(Icons.Filled.FileDownload, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Save") }
                     if (format == Conf.Format.AWG || format == Conf.Format.WIRESOCK)

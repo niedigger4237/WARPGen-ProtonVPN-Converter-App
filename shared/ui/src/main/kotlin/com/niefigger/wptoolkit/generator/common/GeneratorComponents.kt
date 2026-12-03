@@ -89,3 +89,16 @@ internal fun <T> GeneratorChoice(label: String, options: List<T>, value: T, enab
         }
     }
 }
+
+/** Wrap action buttons when the viewport or system font scale is narrow. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun GeneratorActions(content: @Composable () -> Unit) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        content()
+    }
+}

@@ -58,23 +58,40 @@ private fun launchApplication() = application {
         val files = remember(window, scope) { DesktopFiles(window, scope, { proton.updateSources(it) }, { message = it }) }
         MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
             Surface(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxSize()) {
-                    Column(Modifier.width(230.dp).fillMaxHeight().padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NavigationDrawerItem(label = { Text("WARP Generator") }, selected = tab == 0, onClick = { tab = 0 })
-                        NavigationDrawerItem(label = { Text("ProtonVPN Converter") }, selected = tab == 1, onClick = { tab = 1 })
-                    }
-                    VerticalDivider()
-                    Column(Modifier.weight(1f).fillMaxHeight()) {
-                        if (message.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(message, Modifier.weight(1f))
-                            TextButton(onClick = { message = "" }) { Text("Dismiss") }
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val compact = maxWidth < 720.dp
+                    Column(Modifier.fillMaxSize()) {
+                        if (compact) {
+                            TabRow(selectedTabIndex = tab) {
+                                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("WARP Generator") })
+                                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("ProtonVPN Converter") })
+                            }
                         }
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
-                            stateHolder.SaveableStateProvider(tab) {
-                                if (tab == 0) WarpScreen(model, files::copy, { files.save(listOf(it.fileName to it.text)) }, files::copy, dpiSettings = { dismiss -> WindowsDpiSettingsDialog(dpiSettings, dismiss) })
-                                else ProtonScreen(presets, proton, files::pick, files::copy,
-                                    { outputs -> files.save(outputs.map { it.fileName to it.text }) }, files::copy)
+                        Row(Modifier.weight(1f).fillMaxWidth()) {
+                            if (!compact) {
+                                Column(Modifier.width(230.dp).fillMaxHeight().padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    NavigationDrawerItem(label = { Text("WARP Generator") }, selected = tab == 0, onClick = { tab = 0 })
+                                    NavigationDrawerItem(label = { Text("ProtonVPN Converter") }, selected = tab == 1, onClick = { tab = 1 })
+                                }
+                                VerticalDivider()
+                            }
+                            Column(Modifier.weight(1f).fillMaxHeight()) {
+                                if (message.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(message, Modifier.weight(1f))
+                                    TextButton(onClick = { message = "" }) { Text("Dismiss") }
+                                }
+                                // Keep the screen at the same composition location when
+                                // resizing; only navigation changes at the breakpoint.
+                                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                                    Box(Modifier.widthIn(max = 960.dp).fillMaxSize()) {
+                                        stateHolder.SaveableStateProvider(tab) {
+                                            if (tab == 0) WarpScreen(model, files::copy, { files.save(listOf(it.fileName to it.text)) }, files::copy, dpiSettings = { dismiss -> WindowsDpiSettingsDialog(dpiSettings, dismiss) })
+                                            else ProtonScreen(presets, proton, files::pick, files::copy,
+                                                { outputs -> files.save(outputs.map { it.fileName to it.text }) }, files::copy)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
