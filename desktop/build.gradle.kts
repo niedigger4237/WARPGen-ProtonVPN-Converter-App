@@ -53,8 +53,10 @@ tasks.withType<Test>().configureEach {
 }
 
 // Package the application image, not an installer. The bundled runtime travels with the EXE.
+// Signed dependency JARs must remain intact in production packages.
+// Shrinking is experimental until packaged cryptography passes validation.
 val shrinkPortable = providers.gradleProperty("wptoolkit.shrinkPortable")
-    .map { it.toBooleanStrict() }.orElse(true)
+    .map { it.toBooleanStrict() }.orElse(false)
 tasks.register<Zip>("portableZip") {
     val shrink = shrinkPortable.get()
     dependsOn(if (shrink) "createReleaseDistributable" else "createDistributable")

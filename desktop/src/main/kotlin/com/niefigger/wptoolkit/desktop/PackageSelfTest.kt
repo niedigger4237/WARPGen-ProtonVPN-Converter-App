@@ -20,6 +20,12 @@ internal object PackageSelfTest {
         val marker = System.getenv("WPTOOLKIT_PACKAGE_SMOKE")?.let { Path.of(it) }
             ?: return 2
         return try {
+            // Force the JVM to load the signed BouncyCastle classes used by
+            // WARP registration and Proton parsing, not just the TLS provider.
+            val encoded = org.bouncycastle.util.encoders.Base64.toBase64String(ByteArray(32) { 7 })
+            check(org.bouncycastle.util.encoders.Base64.decode(encoded).contentEquals(ByteArray(32) { 7 }))
+            val privateKey = org.bouncycastle.crypto.params.X25519PrivateKeyParameters(ByteArray(32) { 7 }, 0)
+            check(privateKey.generatePublicKey().encoded.size == 32)
             check(Native.POINTER_SIZE == 8)
             val ole = Ole32.INSTANCE
             check(ole.CoInitializeEx(null, 0x2 or 0x4).toInt() >= 0)
