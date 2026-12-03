@@ -1,6 +1,7 @@
 package com.niefigger.wptoolkit.generator.proton
 
 import com.niefigger.wptoolkit.generator.warp.WarpConfigValidation
+import com.niefigger.wptoolkit.generator.common.AwgJunkValidation
 
 internal object ProtonConfExporter {
     enum class Format { AWG, WIRESOCK, CLASH, XRAY }
@@ -43,21 +44,23 @@ internal object ProtonConfExporter {
         require(o.port == null || o.port in 1..65535) { "Invalid endpoint port" }
         require(o.mtu == null || o.mtu in 576..65535) { "Invalid MTU" }
         require(o.keepalive == null || o.keepalive in 0..65535)
-        if (o.junk == Junk.CUSTOM && !o.noJunk) {
-            require(o.jc in 0..128) { "Jc must be between 0 and 128" }
-            require(o.jmin in 0..65535 && o.jmax in o.jmin..65535) { "Jmin must not exceed Jmax" }
-        }
+        if (!o.noJunk) junkValues(o)
         require(o.i.size == 5)
         if (o.awg3 && o.format != Format.XRAY) WarpConfigValidation.ranges(o.ranges)
     }
-    internal fun awg(p: ProtonParser.Config, o: Options): Map<String, String> {
-        val (jc, min, max) = when (o.junk) {
+    private fun junkValues(o: Options): Triple<Int, Int, Int> =
+        when (o.junk) {
             Junk.LIGHT -> Triple(3, 1, 3)
             Junk.HEAVY -> Triple(30, 10, 30)
-            Junk.CUSTOM -> if (o.noJunk) Triple(0, 1, 3) else Triple(o.jc, o.jmin, o.jmax)
+            Junk.CUSTOM -> Triple(o.jc, o.jmin, o.jmax)
+        }.also { (jc, min, max) ->
+            AwgJunkValidation.validate(jc, min, max, o.format == Format.WIRESOCK)
         }
+
+    internal fun awg(p: ProtonParser.Config, o: Options): Map<String, String> {
         val result = linkedMapOf<String, String>()
         if (!o.noJunk) {
+            val (jc, min, max) = junkValues(o)
             result["jc"] = jc.toString()
             result["jmin"] = min.toString()
             result["jmax"] = max.toString()
@@ -76,9 +79,6 @@ internal object ProtonConfExporter {
         if (!o.noJunk || o.format == Format.XRAY) {
             result.putAll(ProtonAwgValidation.paddingHeaders(
                 if (o.format == Format.XRAY) emptyMap() else o.paddingHeaders, p.awg))
-        }
-        if (o.format == Format.WIRESOCK && !o.noJunk) {
-            require(min in 0..1280 && max in 0..1280) { "WireSock junk sizes must be between 0 and 1280" }
         }
         if (o.format == Format.XRAY) {
             require((1..4).all { result["s$it"] == "0" && result["h$it"] == it.toString() }) {

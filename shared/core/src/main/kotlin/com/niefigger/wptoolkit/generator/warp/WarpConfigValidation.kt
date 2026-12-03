@@ -1,6 +1,7 @@
 package com.niefigger.wptoolkit.generator.warp
 
 import okhttp3.HttpUrl
+import com.niefigger.wptoolkit.generator.common.AwgJunkValidation
 import com.niefigger.wptoolkit.generator.proton.ProtonAwgValidation
 import java.net.IDN
 
@@ -27,11 +28,7 @@ internal object WarpConfigValidation {
                 raw.toInt()
             }
         }
-        val limit = if (wireSock) 1280 else 65535
-        require(values[0] in 0..128) { "Jc must be between 0 and 128" }
-        require(values[1] in 0..limit && values[2] in values[1]..limit) {
-            "Jmin and Jmax must be ordered and between 0 and $limit"
-        }
+        AwgJunkValidation.validate(values[0], values[1], values[2], wireSock)
         return junkKeys.zip(values.map { it.toString() }).toMap()
     }
 
