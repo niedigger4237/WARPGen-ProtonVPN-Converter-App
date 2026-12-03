@@ -195,6 +195,12 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
 private fun WarpTransportChoice(value: WarpViewModel.Transport, enabled: Boolean, options: List<WarpViewModel.Transport>, change: (WarpViewModel.Transport) -> Unit, dpiSettings: (@Composable (() -> Unit) -> Unit)?) {
     var expanded by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
+    LaunchedEffect(enabled) {
+        if (!enabled) {
+            expanded = false
+            settings = false
+        }
+    }
     fun label(t: WarpViewModel.Transport) = if (t == WarpViewModel.Transport.BYEDPI) "ByeDPI (automatic)" else if (t == WarpViewModel.Transport.LOCAL_PROXY) "Local proxy" else "Direct"
     Box {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -203,7 +209,7 @@ private fun WarpTransportChoice(value: WarpViewModel.Transport, enabled: Boolean
                 Icon(Icons.Filled.Settings, contentDescription = "ByeDPI settings")
             }
         }
-        DropdownMenu(expanded, { expanded = false }) {
+        DropdownMenu(expanded && enabled, { expanded = false }) {
             options.forEach { option ->
                 DropdownMenuItem(text = { Text(label(option)) },
                     onClick = { expanded = false; change(option) },

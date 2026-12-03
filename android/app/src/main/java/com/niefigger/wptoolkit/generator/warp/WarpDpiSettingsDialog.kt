@@ -18,6 +18,7 @@ internal fun WarpDpiSettingsDialog(dismiss: () -> Unit) {
     val imported = remember(context) { AndroidDpiSettings.imported(context) }
     val settingsState = remember(context) { mutableStateOf(AndroidDpiSettings.settings(context)) }
     var settings by settingsState
+    var saveError by remember { mutableStateOf<String?>(null) }
     var timeout by remember { mutableStateOf(settings.timeout.toString()) }
     var search by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<DpiStrategyCatalog.Custom?>(null) }
@@ -34,6 +35,7 @@ internal fun WarpDpiSettingsDialog(dismiss: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text("General", style = MaterialTheme.typography.titleMedium)
+                saveError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 OutlinedTextField(
                     timeout, { timeout = it }, label = { Text("Probe timeout (seconds)") },
                     singleLine = true, isError = seconds == null,
@@ -50,8 +52,12 @@ internal fun WarpDpiSettingsDialog(dismiss: () -> Unit) {
         },
         confirmButton = {
             TextButton(enabled = seconds != null, onClick = {
-                AndroidDpiSettings.save(context, settings.copy(timeout = requireNotNull(seconds)), forgetOnSave)
-                dismiss()
+                try {
+                    AndroidDpiSettings.save(context, settings.copy(timeout = requireNotNull(seconds)), forgetOnSave)
+                    dismiss()
+                } catch (_: Exception) {
+                    saveError = "Unable to save settings"
+                }
             }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } }

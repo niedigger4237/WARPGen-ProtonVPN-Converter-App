@@ -1,6 +1,9 @@
 package com.niefigger.wptoolkit.generator.warp
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -46,23 +49,15 @@ internal fun WindowsDpiSettingsDialog(store: WindowsDpiSettings, dismiss: () -> 
                 )
                 Text("Integrated ciadpi DLL · compatible catalog and custom strategies", style = MaterialTheme.typography.bodySmall)
                 Text("TLS provider", style = MaterialTheme.typography.titleSmall)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = tlsMode == WindowsDpiTls.Mode.CONSCRYPT, onClick = { tlsMode = WindowsDpiTls.Mode.CONSCRYPT })
-                    Text("Conscrypt (BoringSSL)", Modifier.weight(1f))
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = tlsMode == WindowsDpiTls.Mode.JSSE, onClick = { tlsMode = WindowsDpiTls.Mode.JSSE })
-                    Text("Java JSSE", Modifier.weight(1f))
+                Column(Modifier.selectableGroup()) {
+                    DpiRadioOption("Conscrypt (BoringSSL)", tlsMode == WindowsDpiTls.Mode.CONSCRYPT) { tlsMode = WindowsDpiTls.Mode.CONSCRYPT }
+                    DpiRadioOption("Java JSSE", tlsMode == WindowsDpiTls.Mode.JSSE) { tlsMode = WindowsDpiTls.Mode.JSSE }
                 }
                 Text("Conscrypt is preferred. If initialization fails, Java JSSE is used. TLS certificate and hostname verification remain enabled.", style = MaterialTheme.typography.bodySmall)
                 Text("HTTP protocol", style = MaterialTheme.typography.titleSmall)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = httpMode == WindowsDpiTls.HttpMode.HTTP_1_1, onClick = { httpMode = WindowsDpiTls.HttpMode.HTTP_1_1 })
-                    Text("HTTP/1.1", Modifier.weight(1f))
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = httpMode == WindowsDpiTls.HttpMode.HTTP_2_AUTO, onClick = { httpMode = WindowsDpiTls.HttpMode.HTTP_2_AUTO })
-                    Text("HTTP/2 preferred (auto)", Modifier.weight(1f))
+                Column(Modifier.selectableGroup()) {
+                    DpiRadioOption("HTTP/1.1", httpMode == WindowsDpiTls.HttpMode.HTTP_1_1) { httpMode = WindowsDpiTls.HttpMode.HTTP_1_1 }
+                    DpiRadioOption("HTTP/2 preferred (auto)", httpMode == WindowsDpiTls.HttpMode.HTTP_2_AUTO) { httpMode = WindowsDpiTls.HttpMode.HTTP_2_AUTO }
                 }
                 StrategyToggle("Remember successful strategy", settings.rememberSuccessful) {
                     settings = settings.copy(rememberSuccessful = it)
@@ -113,5 +108,18 @@ internal fun WindowsDpiSettingsDialog(store: WindowsDpiSettings, dismiss: () -> 
                 editing = null
             }
         }
+    }
+}
+
+@Composable
+private fun DpiRadioOption(label: String, selected: Boolean, select: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = select),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Spacer(Modifier.width(12.dp))
+        Text(label, Modifier.weight(1f))
     }
 }

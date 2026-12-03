@@ -87,7 +87,13 @@ internal fun <T> GeneratorChoice(label: String, options: List<T>, value: T, enab
         }
         DropdownMenu(expanded && enabled, { expanded = false }) {
             options.forEach { option ->
-                DropdownMenuItem(text = { Text(display(option)) }, onClick = { expanded = false; change(option) })
+                DropdownMenuItem(
+                    text = { Text(display(option)) },
+                    onClick = { expanded = false; change(option) },
+                    trailingIcon = if (option == value) {
+                        { Icon(Icons.Filled.Check, contentDescription = "Selected") }
+                    } else null
+                )
             }
         }
     }

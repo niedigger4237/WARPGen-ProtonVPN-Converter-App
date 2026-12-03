@@ -141,8 +141,13 @@ internal fun CustomStrategyDialog(
                 OutlinedTextField(
                     arguments, { arguments = it; error = null },
                     label = { Text("ByeDPI arguments") }, enabled = !validating, isError = error != null,
+                    modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 8,
                     supportingText = { error?.let { Text(it) } }
                 )
+                if (validating) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text("Validating strategy…", style = MaterialTheme.typography.bodySmall)
+                }
             }
         },
         confirmButton = {
