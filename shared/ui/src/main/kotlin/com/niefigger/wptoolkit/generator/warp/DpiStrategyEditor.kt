@@ -134,10 +134,13 @@ internal fun CustomStrategyDialog(
 
     AlertDialog(
         onDismissRequest = { if (!validating) dismiss() },
+        properties = DialogProperties(dismissOnBackPress = !validating, dismissOnClickOutside = !validating),
         title = { Text("Custom strategy") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text("Name") }, enabled = !validating, singleLine = true)
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("Name") },
+                    modifier = Modifier.fillMaxWidth(), enabled = !validating, singleLine = true)
                 OutlinedTextField(
                     arguments, { arguments = it; error = null },
                     label = { Text("ByeDPI arguments") }, enabled = !validating, isError = error != null,
