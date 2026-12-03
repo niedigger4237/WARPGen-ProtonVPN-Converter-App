@@ -143,4 +143,23 @@ class ProtonAwgConversionTest {
         assertEquals("hex", noises(true).getJSONObject(0).getString("type"))
         assertEquals(4, noises(false).length())
     }
+
+    @Test fun customPaddingHeadersOverrideSourceAndPreserveBlankFields() {
+        val p = source("S1 = 12\nS2 = 13\nH1 = 100-199\nH2 = 200")
+        val selected = options.copy(paddingHeaders = mapOf("s1" to "0", "s2" to "", "s4" to "17",
+            "h1" to "500-599", "h3" to "300"))
+        for (format in listOf(Conf.Format.AWG, Conf.Format.WIRESOCK)) {
+            val text = Conf.export(p, selected.copy(format = format)).text
+            for (line in listOf("S1 = 0", "S2 = 13", "S4 = 17", "H1 = 500-599", "H2 = 200", "H3 = 300"))
+                assertTrue(line, text.lineSequence().any { it == line })
+        }
+        val yaml = ProtonStructuredExporter.clash(listOf(p), selected.copy(format = Conf.Format.CLASH)).text
+        assertTrue(yaml.contains("h1: \"500-599\""))
+        assertTrue(yaml.contains("s4: 17"))
+        rejects { Conf.export(p, selected.copy(paddingHeaders = mapOf("h1" to "199-201"))) }
+        rejects { Conf.export(p, selected.copy(paddingHeaders = mapOf("s1" to "-1"))) }
+        rejects { ProtonStructuredExporter.xray(p, selected.copy(format = Conf.Format.XRAY), 0) }
+        // Hidden editor values must not leak into Xray's normal WireGuard export.
+        ProtonStructuredExporter.xray(source(), selected.copy(format = Conf.Format.XRAY), 0)
+    }
 }

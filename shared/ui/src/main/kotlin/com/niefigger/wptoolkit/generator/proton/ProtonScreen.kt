@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import com.niefigger.wptoolkit.generator.common.ConfigurationPreview
 import com.niefigger.wptoolkit.generator.common.GeneratorActions
+import com.niefigger.wptoolkit.generator.common.PaddingHeaderEditor
 import com.niefigger.wptoolkit.generator.common.GeneratorCard
 import com.niefigger.wptoolkit.generator.common.GeneratorChoice
 import com.niefigger.wptoolkit.generator.common.GeneratorExpandable
@@ -95,6 +96,11 @@ internal fun ProtonScreen(
                 }
                 TextButton(onClick = { change(presets.randomJunk(s)) }, enabled = !busy) { Text("Randomize") }
                 GeneratorToggle("No junk packets", s.noJunk, !busy) { change(s.copy(noJunk = it)) }
+            }
+            if (s.format != Conf.Format.XRAY) {
+                PaddingHeaderEditor(s.paddingHeaders, !busy, preserveSource = true) {
+                    change(s.copy(paddingHeaders = it))
+                }
             }
             if (s.format == Conf.Format.WIRESOCK) {
                 GeneratorCard("Protocol masking") {

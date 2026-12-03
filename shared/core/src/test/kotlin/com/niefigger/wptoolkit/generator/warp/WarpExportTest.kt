@@ -141,4 +141,48 @@ class WarpExportTest {
             assertEquals(expected, fields)
         }
     }
+
+    @Test fun customObfuscationReachesConfAndClash() {
+        val custom = settings.copy(noJunk = false,
+            junkOverrides = mapOf("jc" to "9", "jmin" to "30", "jmax" to "80"),
+            paddingHeaders = mapOf("s1" to "12", "s4" to "15", "h1" to "100-199", "h4" to "400"),
+            i = listOf("<b 0xaabb>", "<r 10>", "<t>", "<rd 4>", "<rc 2>"))
+        val conf = generator.render(account, seed, custom).text
+        for (line in listOf("Jc = 9", "Jmin = 30", "Jmax = 80", "S1 = 12", "S4 = 15",
+            "H1 = 100-199", "H4 = 400", "I1 = <b 0xaabb>", "I2 = <r 10>", "I3 = <t>",
+            "I4 = <rd 4>", "I5 = <rc 2>")) assertTrue(line, conf.lineSequence().any { it == line })
+        val yaml = generator.render(account, seed, custom.copy(format = WarpGenerator.Format.CLASH)).text
+        for (line in listOf("jc: 9", "s1: 12", "h1: \"100-199\"", "i5: \"<rc 2>\"")) {
+            assertEquals(line, 3, yaml.lineSequence().count { it.trim() == line })
+        }
+        val wireSock = generator.render(account, seed, custom.copy(format = WarpGenerator.Format.WIRESOCK)).text
+        assertTrue(wireSock.contains("H1 = 100-199"))
+        assertFalse(wireSock.contains("I1 ="))
+    }
+
+    @Test fun customXrayJunkAndStaticI1AreExported() {
+        val output = generator.render(account, seed, settings.copy(format = WarpGenerator.Format.XRAY,
+            noJunk = false, junkOverrides = mapOf("jc" to "2", "jmin" to "11", "jmax" to "22"),
+            i = listOf("<b 0xaabb><b 0xccdd>", "", "", "", "")))
+        val noises = JSONObject(output.text).getJSONArray("outbounds").getJSONObject(1)
+            .getJSONObject("settings").getJSONArray("noises")
+        assertEquals(3, noises.length())
+        assertEquals("aabbccdd", noises.getJSONObject(0).getString("packet"))
+        assertEquals("11-22", noises.getJSONObject(1).getString("packet"))
+    }
+
+    @Test fun invalidCustomOptionsFailBeforeRegistration() {
+        val invalid = listOf(settings.copy(noJunk = false, junkOverrides = mapOf("jc" to "129")),
+            settings.copy(noJunk = false, junkOverrides = mapOf("jmin" to "90", "jmax" to "80")),
+            settings.copy(paddingHeaders = mapOf("h1" to "1-2")),
+            settings.copy(i = listOf("<b 0xa>", "", "", "", "")),
+            settings.copy(format = WarpGenerator.Format.XRAY, i = listOf("<r 5>", "", "", "", "")))
+        for (s in invalid) {
+            try { generator.validate(s); fail("Invalid custom settings accepted") }
+            catch (_: IllegalArgumentException) { }
+        }
+        val ignored = settings.copy(noJunk = true, junkOverrides = mapOf("jc" to "invalid"))
+        generator.validate(ignored)
+        assertFalse(generator.render(account, seed, ignored).text.contains("Jc ="))
+    }
 }

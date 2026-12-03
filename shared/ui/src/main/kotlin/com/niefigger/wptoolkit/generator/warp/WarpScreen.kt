@@ -5,6 +5,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.*
 import com.niefigger.wptoolkit.generator.common.ConfigurationPreview
 import com.niefigger.wptoolkit.generator.common.GeneratorActions
+import com.niefigger.wptoolkit.generator.common.PaddingHeaderEditor
 import com.niefigger.wptoolkit.generator.common.GeneratorCard
 import com.niefigger.wptoolkit.generator.common.GeneratorChoice
 import com.niefigger.wptoolkit.generator.common.GeneratorExpandable
@@ -92,7 +93,51 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                     it.toIntOrNull()?.let { n -> model.settings(s.copy(keepalive = n)) }
                 }
             }
+        }
+        GeneratorCard("Junk packets") {
             GeneratorToggle("No junk packets", s.noJunk, enabled) { model.settings(s.copy(noJunk = it)) }
+            if (!s.noJunk) {
+                val defaults = WarpConfigValidation.junk(emptyMap(), xray = s.format == WarpGenerator.Format.XRAY)
+                listOf("Jc", "Jmin", "Jmax").forEach { label ->
+                    val key = label.lowercase(java.util.Locale.ROOT)
+                    GeneratorField("$label (default ${defaults.getValue(key)})", s.junkOverrides[key].orEmpty(), enabled) {
+                        model.settings(s.copy(junkOverrides = s.junkOverrides + (key to it)))
+                    }
+                }
+                Text("Empty fields use the format defaults.", style = MaterialTheme.typography.bodySmall)
+                GeneratorActions {
+                    TextButton(enabled = enabled, onClick = {
+                        val min = Random.nextInt(1, 201)
+                        model.settings(s.copy(junkOverrides = mapOf(
+                            "jc" to Random.nextInt(1, 101).toString(),
+                            "jmin" to min.toString(), "jmax" to Random.nextInt(min + 1, 202).toString())))
+                    }) { Text("Randomize") }
+                    TextButton(enabled = enabled, onClick = { model.settings(s.copy(junkOverrides = emptyMap())) }) {
+                        Text("Reset to defaults")
+                    }
+                }
+            }
+        }
+        if (s.format != WarpGenerator.Format.XRAY) {
+            PaddingHeaderEditor(s.paddingHeaders, enabled, preserveSource = false) {
+                model.settings(s.copy(paddingHeaders = it))
+            }
+        }
+        if (s.format != WarpGenerator.Format.WIRESOCK) {
+            val xray = s.format == WarpGenerator.Format.XRAY
+            GeneratorCard(if (xray) "Protocol masking (I1)" else "Protocol masking (I1–I5)") {
+                s.i.take(if (xray) 1 else 5).forEachIndexed { index, value ->
+                    GeneratorField("I${index + 1}", value, enabled, false) { text ->
+                        model.settings(s.copy(i = s.i.toMutableList().apply { set(index, text) }))
+                    }
+                }
+                Text(if (xray) "Empty I1 uses the selected domain or bundled packet. Xray requires static hexadecimal tags."
+                    else "Empty fields use the selected preset. Enter signature tags, for example <b 0xaabb>.",
+                    style = MaterialTheme.typography.bodySmall)
+                TextButton(enabled = enabled, onClick = { model.settings(s.copy(i = List(5) { "" })) }) {
+                    Text("Reset to presets")
+                }
+            }
         }
         if (s.format == WarpGenerator.Format.AWG || s.format == WarpGenerator.Format.CLASH) {
             var expanded by remember { mutableStateOf(false) }
