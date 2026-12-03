@@ -13,7 +13,8 @@ import javax.imageio.ImageIO
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
-import com.niefigger.wptoolkit.generator.proton.ProtonParser
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import com.niefigger.wptoolkit.generator.proton.ProtonScreenState
 import com.niefigger.wptoolkit.generator.proton.ProtonPresets
 import com.niefigger.wptoolkit.generator.proton.ProtonScreen
 import com.niefigger.wptoolkit.generator.warp.WarpScreen
@@ -49,11 +50,12 @@ private fun launchApplication() = application {
         val dpi = remember(dpiSettings) { WindowsDpiTransport(dpiSettings) }
         val model = remember(scope, dpi) { WarpViewModel(::asset, scope, dpi::register) }
         val presets by remember { lazy { ProtonPresets(::asset) } }
-        var sources by remember { mutableStateOf<List<ProtonParser.Source>>(emptyList()) }
+        val proton by remember { lazy { ProtonScreenState(presets.defaults()) } }
+        val stateHolder = rememberSaveableStateHolder()
         var tab by remember { mutableStateOf(0) }
         var message by remember { mutableStateOf("") }
         val dark = isSystemInDarkTheme()
-        val files = remember(window, scope) { DesktopFiles(window, scope, { sources = it }, { message = it }) }
+        val files = remember(window, scope) { DesktopFiles(window, scope, { proton.updateSources(it) }, { message = it }) }
         MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
             Surface(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxSize()) {
@@ -69,9 +71,11 @@ private fun launchApplication() = application {
                             TextButton(onClick = { message = "" }) { Text("Dismiss") }
                         }
                         Box(Modifier.weight(1f).fillMaxWidth()) {
-                            if (tab == 0) WarpScreen(model, files::copy, { files.save(listOf(it.fileName to it.text)) }, files::copy, dpiSettings = { dismiss -> WindowsDpiSettingsDialog(dpiSettings, dismiss) })
-                            else ProtonScreen(presets, sources, { sources = it }, files::pick, files::copy,
-                                { outputs -> files.save(outputs.map { it.fileName to it.text }) }, files::copy)
+                            stateHolder.SaveableStateProvider(tab) {
+                                if (tab == 0) WarpScreen(model, files::copy, { files.save(listOf(it.fileName to it.text)) }, files::copy, dpiSettings = { dismiss -> WindowsDpiSettingsDialog(dpiSettings, dismiss) })
+                                else ProtonScreen(presets, proton, files::pick, files::copy,
+                                    { outputs -> files.save(outputs.map { it.fileName to it.text }) }, files::copy)
+                            }
                         }
                     }
                 }

@@ -27,6 +27,7 @@ import com.niefigger.wptoolkit.generator.proton.ProtonImport
 import com.niefigger.wptoolkit.generator.proton.ProtonParser
 import com.niefigger.wptoolkit.generator.proton.ProtonPresets
 import com.niefigger.wptoolkit.generator.proton.ProtonScreen
+import com.niefigger.wptoolkit.generator.proton.ProtonScreenState
 import com.niefigger.wptoolkit.generator.warp.WarpScreen
 import com.niefigger.wptoolkit.generator.warp.AndroidWarpViewModel
 import com.niefigger.wptoolkit.generator.warp.WarpDpiSettingsDialog
@@ -40,13 +41,16 @@ import kotlinx.coroutines.withContext
 
 class ConverterActivity : ComponentActivity() {
     class FileState : ViewModel() {
-        internal val sources = mutableStateOf<List<ProtonParser.Source>>(emptyList())
+        internal var proton: ProtonScreenState? = null
         internal var pending: List<Pair<String, String>> = emptyList()
         internal var importing = false
     }
     private val files by lazy { ViewModelProvider(this)[FileState::class.java] }
     private val warp by lazy { ViewModelProvider(this)[AndroidWarpViewModel::class.java].model }
     private val presets by lazy { ProtonPresets { name -> applicationContext.assets.open(name).bufferedReader().use { it.readText() } } }
+    private val proton by lazy {
+        files.proton ?: ProtonScreenState(presets.defaults()).also { files.proton = it }
+    }
     private fun notify(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     private fun copy(text: String) {
         (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("config", text))
@@ -73,7 +77,7 @@ class ConverterActivity : ComponentActivity() {
                     } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                 }
             }
-            if (loaded.isNotEmpty()) files.sources.value = loaded
+            if (loaded.isNotEmpty()) proton.updateSources(loaded)
             notify("Loaded ${loaded.size} configuration(s), skipped/failed: ${uris.size - loaded.size}")
             } finally {
                 files.importing = false
@@ -144,7 +148,7 @@ class ConverterActivity : ComponentActivity() {
                             val stateHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
                             stateHolder.SaveableStateProvider(tab) {
                                 if (tab == 0) WarpScreen(warp, ::copy, { saveOutputs(listOf(it.fileName to it.text)) }, ::share, dpiSettings = { dismiss -> WarpDpiSettingsDialog(dismiss) })
-                                else ProtonScreen(presets, files.sources.value, { files.sources.value = it },
+                                else ProtonScreen(presets, proton,
                                     onPick = { if (!files.importing) pick.launch(arrayOf("*/*")) }, onCopy = ::copy,
                                     onSave = { outputs -> saveOutputs(outputs.map { it.fileName to it.text }) }, onImport = ::share)
                             }

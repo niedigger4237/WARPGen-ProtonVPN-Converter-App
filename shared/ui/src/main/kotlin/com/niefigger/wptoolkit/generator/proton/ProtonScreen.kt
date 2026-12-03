@@ -30,26 +30,24 @@ import kotlinx.coroutines.currentCoroutineContext
 @Composable
 internal fun ProtonScreen(
     presets: ProtonPresets,
-    sources: List<ProtonParser.Source>,
-    onSources: (List<ProtonParser.Source>) -> Unit,
+    state: ProtonScreenState,
     onPick: () -> Unit,
     onCopy: (String) -> Unit,
     onSave: (List<Conf.Output>) -> Unit,
     onImport: (String) -> Unit
 ) {
-    var options by remember(presets) { mutableStateOf(presets.defaults()) }
-    var advanced by remember { mutableStateOf(false) }
     var paste by remember { mutableStateOf(false) }
     var domainDialog by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf<ProtonStructuredExporter.Batch?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    // Only transient operations belong to the visible screen. Leaving the
+    // tab cancels the work but keeps the last completed result and options.
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val s = options
-    fun change(next: Conf.Options) { options = next; result = null; error = null }
-    LaunchedEffect(sources) { result = null; error = null }
-    val batch = result
-    val reset = { onSources(emptyList()); result = null; error = null }
+    val s = state.options
+    val sources = state.sources
+    val advanced = state.advanced
+    fun change(next: Conf.Options) = state.change(next)
+    val batch = state.result
+    val reset = state::reset
     if (batch != null && batch.outputs.isNotEmpty()) {
         ProtonResults(batch, s.format, onCopy, onSave, onImport, reset)
     } else {
@@ -65,7 +63,7 @@ internal fun ProtonScreen(
             sources.forEachIndexed { index, source ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(source.name, Modifier.weight(1f))
-                    TextButton(onClick = { onSources(sources.filterIndexed { i, _ -> i != index }) }, enabled = !busy) { Text("Remove") }
+                    TextButton(onClick = { state.updateSources(sources.filterIndexed { i, _ -> i != index }) }, enabled = !busy) { Text("Remove") }
                 }
             }
         }
@@ -80,7 +78,7 @@ internal fun ProtonScreen(
         ProtonChoice("Endpoint", listOf<Int?>(null) + Conf.ports, s.port, !busy, { change(s.copy(port = it)) }) {
             it?.let { port -> "Port: $port" } ?: "Original port"
         }
-        ProtonTile("Advanced settings", if (advanced) "Hide advanced settings" else "Show advanced settings", Icons.Filled.Tune, !busy, advanced) { advanced = !advanced }
+        ProtonTile("Advanced settings", if (advanced) "Hide advanced settings" else "Show advanced settings", Icons.Filled.Tune, !busy, advanced) { state.advanced = !advanced }
         if (advanced) {
             ProtonCard("Junk packets") {
                 ProtonChoice("Preset", Conf.Junk.entries, s.junk, !busy, { change(s.copy(junk = it)) }) {
@@ -146,16 +144,18 @@ internal fun ProtonScreen(
             }
         }
         Button(enabled = !busy && sources.isNotEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), onClick = {
-            busy = true; result = null; error = null
+            busy = true
+            val revision = state.beginConversion()
             scope.launch {
                 try {
-                    result = withContext(Dispatchers.Default) {
+                    val converted = withContext(Dispatchers.Default) {
                         val context = currentCoroutineContext()
                         ProtonStructuredExporter.convert(sources, s) { context.ensureActive() }
                     }
+                    state.publish(revision, converted)
                 }
                 catch (e: CancellationException) { throw e }
-                catch (e: Exception) { error = e.message ?: "Conversion failed" }
+                catch (e: Exception) { state.fail(revision, e.message ?: "Conversion failed") }
                 finally { busy = false }
             }
         }) { Icon(Icons.Filled.PlayArrow, null); Spacer(Modifier.width(8.dp)); Text("Convert Configuration") }
@@ -166,7 +166,7 @@ internal fun ProtonScreen(
             }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         batch?.errors?.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
         OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
@@ -175,19 +175,23 @@ internal fun ProtonScreen(
     }
     if (paste) ProtonTextDialog("Paste configuration", "WireGuard configuration", true, { paste = false }) { value ->
         try {
-            onSources(ProtonImport.append(sources, ProtonParser.Source("pasted_${sources.size + 1}.conf", value)))
+            state.updateSources(ProtonImport.append(sources, ProtonParser.Source("pasted_${sources.size + 1}.conf", value)))
         } catch (e: IllegalArgumentException) {
-            error = e.message ?: "Import failed"
+            state.fail(state.revision, e.message ?: "Import failed")
         }
         paste = false
     }
     if (domainDialog) ProtonTextDialog("Generate QUIC I1", "Domain", false, { domainDialog = false }) { value ->
         domainDialog = false
         busy = true
+        val revision = state.revision
         scope.launch {
-            try { change(withContext(Dispatchers.Default) { presets.domainI1(s, value) }) }
+            try {
+                val next = withContext(Dispatchers.Default) { presets.domainI1(s, value) }
+                if (state.revision == revision) change(next)
+            }
             catch (e: CancellationException) { throw e }
-            catch (e: Exception) { error = e.message ?: "I1 generation failed" }
+            catch (e: Exception) { state.fail(revision, e.message ?: "I1 generation failed") }
             finally { busy = false }
         }
     }
