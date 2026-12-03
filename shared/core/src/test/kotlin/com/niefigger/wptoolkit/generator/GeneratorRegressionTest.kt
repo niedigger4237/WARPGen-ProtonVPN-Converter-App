@@ -89,9 +89,9 @@ class GeneratorRegressionTest {
         assertEquals(initial.i.drop(1), domain.i.drop(1))
     }
 
-    @Test fun protonEditorStartsWithAwg1Mode() {
+    @Test fun protonEditorStartsWithAwg1DisableSwitchOff() {
         val options = ProtonPresets(::asset).defaults()
-        assertTrue(options.noJunk)
-        assertTrue(ProtonPresets(::asset).selectFormat(options, ProtonConfExporter.Format.CLASH).noJunk)
+        assertFalse(options.noJunk)
+        assertFalse(ProtonPresets(::asset).selectFormat(options, ProtonConfExporter.Format.CLASH).noJunk)
     }
 }

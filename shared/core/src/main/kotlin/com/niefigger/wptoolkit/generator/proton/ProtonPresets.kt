@@ -16,7 +16,6 @@ internal class ProtonPresets(readAsset: (String) -> String) {
     }
 
     fun defaults() = ProtonConfExporter.Options(
-        noJunk = true,
         defaultI1 = packets.first(), wsIp = "quic", wsBrowser = "curl",
         ranges = mapOf("ContentPaddingAddition" to "27-97", "MaxHandshakeAttempts" to "18-26",
             "KeepaliveTimeout" to "9-16", "RejectAfterTime" to "171-196",

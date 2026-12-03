@@ -193,15 +193,17 @@ class WarpViewModelTest {
         assertEquals(WarpViewModel.State(), model.state.value)
     }
 
-    @Test fun initialAwg1ModeAndExternalEditActionsFollowAccountLifecycle() = runBlocking {
+    @Test fun initialAwg1EnabledAndExternalEditActionsFollowAccountLifecycle() = runBlocking {
         val model = WarpViewModel(::asset, this, registerNetwork = { account(1) })
-        assertTrue(model.state.value.settings.noJunk)
+        assertFalse(model.state.value.settings.noJunk)
         assertFalse(model.state.value.canShowEditActions)
         model.generate()
         val generated = idle(model)
         val output = requireNotNull(generated.output)
-        val omitted = setOf("Jc", "Jmin", "Jmax") + (1..4).map { "S$it" } + (1..4).map { "H$it" }
-        assertTrue(output.text.lineSequence().none { it.substringBefore('=').trim() in omitted })
+        val expected = setOf("Jc", "Jmin", "Jmax") + (1..4).map { "S$it" } + (1..4).map { "H$it" }
+        val present = output.text.lineSequence().map { it.substringBefore('=').trim() }
+            .filter { it in expected }.toSet()
+        assertEquals(expected, present)
         assertFalse(generated.canShowEditActions)
         model.editConfiguration()
         assertTrue(model.state.value.canShowEditActions)
