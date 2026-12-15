@@ -74,7 +74,7 @@ object WarpApi {
                     val client = client(connection)
                     val account = try {
                         if (connection == Connection.Direct) {
-                            registerDirectModern(client, calls)
+                            registerModern(client, calls, allowSplit = true, register = WarpRegistration::registerModern)
                         } else {
                             // Keep existing explicit proxy and native DPI paths unchanged.
                             WarpRegistration.register { method, endpoint, body, token ->
@@ -93,13 +93,34 @@ object WarpApi {
             }
         }
 
-    private fun registerDirectModern(client: OkHttpClient, calls: RegistrationCalls): WarpRegistration.Account {
+    /** Separate device registration for MASQUE, using the modern API only. */
+    internal suspend fun registerMasque(connection: Connection): MasqueAccount =
+        withContext(Dispatchers.IO) {
+            suspendCancellableCoroutine { continuation ->
+                val calls = RegistrationCalls()
+                continuation.invokeOnCancellation { calls.cancel() }
+                try {
+                    calls.checkCancelled()
+                    WarpRateLimit.shared.check()
+                    val client = client(connection)
+                    try {
+                        continuation.resume(registerModern(client, calls,
+                            allowSplit = connection == Connection.Direct, register = MasqueRegistration::register))
+                    } finally { client.connectionPool.evictAll() }
+                } catch (e: Exception) {
+                    continuation.resumeWithException(e)
+                }
+            }
+        }
+
+    private fun <T> registerModern(client: OkHttpClient, calls: RegistrationCalls, allowSplit: Boolean,
+                                   register: ((String, String, JSONObject?, String?) -> JSONObject) -> T): T {
         val route = WarpApiHosts.selectRoute(calls::checkCancelled, WarpRateLimit.shared::check,
             { host -> probeModern(client, calls, host) },
-            { host -> withTlsRelay(client) { relayClient -> probeModern(relayClient, calls, host) } })
+            if (allowSplit) ({ host -> withTlsRelay(client) { relayClient -> probeModern(relayClient, calls, host) } }) else null)
 
-        fun registerUsing(selected: OkHttpClient): WarpRegistration.Account =
-            WarpRegistration.registerModern { method, endpoint, body, token ->
+        fun registerUsing(selected: OkHttpClient): T =
+            register { method, endpoint, body, token ->
                 WarpRequestPolicy.execute(method, calls::checkCancelled, WarpRateLimit.shared::check) {
                     calls.execute(selected.newCall(buildModernRequest(route.host, method, endpoint, body, token)), ::readResponse)
                 }

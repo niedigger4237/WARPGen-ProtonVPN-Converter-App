@@ -21,24 +21,31 @@ internal object WarpRegistration {
     fun registerModern(request: (String, String, JSONObject?, String?) -> JSONObject): Account =
         registerInternal(true, request)
 
+    private fun timestamp(): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
+        timeZone = TimeZone.getTimeZone("UTC")
+    }.format(Date())
+
+    internal fun modernPayload(publicKey: String = Base64.toBase64String(
+        X25519PrivateKeyParameters(SecureRandom()).generatePublicKey().encoded)): JSONObject =
+        JSONObject().put("install_id", "").put("tos", timestamp()).put("key", publicKey)
+            .put("fcm_token", "").put("type", "Android").put("locale", "en_US").put("model", "PC")
+
+    internal fun modernResult(response: JSONObject): JSONObject {
+        require(response.opt("success") != false) { "Cloudflare API rejected the request" }
+        return if (response.has("result")) WarpAccountValidation.result(response) else response
+    }
+
     private fun registerInternal(modern: Boolean,
                                  request: (String, String, JSONObject?, String?) -> JSONObject): Account {
         val key = X25519PrivateKeyParameters(SecureRandom())
         val secret = key.encoded
         try {
             val pub = Base64.toBase64String(key.generatePublicKey().encoded)
-            val tos = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
-                timeZone = TimeZone.getTimeZone("UTC")
-            }.format(Date())
-            val payload = JSONObject()
-                .put("install_id", "").put("tos", tos).put("key", pub)
-                .put("fcm_token", "").put("type", if (modern) "Android" else "ios").put("locale", "en_US")
-            if (modern) payload.put("model", "PC")
+            val payload = if (modern) modernPayload(pub) else JSONObject()
+                .put("install_id", "").put("tos", timestamp()).put("key", pub)
+                .put("fcm_token", "").put("type", "ios").put("locale", "en_US")
             val response = request("POST", "reg", payload, null)
-            val registration = if (modern && !response.has("result")) {
-                require(response.opt("success") != false) { "Cloudflare API rejected the request" }
-                response
-            } else WarpAccountValidation.result(response)
+            val registration = if (modern) modernResult(response) else WarpAccountValidation.result(response)
             val id = WarpAccountValidation.id(WarpAccountValidation.stringField(registration, "id"))
             val token = WarpAccountValidation.token(WarpAccountValidation.stringField(registration, "token"))
             val result = if (modern) registration else
