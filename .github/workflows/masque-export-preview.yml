@@ -4,7 +4,10 @@ on:
   workflow_dispatch:
   push:
     branches: [feature/warp-modern-registration]
-    paths: ['.github/workflows/masque-export-preview.yml']
+    paths:
+      - '.github/workflows/masque-export-preview.yml'
+      - 'shared/core/src/main/kotlin/com/niefigger/wptoolkit/generator/warp/MasqueRegistration.kt'
+      - 'shared/core/src/test/kotlin/com/niefigger/wptoolkit/generator/warp/MasqueRegistrationTest.kt'
 
 permissions:
   contents: read

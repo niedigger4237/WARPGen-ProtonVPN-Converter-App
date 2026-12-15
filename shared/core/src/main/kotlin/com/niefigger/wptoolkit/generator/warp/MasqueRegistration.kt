@@ -43,8 +43,9 @@ internal object MasqueRegistration {
         val enrolled = WarpRegistration.modernResult(request("PATCH", "reg/$id",
             JSONObject().put("key", keys.publicKeyDer).put("key_type", "secp256r1")
                 .put("tunnel_type", "masque"), token))
-        // Reject an explicitly disabled device rather than exporting unusable credentials.
-        require(enrolled.opt("warp_enabled") != false) { "MASQUE device is not enabled" }
+        // The device's warp_enabled flag is not an enrollment success criterion
+        // for MASQUE. A successful enroll may return false. Validate the returned
+        // P-256 peer, addresses and endpoint instead, without another API mutation.
         val config = WarpAccountValidation.objectField(enrolled, "config")
         val peer = requireNotNull(config.optJSONArray("peers")?.optJSONObject(0)) {
             "Missing MASQUE server peer"

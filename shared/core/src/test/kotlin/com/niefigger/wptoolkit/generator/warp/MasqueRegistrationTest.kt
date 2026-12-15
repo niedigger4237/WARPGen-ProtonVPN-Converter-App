@@ -89,18 +89,36 @@ class MasqueRegistrationTest {
         }
     }
 
-    @Test fun missingEndpointOrDisabledDeviceNeverExportsCredentials() {
-        val missing = enrollment()
+    @Test fun warpEnabledFlagDoesNotGateMasqueEnrollment() {
+        for (flag in listOf(null, false, true)) {
+            val server = MasqueKeys.generate()
+            val response = enrollment(server.publicKeyDer)
+            if (flag != null) response.put("warp_enabled", flag)
+            val requests = mutableListOf<String>()
+            val account = MasqueRegistration.register { method, endpoint, _, _ ->
+                requests += "$method $endpoint"
+                if (method == "POST") registration() else response
+            }
+            assertEquals(listOf("POST reg", "PATCH reg/device-id"), requests)
+            assertEquals(server.publicKeyDer, account.serverPublicKeyDer)
+            assertEquals("162.159.198.1", account.server)
+            assertTrue(MasqueExporter.render(account, MasqueExporter.Settings()).text.isNotBlank())
+        }
+    }
+
+    @Test fun missingEndpointOrRejectedEnrollmentStillFails() {
+        val missing = enrollment().put("warp_enabled", false)
         missing.getJSONObject("config").getJSONArray("peers").getJSONObject(0).remove("endpoint")
-        val disabled = enrollment().put("warp_enabled", false)
-        for (response in listOf(missing, disabled)) {
-            var posts = 0
+        val rejected = enrollment().put("success", false)
+        for (response in listOf(missing, rejected, enrollment("AAAA").put("warp_enabled", false))) {
+            val methods = mutableListOf<String>()
             assertThrows(IllegalArgumentException::class.java) {
                 MasqueRegistration.register { method, _, _, _ ->
-                    if (method == "POST") { posts++; registration() } else response
+                    methods += method
+                    if (method == "POST") registration() else response
                 }
             }
-            assertEquals(1, posts)
+            assertEquals(listOf("POST", "PATCH"), methods)
         }
     }
 
