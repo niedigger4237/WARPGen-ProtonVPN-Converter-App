@@ -114,6 +114,9 @@ class WarpViewModelTest {
         model.generate()
         val initial = requireNotNull(idle(model).output)
         assertEquals(1, registrations)
+        assertFalse(initial.previewText().contains("test-private-1"))
+        assertTrue(initial.previewText().contains("<hidden>"))
+        assertEquals(initial.text, initial.previewText(true))
 
         model.editConfiguration()
         assertNull(model.state.value.output)

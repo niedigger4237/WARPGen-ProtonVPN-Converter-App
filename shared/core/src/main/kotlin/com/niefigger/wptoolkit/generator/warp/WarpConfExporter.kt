@@ -5,7 +5,11 @@ import java.util.Locale
 
 internal object WarpConfExporter {
     enum class Variant(val number: Int) { QUIC(1), DOMAIN(2), SIP(3) }
-    class Output(val fileName: String, val text: String)
+    class Output(val fileName: String, val text: String, private val privateKey: String? = null) {
+        /** Redact only the exact generated private key. Copy/Save keep the original. */
+        fun previewText(reveal: Boolean = false): String =
+            if (reveal || privateKey.isNullOrEmpty()) text else text.replace(privateKey, "<hidden>")
+    }
     data class Options(
         val endpoint: String,
         val dns: List<String>,
@@ -64,7 +68,7 @@ internal object WarpConfExporter {
         if (o.randomTrailers) lines += "RandomTrailers = on"
         if (o.disableCookies) lines += "DisableCookies = on"
         peer(lines, account, o)
-        return Output("WARPv${variant.number}_$number.conf", lines.joinToString("\n", postfix = "\n"))
+        return Output("WARPv${variant.number}_$number.conf", lines.joinToString("\n", postfix = "\n"), account.privateKey)
     }
     fun wireSock(account: WarpRegistration.Account, o: Options, number: Int,
                  domain: String, ip: String, ib: String): Output {
@@ -73,6 +77,6 @@ internal object WarpConfExporter {
         lines += listOf("", "# Protocol masking", "Id = ${single(domain)}",
             "Ip = ${single(ip)}", "Ib = ${single(ib)}")
         peer(lines, account, o)
-        return Output("WARPw_$number.conf", lines.joinToString("\n", postfix = "\n"))
+        return Output("WARPw_$number.conf", lines.joinToString("\n", postfix = "\n"), account.privateKey)
     }
 }

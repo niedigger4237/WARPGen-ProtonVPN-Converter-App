@@ -45,7 +45,7 @@ internal object MasqueExporter {
                     appendLine("    sni: consumer-masque.cloudflareclient.com")
                     appendLine("    network: ${if (settings.http == Http.H2) "h2" else "quic"}")
                 }
-                WarpConfExporter.Output("$label-mihomo.yaml", yaml)
+                WarpConfExporter.Output("$label-mihomo.yaml", yaml, account.privateKeyDer)
             }
             Format.XRAY -> {
                 val warp = JSONObject().put("privateKey", account.privateKeyDer)
@@ -59,7 +59,7 @@ internal object MasqueExporter {
                 val node = JSONObject().put("protocol", "masque").put("tag", label)
                     .put("settings", JSONObject().put("address", account.server).put("port", account.port))
                     .put("streamSettings", stream)
-                WarpConfExporter.Output("$label-xray.json", node.toString(2))
+                WarpConfExporter.Output("$label-xray.json", node.toString(2), account.privateKeyDer)
             }
         }
     }

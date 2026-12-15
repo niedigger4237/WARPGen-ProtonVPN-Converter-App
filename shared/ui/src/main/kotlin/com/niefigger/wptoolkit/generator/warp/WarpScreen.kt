@@ -219,7 +219,11 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
             }
             GeneratorCard("Configuration") {
                 Text(output.fileName)
-                ConfigurationPreview(output.text)
+                var revealKey by remember(output) { mutableStateOf(false) }
+                GeneratorToggle("Show private key", revealKey, true) { revealKey = it }
+                ConfigurationPreview(output.previewText(revealKey))
+                Text("Copy and Save include the private key. Do not share generated configurations publicly.",
+                    style = MaterialTheme.typography.bodySmall)
                 GeneratorActions {
                     FilledTonalButton(onClick = { onCopy(output.text) }) { Icon(Icons.Filled.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Copy") }
                     FilledTonalButton(onClick = { onSave(output) }) { Icon(Icons.Filled.FileDownload, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Save") }

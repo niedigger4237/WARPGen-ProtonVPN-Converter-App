@@ -5,7 +5,6 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import java.io.File
-import java.io.FileNotFoundException
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -18,7 +17,9 @@ internal class AndroidWarpAccountStore(context: Context) : WarpAccountStore {
     private val file = AtomicFile(path)
     private val alias = "wptoolkit.warp.account.v1"
 
-    override fun exists(): Boolean = path.exists() || File(path.path + ".bak").exists()
+    private val pending = File(path.path + ".new")
+    private val backup = File(path.path + ".bak")
+    override fun exists(): Boolean = path.exists() || backup.exists() || pending.exists()
 
     private fun key(create: Boolean): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -39,7 +40,7 @@ internal class AndroidWarpAccountStore(context: Context) : WarpAccountStore {
         try {
             val blob = file.openRead().use { input ->
                 check(input.channel.size() in 29L..WarpAccountCodec.MAX_ENCRYPTED_SIZE.toLong())
-                input.readBytes()
+                WarpAccountBlob.read(input, 29)
             }
             check(blob[0].toInt() == 1)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -76,6 +77,9 @@ internal class AndroidWarpAccountStore(context: Context) : WarpAccountStore {
     @Synchronized
     override fun clear() {
         file.delete()
+        // Some platform AtomicFile versions do not know about .new.
+        if (pending.exists()) check(pending.delete()) { "Cannot clear pending account file" }
+        if (backup.exists()) check(backup.delete()) { "Cannot clear account backup" }
         check(!exists()) { "Cannot clear saved WARP account" }
     }
 }

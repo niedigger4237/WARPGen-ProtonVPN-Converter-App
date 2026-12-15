@@ -79,7 +79,8 @@ internal class WarpViewModel(
     }
 
     fun settings(value: WarpGenerator.Settings) {
-        if (disposed || mutableState.value.busy || mutableState.value.settings == value) return
+        if (disposed || mutableState.value.busy || mutableState.value.resetRequested ||
+            mutableState.value.protocol != Protocol.WIREGUARD || mutableState.value.settings == value) return
         mutableState.value = mutableState.value.copy(settings = value, error = null, output = null)
     }
 
@@ -215,6 +216,7 @@ internal class WarpViewModel(
                     registerMasqueNetwork(if (snapshot.transport == Transport.LOCAL_PROXY)
                         WarpApi.Connection.LocalProxy else WarpApi.Connection.Direct)
                 }
+                currentCoroutineContext().ensureActive()
                 if (id != revision) return@launch
                 masqueAccount = current
                 mutableState.value = mutableState.value.copy(accountAddress = current.ipv4.ifEmpty { current.ipv6 },
@@ -223,6 +225,7 @@ internal class WarpViewModel(
                     withContext(Dispatchers.IO) { masqueStore?.save(current) }
                 }
                 val output = withContext(Dispatchers.Default) { MasqueExporter.render(current, snapshot.masqueSettings) }
+                currentCoroutineContext().ensureActive()
                 if (id == revision) mutableState.value = mutableState.value.copy(output = output)
             } catch (e: CancellationException) {
                 throw e
@@ -259,6 +262,7 @@ internal class WarpViewModel(
                 val saved = if (existing == null && snapshot.rememberAccount)
                     withContext(Dispatchers.IO) { accountStore?.load() } else null
                 val current = existing ?: saved ?: register(snapshot.transport, id)
+                currentCoroutineContext().ensureActive()
                 if (id != revision) return@launch
                 account = current
                 mutableState.value = mutableState.value.copy(accountAddress = current.ipv4, strategyProgress = null)
@@ -270,6 +274,7 @@ internal class WarpViewModel(
                 val output = withContext(Dispatchers.Default) {
                     generator.render(current, currentSeed, snapshot.settings)
                 }
+                currentCoroutineContext().ensureActive()
                 if (id == revision) mutableState.value = mutableState.value.copy(output = output)
             } catch (e: CancellationException) {
                 throw e

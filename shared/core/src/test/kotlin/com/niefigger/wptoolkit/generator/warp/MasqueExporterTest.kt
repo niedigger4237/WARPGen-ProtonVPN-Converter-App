@@ -45,6 +45,17 @@ class MasqueExporterTest {
         }
     }
 
+    @Test fun previewHidesPrivateKeyButRetainsOriginalExport() {
+        for (format in MasqueExporter.availableFormats) {
+            val output = MasqueExporter.render(account(), MasqueExporter.Settings(format, MasqueExporter.Http.H2))
+            assertFalse(output.previewText().contains(keys.privateKeyDer))
+            assertTrue(output.previewText().contains("<hidden>"))
+            assertTrue(output.previewText().contains(peer.publicKeyDer))
+            assertTrue(output.text.contains(keys.privateKeyDer))
+            assertEquals(output.text, output.previewText(true))
+        }
+    }
+
     @Test fun nfCoreExportIsUnavailableUntilNativeImportExists() {
         assertFalse(MasqueExporter.Format.NF_CORE in MasqueExporter.availableFormats)
         assertTrue(MasqueExporter.allowedHttp(MasqueExporter.Format.NF_CORE).isEmpty())
