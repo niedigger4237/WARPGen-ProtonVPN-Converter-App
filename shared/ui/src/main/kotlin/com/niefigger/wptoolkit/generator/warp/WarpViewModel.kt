@@ -260,13 +260,32 @@ internal class WarpViewModel(
         job = started.takeUnless { it.isCompleted }
     }
 
+    private fun recoverAutomaticSettings(value: WarpGenerator.Settings): WarpGenerator.Settings {
+        val applied = appliedWg ?: return value
+        val original = originalWg ?: return value
+        val sameFormat = value.format == applied.format
+        val sameEndpoint = value.endpointMode == applied.endpointMode &&
+            value.customEndpoint == applied.customEndpoint
+        return value.copy(
+            endpointMode = if (sameEndpoint) original.endpointMode else value.endpointMode,
+            customEndpoint = if (sameEndpoint) original.customEndpoint else value.customEndpoint,
+            domain = if (sameFormat && value.domain == applied.domain) original.domain else value.domain,
+            i = if (sameFormat && value.variant == applied.variant && value.domain == applied.domain)
+                value.i.mapIndexed { index, packet ->
+                    if (packet == applied.i[index]) original.i[index] else packet
+                } else value.i
+        )
+    }
+
     private fun render(newSeed: Boolean) {
         if (mutableState.value.protocol == Protocol.MASQUE) {
             renderMasque()
             return
         }
         val id = ++revision
-        val snapshot = mutableState.value.copy(output = null)
+        val editor = mutableState.value.copy(output = null)
+        val automatic = recoverAutomaticSettings(editor.settings)
+        val snapshot = if (newSeed) editor.copy(settings = automatic) else editor
         try {
             generator.validate(snapshot.settings)
         } catch (e: IllegalArgumentException) {
@@ -295,7 +314,7 @@ internal class WarpViewModel(
                 }
                 currentCoroutineContext().ensureActive()
                 if (id == revision) {
-                    originalWg = snapshot.settings
+                    originalWg = automatic
                     appliedWg = output.editorSettings
                     mutableState.value = mutableState.value.copy(output = output.output)
                 }

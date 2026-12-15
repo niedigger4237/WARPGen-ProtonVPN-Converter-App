@@ -150,6 +150,24 @@ class WarpViewModelTest {
         assertEquals(1, registrations)
     }
 
+    @Test fun regenerateKeepsExplicitEndpointAndReusesAccountAfterEditing() = runBlocking {
+        var registrations = 0
+        val model = WarpViewModel(::asset, this, registerNetwork = { account(++registrations) })
+        model.generate()
+        idle(model)
+        model.editConfiguration()
+        val explicit = "192.0.2.10:443"
+        model.settings(model.state.value.settings.copy(customEndpoint = explicit))
+        model.generate()
+        assertTrue(requireNotNull(idle(model).output).text.contains("Endpoint = $explicit"))
+        model.editConfiguration()
+        model.generate()
+        idle(model)
+        model.regenerate()
+        assertTrue(requireNotNull(idle(model).output).text.contains("Endpoint = $explicit"))
+        assertEquals(1, registrations)
+    }
+
     @Test fun resetAllowsNewAccountAndTransportSelection() = runBlocking {
         val connections = mutableListOf<WarpApi.Connection>()
         val model = WarpViewModel(::asset, this, registerNetwork = {
@@ -404,6 +422,9 @@ class WarpViewModelTest {
         model.dismissResetAccount()
         assertEquals(initial, model.state.value)
         model.editConfiguration()
+        val editorSettings = model.state.value.settings
+        assertEquals(WarpPresets.EndpointMode.CUSTOM, editorSettings.endpointMode)
+        assertTrue(requireNotNull(initial.output).text.contains("Endpoint = ${editorSettings.customEndpoint}"))
         model.requestResetAccount()
         assertTrue(model.state.value.resetRequested)
         model.confirmResetAccount()
@@ -412,7 +433,8 @@ class WarpViewModelTest {
         assertNull(reset.accountAddress)
         assertNull(reset.output)
         assertNull(reset.error)
-        assertEquals(initial.settings, reset.settings)
+        // Reset removes account credentials, not the now-materialized editor values.
+        assertEquals(editorSettings, reset.settings)
         model.generate()
         assertNotNull(idle(model).output)
         assertEquals(2, registrations)
