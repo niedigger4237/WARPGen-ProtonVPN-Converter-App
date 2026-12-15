@@ -89,6 +89,21 @@ class MasqueRegistrationTest {
         }
     }
 
+    @Test fun missingEndpointOrDisabledDeviceNeverExportsCredentials() {
+        val missing = enrollment()
+        missing.getJSONObject("config").getJSONArray("peers").getJSONObject(0).remove("endpoint")
+        val disabled = enrollment().put("warp_enabled", false)
+        for (response in listOf(missing, disabled)) {
+            var posts = 0
+            assertThrows(IllegalArgumentException::class.java) {
+                MasqueRegistration.register { method, _, _, _ ->
+                    if (method == "POST") { posts++; registration() } else response
+                }
+            }
+            assertEquals(1, posts)
+        }
+    }
+
     @Test fun separateCacheRoundTripAndCrossProtocolRejection() {
         val original = MasqueRegistration.register { method, _, _, _ ->
             if (method == "POST") registration() else enrollment()

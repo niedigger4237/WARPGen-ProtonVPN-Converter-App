@@ -158,7 +158,13 @@ object WarpApi {
                 check(DpiProbe.acceptableStatus(response.code)) {
                     "Cloudflare API preflight HTTP ${response.code}"
                 }
-                DpiResponse.drain(response) {}
+                try {
+                    DpiResponse.drain(response) {}
+                } catch (_: IOException) {
+                    // An HTTP response was received. Do not switch registration
+                    // providers on a malformed or incomplete HTTP response.
+                    throw IllegalStateException("Incomplete Cloudflare API preflight response")
+                }
             }
         } catch (e: IOException) {
             calls.checkCancelled()

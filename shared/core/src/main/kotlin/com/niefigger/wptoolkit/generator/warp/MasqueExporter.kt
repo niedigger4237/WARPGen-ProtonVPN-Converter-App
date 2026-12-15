@@ -56,7 +56,7 @@ internal object MasqueExporter {
                 val warp = JSONObject().put("privateKey", account.privateKeyDer)
                     .put("publicKey", account.serverPublicKeyDer)
                     .put("address", JSONArray(addresses))
-                val stream = JSONObject().put("network", "masque").put("security", "tls")
+                val stream = JSONObject().put("method", "masque").put("security", "tls")
                     .put("masqueSettings", JSONObject().put("warp", warp))
                     .put("tlsSettings", JSONObject()
                         .put("serverName", "consumer-masque.cloudflareclient.com")

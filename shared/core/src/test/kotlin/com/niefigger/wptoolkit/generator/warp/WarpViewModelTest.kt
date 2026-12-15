@@ -71,6 +71,40 @@ class WarpViewModelTest {
         assertNull(store.cached)
     }
 
+    @Test fun masqueAndWireGuardAccountsRemainIndependent() = runBlocking {
+        var wgCalls = 0
+        var masqueCalls = 0
+        val keys = MasqueKeys.generate()
+        val peer = MasqueKeys.generate()
+        val model = WarpViewModel(::asset, this, registerNetwork = { account(++wgCalls) },
+            registerMasqueNetwork = {
+                masqueCalls++
+                MasqueAccount.validated(keys.privateKeyDer, peer.publicKeyDer,
+                    "172.16.0.2", "2001:db8::2", "162.159.198.2", 443, "device-id", "token")
+            })
+        model.generate()
+        assertTrue(requireNotNull(idle(model).output).text.contains("test-private-1"))
+        model.protocol(WarpViewModel.Protocol.MASQUE)
+        assertNull(model.state.value.output)
+        model.generate()
+        assertTrue(requireNotNull(idle(model).output).text.contains(keys.privateKeyDer))
+        model.masqueSettings(MasqueExporter.Settings(MasqueExporter.Format.XRAY, MasqueExporter.Http.H2))
+        model.generate()
+        assertTrue(requireNotNull(idle(model).output).text.contains(keys.privateKeyDer))
+        assertEquals(1, masqueCalls)
+        model.protocol(WarpViewModel.Protocol.WIREGUARD)
+        model.generate()
+        assertTrue(requireNotNull(idle(model).output).text.contains("test-private-1"))
+        assertEquals(1, wgCalls)
+        model.protocol(WarpViewModel.Protocol.MASQUE)
+        model.requestResetAccount()
+        model.confirmResetAccount()
+        model.protocol(WarpViewModel.Protocol.WIREGUARD)
+        model.generate()
+        assertTrue(requireNotNull(idle(model).output).text.contains("test-private-1"))
+        assertEquals(1, wgCalls)
+    }
+
     @Test fun editAndRegenerateReuseAccountWithoutNetwork() = runBlocking {
         var registrations = 0
         val model = WarpViewModel(::asset, this, registerNetwork = {

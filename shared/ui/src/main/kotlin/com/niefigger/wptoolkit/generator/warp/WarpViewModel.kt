@@ -51,6 +51,8 @@ internal class WarpViewModel(
     private var masqueAccount: MasqueAccount? = null
     private var rememberWg = accountStore?.exists() == true
     private var rememberMasque = masqueStore?.exists() == true
+    private var wgTransport = Transport.AUTO
+    private var masqueTransport = Transport.AUTO
     private var seed: WarpPresets.Seed? = null
     private var job: Job? = null
     @Volatile private var revision = 0L
@@ -61,8 +63,9 @@ internal class WarpViewModel(
         val s = mutableState.value
         if (disposed || s.busy || s.resetRequested || value == s.protocol) return
         val masque = value == Protocol.MASQUE
+        if (s.protocol == Protocol.MASQUE) masqueTransport = s.transport else wgTransport = s.transport
         mutableState.value = s.copy(protocol = value, output = null, error = null,
-            transport = if (masque && s.transport == Transport.BYEDPI) Transport.AUTO else s.transport,
+            transport = if (masque) masqueTransport else wgTransport,
             accountAddress = if (masque) masqueAccount?.let { it.ipv4.ifEmpty { it.ipv6 } } else account?.ipv4,
             rememberAccount = if (masque) rememberMasque else rememberWg)
     }

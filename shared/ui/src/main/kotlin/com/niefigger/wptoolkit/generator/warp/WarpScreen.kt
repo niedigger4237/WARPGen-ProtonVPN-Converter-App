@@ -86,7 +86,7 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                 MasqueExporter.Http.H3 -> "HTTP/3 (QUIC)"
                 MasqueExporter.Http.H2 -> "HTTP/2 (TCP)"
             } }
-            Text("Exports a MASQUE node for a compatible client. Native ByeDPI is not available for MASQUE yet.",
+            Text("Exports a MASQUE node for a compatible client. Configuration includes a private key; keep it secret.",
                 style = MaterialTheme.typography.bodySmall)
         } else {
         GeneratorChoice("Config Format", WarpGenerator.Format.entries, s.format, enabled,

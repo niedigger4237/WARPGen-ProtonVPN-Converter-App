@@ -14,7 +14,6 @@ internal class MasqueAccount(
     val token: String
 ) {
     companion object {
-        const val DEFAULT_SERVER = "162.159.198.1"
         const val DEFAULT_PORT = 443
 
         fun validated(privateKeyDer: String, serverPublicKeyDer: String,
@@ -44,16 +43,20 @@ internal object MasqueRegistration {
         val enrolled = WarpRegistration.modernResult(request("PATCH", "reg/$id",
             JSONObject().put("key", keys.publicKeyDer).put("key_type", "secp256r1")
                 .put("tunnel_type", "masque"), token))
+        // Reject an explicitly disabled device rather than exporting unusable credentials.
+        require(enrolled.opt("warp_enabled") != false) { "MASQUE device is not enabled" }
         val config = WarpAccountValidation.objectField(enrolled, "config")
         val peer = requireNotNull(config.optJSONArray("peers")?.optJSONObject(0)) {
             "Missing MASQUE server peer"
         }
         val addresses = WarpAccountValidation.objectField(
             WarpAccountValidation.objectField(config, "interface"), "addresses")
-        val endpoint = peer.optJSONObject("endpoint")
-        val server = endpoint?.optString("v4", "").orEmpty()
-            .removeSuffix(":0").ifEmpty { MasqueAccount.DEFAULT_SERVER }
-        val ports = endpoint?.optJSONArray("ports")
+        // The public key is bound to the returned edge. Never guess an IP:
+        // another Cloudflare address may present a different certificate.
+        val endpoint = WarpAccountValidation.objectField(peer, "endpoint")
+        val server = WarpAccountValidation.stringField(endpoint, "v4").removeSuffix(":0")
+        require(server.isNotBlank()) { "Missing MASQUE endpoint address" }
+        val ports = endpoint.optJSONArray("ports")
         val port = if (ports == null || ports.length() == 0) MasqueAccount.DEFAULT_PORT else {
             val value = ports.opt(0)
             require(value is Number && value.toDouble() == value.toInt().toDouble()) {
