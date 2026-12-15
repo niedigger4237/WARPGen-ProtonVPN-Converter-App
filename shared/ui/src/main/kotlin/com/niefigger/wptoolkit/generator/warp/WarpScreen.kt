@@ -84,8 +84,21 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                 { model.masqueSettings(ms.copy(http = it)) }, Icons.Filled.Dns) { http -> when (http) {
                 MasqueExporter.Http.H3 -> "HTTP/3 (QUIC)"
                 MasqueExporter.Http.H2 -> "HTTP/2 (TCP)"
+                MasqueExporter.Http.AUTO -> "Auto (HTTP/3 → HTTP/2)"
             } }
-            Text("NF Core export is pending native MASQUE import support. Exported configurations contain a private key; keep it secret.",
+            if (ms.format == MasqueExporter.Format.NF_CORE) {
+                if (ms.http != MasqueExporter.Http.H3) {
+                    GeneratorField("HTTP/2 endpoint", ms.http2Address, enabled) {
+                        model.masqueSettings(ms.copy(http2Address = it))
+                    }
+                    GeneratorField("HTTP/2 port", ms.http2Port, enabled) {
+                        model.masqueSettings(ms.copy(http2Port = it))
+                    }
+                }
+                Text("Requires an experimental NF Core with MASQUE static import (M5 or newer). Live Cloudflare connectivity is not verified.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            Text("Exported configurations contain a private key; keep it secret.",
                 style = MaterialTheme.typography.bodySmall)
         } else {
         GeneratorChoice("Config Format", WarpGenerator.Format.entries, s.format, enabled,

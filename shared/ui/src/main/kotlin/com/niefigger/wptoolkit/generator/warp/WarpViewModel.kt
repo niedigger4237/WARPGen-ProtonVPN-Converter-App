@@ -223,6 +223,12 @@ internal class WarpViewModel(
     private fun renderMasque() {
         val id = ++revision
         val snapshot = mutableState.value.copy(output = null)
+        try {
+            MasqueExporter.validate(snapshot.masqueSettings)
+        } catch (e: IllegalArgumentException) {
+            mutableState.value = snapshot.copy(error = e.message ?: "Invalid MASQUE configuration")
+            return
+        }
         val existing = masqueAccount
         mutableState.value = snapshot.copy(busy = true, error = null)
         val started = scope.launch(start = CoroutineStart.UNDISPATCHED) {

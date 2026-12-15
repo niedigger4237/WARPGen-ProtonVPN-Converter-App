@@ -92,6 +92,14 @@ class WarpViewModelTest {
         model.generate()
         assertTrue(requireNotNull(idle(model).output).text.contains(keys.privateKeyDer))
         assertEquals(1, masqueCalls)
+        for (http in MasqueExporter.Http.entries) {
+            model.masqueSettings(MasqueExporter.Settings(MasqueExporter.Format.NF_CORE, http))
+            model.generate()
+            val output = requireNotNull(idle(model).output)
+            assertTrue(output.text.contains(keys.privateKeyDer))
+            assertFalse(output.text.contains("device-id"))
+        }
+        assertEquals(1, masqueCalls)
         model.protocol(WarpViewModel.Protocol.WIREGUARD)
         model.generate()
         assertTrue(requireNotNull(idle(model).output).text.contains("test-private-1"))
