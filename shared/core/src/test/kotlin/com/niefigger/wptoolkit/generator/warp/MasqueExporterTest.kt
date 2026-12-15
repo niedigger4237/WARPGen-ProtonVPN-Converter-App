@@ -19,11 +19,20 @@ class MasqueExporterTest {
         assertFalse(output.text.contains("device-id"))
     }
 
+    @Test fun yamlScalarsNeverEscapeBase64OrCidrSlashes() {
+        assertEquals("\"ab/cd+ef=\"", MasqueExporter.yamlScalar("ab/cd+ef="))
+        assertEquals("\"172.16.0.2/32\"", MasqueExporter.yamlScalar("172.16.0.2/32"))
+        assertEquals("\"2001:db8::2/128\"", MasqueExporter.yamlScalar("2001:db8::2/128"))
+    }
+
     @Test fun mihomoUsesQuicAndH2() {
         for (http in listOf(MasqueExporter.Http.H3, MasqueExporter.Http.H2)) {
             val output = MasqueExporter.render(account(), MasqueExporter.Settings(MasqueExporter.Format.MIHOMO, http))
             assertTrue(output.text.contains("network: " + if (http == MasqueExporter.Http.H2) "h2" else "quic"))
             assertTrue(output.text.contains("ip: \"172.16.0.2/32\""))
+            assertFalse(output.text.contains("\\/"))
+            assertTrue(output.text.contains("private-key: \"${keys.privateKeyDer}\""))
+            assertTrue(output.text.contains("public-key: \"${peer.publicKeyDer}\""))
             assertFalse(output.text.contains("secret-token"))
         }
     }

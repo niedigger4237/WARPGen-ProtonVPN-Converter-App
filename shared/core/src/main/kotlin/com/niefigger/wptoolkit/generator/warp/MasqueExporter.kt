@@ -59,8 +59,9 @@ internal object MasqueExporter {
                 WarpConfExporter.Output("$label-nf-core.json", node.toString(2), account.privateKeyDer)
             }
             Format.MIHOMO -> {
-                // All scalar strings are JSON-quoted (valid YAML double-quoted scalars).
-                fun q(s: String) = JSONObject.quote(s)
+                // Android JSONObject.quote can escape '/' as '\/'. Some YAML
+                // readers reject that JSON-specific escape; use literal slashes.
+                fun q(s: String) = yamlScalar(s)
                 val yaml = buildString {
                     appendLine("proxies:")
                     appendLine("  - name: ${q(label)}")
@@ -94,6 +95,9 @@ internal object MasqueExporter {
             }
         }
     }
+
+    internal fun yamlScalar(value: String): String =
+        JSONObject.quote(value).replace("\\/", "/")
 
     private fun cidr(value: String, bits: Int): String =
         value.substringBefore('/') + "/$bits"
