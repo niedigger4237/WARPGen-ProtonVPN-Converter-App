@@ -57,6 +57,46 @@ class ProtonPreservationTest {
         assertEquals(17, peer.getInt("keepAlive"))
     }
 
+    @Test fun editRoundTripKeepsOriginalSourceAndAppliedValuesInAllFormats() {
+        val input = listOf(ProtonParser.Source("test.conf", original))
+        for (format in ProtonConfExporter.Format.entries) {
+            val initial = options().copy(format = format)
+            val batch = ProtonStructuredExporter.convert(input, initial)
+            assertTrue(batch.errors.isEmpty())
+            val applied = requireNotNull(batch.editorOptions)
+            assertEquals(1224, applied.port)
+            assertEquals(1340, applied.mtu)
+            assertEquals(17, applied.keepalive)
+            assertEquals(batch.outputs, ProtonStructuredExporter.convert(input, applied).outputs)
+            val state = ProtonScreenState(initial)
+            state.updateSources(input)
+            state.publish(state.beginConversion(), batch)
+            state.editConfiguration()
+            assertEquals(applied, state.options)
+            assertEquals(input, state.sources)
+            state.change(applied.copy(mtu = 1400))
+            val edited = ProtonStructuredExporter.convert(state.sources, state.options)
+            assertTrue(edited.errors.isEmpty())
+            assertEquals(batch.outputs.single().text.replace("1340", "1400"), edited.outputs.single().text)
+            state.publish(state.beginConversion(), edited)
+            assertEquals(input, state.sources)
+            assertFalse(state.canRestoreResult)
+        }
+    }
+
+    @Test fun mixedSourcesKeepTheirOwnNetworkValues() {
+        val input = listOf(ProtonParser.Source("first.conf", original),
+            ProtonParser.Source("second.conf", original.replace("1340", "1420")
+                .replace(":1224", ":443").replace("= 17", "= 25")))
+        val batch = ProtonStructuredExporter.convert(input, options())
+        assertTrue(batch.errors.isEmpty())
+        val applied = requireNotNull(batch.editorOptions)
+        assertNull(applied.port)
+        assertNull(applied.mtu)
+        assertNull(applied.keepalive)
+        assertEquals(batch.outputs, ProtonStructuredExporter.convert(input, applied).outputs)
+    }
+
     @Test fun explicitOverridesWinAndZeroDisablesKeepalive() {
         val p = parse()
         val o = options().copy(port = 443, mtu = 1280, keepalive = 0)

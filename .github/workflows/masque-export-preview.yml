@@ -11,6 +11,8 @@ on:
       - 'shared/core/src/main/kotlin/com/niefigger/wptoolkit/generator/warp/WarpGenerator.kt'
       - 'shared/core/src/main/kotlin/com/niefigger/wptoolkit/generator/proton/ProtonStructuredExporter.kt'
       - 'shared/ui/src/main/kotlin/com/niefigger/wptoolkit/generator/**'
+      - 'shared/core/src/test/kotlin/com/niefigger/wptoolkit/generator/proton/**'
+      - 'shared/core/src/test/kotlin/com/niefigger/wptoolkit/generator/warp/WarpViewModelTest.kt'
 
 permissions:
   contents: read

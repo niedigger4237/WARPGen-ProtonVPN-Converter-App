@@ -88,7 +88,10 @@ internal class WarpGenerator(readAsset: (String) -> String) {
         )
         var applied = s.copy(endpointMode = WarpPresets.EndpointMode.CUSTOM,
             customEndpoint = options.endpoint,
-            domain = if (s.format == Format.WIRESOCK || s.format == Format.XRAY ||
+            // Bundled Xray packets do not carry a known source domain in the seed.
+            // Do not display an unrelated randomly selected domain for them.
+            domain = if (s.format == Format.WIRESOCK ||
+                (s.format == Format.XRAY && s.domain.isNotBlank()) ||
                 (s.format == Format.AWG && s.variant == WarpConfExporter.Variant.DOMAIN)) domain else s.domain,
             junkOverrides = if (s.noJunk) s.junkOverrides else WarpConfigValidation.junk(s.junkOverrides,
                 xray = s.format == Format.XRAY, wireSock = s.format == Format.WIRESOCK),
