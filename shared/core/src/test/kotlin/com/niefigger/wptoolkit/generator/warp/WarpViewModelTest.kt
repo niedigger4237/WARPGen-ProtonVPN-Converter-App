@@ -18,6 +18,59 @@ class WarpViewModelTest {
     private suspend fun idle(model: WarpViewModel): WarpViewModel.State =
         withTimeout(10_000L) { model.state.first { !it.busy } }
 
+    private class MemoryStore : WarpAccountStore {
+        var cached: WarpRegistration.Account? = null
+        var broken = false
+        override fun exists() = cached != null || broken
+        override fun load(): WarpRegistration.Account? {
+            check(!broken) { "Cannot read saved WARP account" }
+            return cached
+        }
+        override fun save(account: WarpRegistration.Account) { cached = account }
+        override fun clear() { cached = null; broken = false }
+    }
+
+    @Test fun persistentReuseIsOptInAndRestoresAcrossSessions() = runBlocking {
+        val store = MemoryStore()
+        var calls = 0
+        fun model() = WarpViewModel(::asset, this, registerNetwork = { account(++calls) }, accountStore = store)
+        val first = model()
+        assertFalse(first.state.value.rememberAccount)
+        first.rememberAccount(true)
+        first.generate()
+        assertNotNull(idle(first).output)
+        assertNotNull(store.cached)
+        first.dispose()
+        val second = model()
+        assertTrue(second.state.value.rememberAccount)
+        second.generate()
+        assertTrue(requireNotNull(idle(second).output).text.contains("test-private-1"))
+        assertEquals(1, calls)
+        second.requestResetAccount()
+        second.confirmResetAccount()
+        assertNull(store.cached)
+        second.generate()
+        assertTrue(requireNotNull(idle(second).output).text.contains("test-private-2"))
+        assertEquals(2, calls)
+        second.rememberAccount(false)
+        assertNull(store.cached)
+        second.dispose()
+    }
+
+    @Test fun corruptedCacheDoesNotSilentlyRegister() = runBlocking {
+        val store = MemoryStore().apply { broken = true }
+        var calls = 0
+        val model = WarpViewModel(::asset, this, registerNetwork = { account(++calls) }, accountStore = store)
+        model.generate()
+        assertNotNull(idle(model).error)
+        assertEquals(0, calls)
+        model.rememberAccount(false)
+        model.generate()
+        assertNotNull(idle(model).output)
+        assertEquals(1, calls)
+        assertNull(store.cached)
+    }
+
     @Test fun editAndRegenerateReuseAccountWithoutNetwork() = runBlocking {
         var registrations = 0
         val model = WarpViewModel(::asset, this, registerNetwork = {

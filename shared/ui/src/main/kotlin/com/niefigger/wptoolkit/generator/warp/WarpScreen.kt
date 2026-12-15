@@ -59,6 +59,12 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
         if (state.output == null || state.busy) {
         WarpTransportChoice(state.transport, enabled && state.accountAddress == null,
             model.availableTransports, model::transport, dpiSettings)
+        if (model.canRememberAccount) {
+            GeneratorToggle("Remember WARP account", state.rememberAccount, enabled && !state.resetRequested,
+                model::rememberAccount)
+            Text("Optional encrypted storage on this device. Saved on Generate; turning off removes the saved copy.",
+                style = MaterialTheme.typography.bodySmall)
+        }
         state.strategyProgress?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         GeneratorChoice("Config Format", WarpGenerator.Format.entries, s.format, enabled,
                 { model.settings(s.copy(format = it)) }, Icons.Filled.Description, { format -> when (format) {

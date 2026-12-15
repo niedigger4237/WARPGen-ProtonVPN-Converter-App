@@ -9,7 +9,8 @@ internal class AndroidWarpViewModel(application: Application) : AndroidViewModel
     val model = WarpViewModel(
         { name -> application.assets.open(name).bufferedReader().use { it.readText() } },
         viewModelScope,
-        dpi::register
+        dpi::register,
+        accountStore = AndroidWarpAccountStore(application)
     )
 
     override fun onCleared() {

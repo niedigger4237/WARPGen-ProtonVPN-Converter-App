@@ -17,7 +17,8 @@ internal class WarpViewModel(
     readAsset: (String) -> String,
     private val scope: CoroutineScope,
     private val registerDpi: (suspend ((Int, Int, DpiStrategySelector.Strategy) -> Unit) -> WarpRegistration.Account)? = null,
-    private val registerNetwork: suspend (WarpApi.Connection) -> WarpRegistration.Account = WarpApi::register
+    private val registerNetwork: suspend (WarpApi.Connection) -> WarpRegistration.Account = WarpApi::register,
+    private val accountStore: WarpAccountStore? = null
 ) {
     val availableTransports get() = if (registerDpi == null)
         listOf(Transport.AUTO, Transport.DIRECT, Transport.LOCAL_PROXY) else Transport.entries.toList()
@@ -30,14 +31,16 @@ internal class WarpViewModel(
         val busy: Boolean = false,
         val strategyProgress: String? = null,
         val error: String? = null,
-        val resetRequested: Boolean = false
+        val resetRequested: Boolean = false,
+        val rememberAccount: Boolean = false
     ) {
         /** An existing account can be reapplied without another registration. */
         val canShowEditActions: Boolean get() = accountAddress != null && (output == null || busy)
     }
     private val generator = WarpGenerator(readAsset)
     val presets get() = generator.presets
-    private val mutableState = MutableStateFlow(State())
+    val canRememberAccount: Boolean get() = accountStore != null
+    private val mutableState = MutableStateFlow(State(rememberAccount = accountStore?.exists() == true))
     val state = mutableState.asStateFlow()
     private var account: WarpRegistration.Account? = null
     private var seed: WarpPresets.Seed? = null
@@ -54,6 +57,19 @@ internal class WarpViewModel(
     fun transport(value: Transport) {
         if (!disposed && !mutableState.value.busy && account == null && value in availableTransports)
             mutableState.value = mutableState.value.copy(transport = value)
+    }
+
+    /** Explicit opt-in; disabling removes the persisted copy immediately. */
+    fun rememberAccount(value: Boolean) {
+        val store = accountStore ?: return
+        if (disposed || mutableState.value.busy || mutableState.value.resetRequested ||
+            mutableState.value.rememberAccount == value) return
+        try {
+            if (!value) store.clear()
+            mutableState.value = mutableState.value.copy(rememberAccount = value, error = null)
+        } catch (_: Exception) {
+            mutableState.value = mutableState.value.copy(error = "Cannot clear saved WARP account")
+        }
     }
 
     fun editConfiguration() {
@@ -79,7 +95,7 @@ internal class WarpViewModel(
     }
 
     fun requestResetAccount() {
-        if (disposed || mutableState.value.busy || account == null) return
+        if (disposed || mutableState.value.busy || (account == null && !mutableState.value.rememberAccount)) return
         mutableState.value = mutableState.value.copy(resetRequested = true)
     }
 
@@ -89,7 +105,11 @@ internal class WarpViewModel(
     }
 
     fun confirmResetAccount() {
-        if (disposed || mutableState.value.busy || !mutableState.value.resetRequested || account == null) return
+        if (disposed || mutableState.value.busy || !mutableState.value.resetRequested) return
+        try { accountStore?.clear() } catch (_: Exception) {
+            mutableState.value = mutableState.value.copy(error = "Cannot clear saved WARP account", resetRequested = false)
+            return
+        }
         account = null
         seed = null
         mutableState.value = mutableState.value.copy(accountAddress = null, output = null,
@@ -159,10 +179,15 @@ internal class WarpViewModel(
         mutableState.value = snapshot.copy(busy = true, error = null, output = null)
         val started = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                val current = existing ?: register(snapshot.transport, id)
+                val saved = if (existing == null && snapshot.rememberAccount)
+                    withContext(Dispatchers.IO) { accountStore?.load() } else null
+                val current = existing ?: saved ?: register(snapshot.transport, id)
                 if (id != revision) return@launch
                 account = current
                 mutableState.value = mutableState.value.copy(accountAddress = current.ipv4, strategyProgress = null)
+                if (snapshot.rememberAccount && saved == null) {
+                    withContext(Dispatchers.IO) { accountStore?.save(current) }
+                }
                 val currentSeed = if (newSeed || previousSeed == null) presets.newSeed() else previousSeed
                 seed = currentSeed
                 val output = withContext(Dispatchers.Default) {

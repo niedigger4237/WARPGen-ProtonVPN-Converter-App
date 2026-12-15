@@ -24,6 +24,7 @@ import com.niefigger.wptoolkit.generator.warp.WarpScreen
 import com.niefigger.wptoolkit.generator.warp.WarpViewModel
 import com.niefigger.wptoolkit.generator.warp.WindowsDpiSettings
 import com.niefigger.wptoolkit.generator.warp.WindowsDpiTransport
+import com.niefigger.wptoolkit.generator.warp.WindowsWarpAccountStore
 import com.niefigger.wptoolkit.generator.warp.WindowsDpiSettingsDialog
 import java.nio.file.Path
 
@@ -51,7 +52,7 @@ private fun launchApplication() = application {
         val scope = rememberCoroutineScope()
         val dpiSettings = remember { WindowsDpiSettings(PortableSettings.dataDirectory(System.getProperty("jpackage.app-path"), Path.of(System.getProperty("user.dir"))), ::asset) }
         val dpi = remember(dpiSettings) { WindowsDpiTransport(dpiSettings) }
-        val model = remember(scope, dpi) { WarpViewModel(::asset, scope, dpi::register) }
+        val model = remember(scope, dpi) { WarpViewModel(::asset, scope, dpi::register, accountStore = WindowsWarpAccountStore()) }
         val warpState by model.state.collectAsState()
         DisposableEffect(model) {
             onDispose { model.dispose() }
