@@ -244,11 +244,17 @@ private fun WarpTransportChoice(value: WarpViewModel.Transport, enabled: Boolean
             settings = false
         }
     }
-    fun label(t: WarpViewModel.Transport) = if (t == WarpViewModel.Transport.BYEDPI) "ByeDPI (automatic)" else if (t == WarpViewModel.Transport.LOCAL_PROXY) "Local proxy" else "Direct"
+    fun label(t: WarpViewModel.Transport) = when (t) {
+        WarpViewModel.Transport.AUTO -> "Automatic"
+        WarpViewModel.Transport.DIRECT -> "Direct / TLS"
+        WarpViewModel.Transport.LOCAL_PROXY -> "Local proxy"
+        WarpViewModel.Transport.BYEDPI -> "ByeDPI (automatic)"
+    }
     Box {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { GeneratorTile("API Connection", label(value), Icons.Filled.AccountTree, enabled, expanded) { expanded = true } }
-            if (value == WarpViewModel.Transport.BYEDPI) IconButton(onClick = { settings = true }, enabled = enabled) {
+            if (dpiSettings != null && (value == WarpViewModel.Transport.BYEDPI ||
+                (value == WarpViewModel.Transport.AUTO && WarpViewModel.Transport.BYEDPI in options))) IconButton(onClick = { settings = true }, enabled = enabled) {
                 Icon(Icons.Filled.Settings, contentDescription = "ByeDPI settings")
             }
         }

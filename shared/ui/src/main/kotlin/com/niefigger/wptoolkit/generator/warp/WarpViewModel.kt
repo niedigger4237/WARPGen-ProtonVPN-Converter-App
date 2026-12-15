@@ -7,6 +7,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -18,11 +20,11 @@ internal class WarpViewModel(
     private val registerNetwork: suspend (WarpApi.Connection) -> WarpRegistration.Account = WarpApi::register
 ) {
     val availableTransports get() = if (registerDpi == null)
-        listOf(Transport.DIRECT, Transport.LOCAL_PROXY) else Transport.entries.toList()
-    enum class Transport { DIRECT, LOCAL_PROXY, BYEDPI }
+        listOf(Transport.AUTO, Transport.DIRECT, Transport.LOCAL_PROXY) else Transport.entries.toList()
+    enum class Transport { AUTO, DIRECT, LOCAL_PROXY, BYEDPI }
     data class State(
         val settings: WarpGenerator.Settings = WarpGenerator.Settings(),
-        val transport: Transport = Transport.DIRECT,
+        val transport: Transport = Transport.AUTO,
         val accountAddress: String? = null,
         val output: WarpConfExporter.Output? = null,
         val busy: Boolean = false,
@@ -107,6 +109,42 @@ internal class WarpViewModel(
         active?.cancel()
     }
 
+    private suspend fun register(transport: Transport, id: Long): WarpRegistration.Account {
+        fun progress(message: String) {
+            mutableState.update { state ->
+                if (id == revision) state.copy(strategyProgress = message) else state
+            }
+        }
+
+        suspend fun nativeDpi(): WarpRegistration.Account {
+            currentCoroutineContext().ensureActive()
+            WarpRateLimit.shared.check()
+            return requireNotNull(registerDpi) { "Native ByeDPI is not available on this platform" }
+                .invoke { index, count, strategy ->
+                    progress("ByeDPI strategy $index/$count · ${strategy.name}")
+                }
+        }
+
+        return when (transport) {
+            Transport.AUTO -> {
+                progress("Checking WARP API · Direct / TLS")
+                try {
+                    registerNetwork(WarpApi.Connection.Direct)
+                } catch (failure: WarpApiHosts.PreflightUnavailable) {
+                    // Only exhausted read-only preflight can trigger this transition.
+                    // HTTP errors, TLS validation and ambiguous POST failures remain terminal.
+                    currentCoroutineContext().ensureActive()
+                    if (registerDpi == null) throw failure
+                    progress("WARP API unavailable · trying ByeDPI")
+                    nativeDpi()
+                }
+            }
+            Transport.DIRECT -> registerNetwork(WarpApi.Connection.Direct)
+            Transport.LOCAL_PROXY -> registerNetwork(WarpApi.Connection.LocalProxy)
+            Transport.BYEDPI -> nativeDpi()
+        }
+    }
+
     private fun render(newSeed: Boolean) {
         val id = ++revision
         val snapshot = mutableState.value.copy(output = null)
@@ -121,18 +159,7 @@ internal class WarpViewModel(
         mutableState.value = snapshot.copy(busy = true, error = null, output = null)
         val started = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                val current = existing ?: if (snapshot.transport == Transport.BYEDPI) {
-                    requireNotNull(registerDpi) { "Native ByeDPI is not available on this platform" }.invoke { index, count, strategy ->
-                        mutableState.update { state ->
-                            if (id == revision) state.copy(strategyProgress = "ByeDPI strategy $index/$count · ${strategy.name}")
-                            else state
-                        }
-                    }
-                } else {
-                    val connection = if (snapshot.transport == Transport.LOCAL_PROXY)
-                        WarpApi.Connection.LocalProxy else WarpApi.Connection.Direct
-                    registerNetwork(connection)
-                }
+                val current = existing ?: register(snapshot.transport, id)
                 if (id != revision) return@launch
                 account = current
                 mutableState.value = mutableState.value.copy(accountAddress = current.ipv4, strategyProgress = null)

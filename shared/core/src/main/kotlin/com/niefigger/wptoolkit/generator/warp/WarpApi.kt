@@ -110,7 +110,8 @@ object WarpApi {
 
     private fun <T> withTlsRelay(client: OkHttpClient, operation: (OkHttpClient) -> T): T =
         WarpTlsRelayFactory().use { factory ->
-            val relayClient = client.newBuilder().socketFactory(factory).connectionPool(ConnectionPool()).build()
+            val relayClient = client.newBuilder().fastFallback(false)
+                .socketFactory(factory).connectionPool(ConnectionPool()).build()
             try {
                 operation(relayClient)
             } finally {
@@ -136,6 +137,7 @@ object WarpApi {
                 check(DpiProbe.acceptableStatus(response.code)) {
                     "Cloudflare API preflight HTTP ${response.code}"
                 }
+                DpiResponse.drain(response) {}
             }
         } catch (e: IOException) {
             calls.checkCancelled()

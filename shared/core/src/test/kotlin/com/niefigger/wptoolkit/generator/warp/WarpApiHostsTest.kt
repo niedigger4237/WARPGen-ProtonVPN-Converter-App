@@ -33,7 +33,7 @@ class WarpApiHostsTest {
 
     @Test fun allUnavailableAndCancellation() {
         var attempts = 0
-        assertThrows(IOException::class.java) {
+        assertThrows(WarpApiHosts.PreflightUnavailable::class.java) {
             WarpApiHosts.select({}, {}) { attempts++; throw SocketTimeoutException() }
         }
         assertEquals(2, attempts)

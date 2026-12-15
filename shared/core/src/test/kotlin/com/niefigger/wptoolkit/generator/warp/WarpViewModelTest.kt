@@ -60,7 +60,7 @@ class WarpViewModelTest {
         model.generate()
         idle(model)
         model.transport(WarpViewModel.Transport.LOCAL_PROXY)
-        assertEquals(WarpViewModel.Transport.DIRECT, model.state.value.transport)
+        assertEquals(WarpViewModel.Transport.AUTO, model.state.value.transport)
         model.requestResetAccount()
         model.confirmResetAccount()
         assertNull(model.state.value.accountAddress)
@@ -97,6 +97,74 @@ class WarpViewModelTest {
         model.generate()
         assertNotNull(idle(model).output)
         assertEquals(1, registrations)
+    }
+
+    @Test fun automaticUsesDirectFirstAndFallsBackOnlyOnExhaustedPreflight() = runBlocking {
+        val events = mutableListOf<String>()
+        val model = WarpViewModel(::asset, this, registerDpi = {
+            events += "dpi"
+            account(1)
+        }, registerNetwork = {
+            assertEquals(WarpApi.Connection.Direct, it)
+            events += "direct"
+            throw WarpApiHosts.PreflightUnavailable(java.net.SocketTimeoutException())
+        })
+        assertEquals(WarpViewModel.Transport.AUTO, model.state.value.transport)
+        model.generate()
+        assertNotNull(idle(model).output)
+        model.regenerate()
+        assertNotNull(idle(model).output)
+        assertEquals(listOf("direct", "dpi"), events)
+    }
+
+    @Test fun automaticDirectSuccessNeverStartsDpi() = runBlocking {
+        var dpi = 0
+        val model = WarpViewModel(::asset, this, registerDpi = { dpi++; account(2) },
+            registerNetwork = { account(1) })
+        model.generate()
+        assertTrue(requireNotNull(idle(model).output).text.contains("test-private-1"))
+        assertEquals(0, dpi)
+    }
+
+    @Test fun automaticDoesNotFallbackAfterHttpCertificateOrRegistrationFailure() = runBlocking {
+        for (failure in listOf(java.io.IOException("POST response lost"),
+            WarpRateLimited(60000), IllegalStateException("HTTP 403"),
+            javax.net.ssl.SSLHandshakeException("Certificate invalid"))) {
+            var dpi = 0
+            val model = WarpViewModel(::asset, this, registerDpi = { dpi++; account(1) },
+                registerNetwork = { throw failure })
+            model.generate()
+            val result = idle(model)
+            assertNotNull(result.error)
+            assertNull(result.output)
+            assertEquals(0, dpi)
+        }
+    }
+
+    @Test fun manualDirectAndAutomaticWithoutDpiDoNotStartFallback() = runBlocking {
+        var dpi = 0
+        val direct = WarpViewModel(::asset, this, registerDpi = { dpi++; account(1) },
+            registerNetwork = { throw WarpApiHosts.PreflightUnavailable(null) })
+        direct.transport(WarpViewModel.Transport.DIRECT)
+        direct.generate()
+        assertNotNull(idle(direct).error)
+        assertEquals(0, dpi)
+        val noDpi = WarpViewModel(::asset, this,
+            registerNetwork = { throw WarpApiHosts.PreflightUnavailable(null) })
+        assertFalse(WarpViewModel.Transport.BYEDPI in noDpi.availableTransports)
+        noDpi.generate()
+        assertNotNull(idle(noDpi).error)
+    }
+
+    @Test fun cancelledAutomaticDoesNotStartDpi() = runBlocking {
+        var dpi = 0
+        val model = WarpViewModel(::asset, this, registerDpi = { dpi++; account(1) },
+            registerNetwork = { awaitCancellation() })
+        model.generate()
+        assertTrue(model.state.value.busy)
+        model.cancel()
+        assertNull(idle(model).output)
+        assertEquals(0, dpi)
     }
 
     @Test fun dpiRegistrationIsReused() = runBlocking {

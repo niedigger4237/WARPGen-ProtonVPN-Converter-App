@@ -1,14 +1,16 @@
 package com.niefigger.wptoolkit.generator.warp
 
 import java.io.IOException
-import javax.net.ssl.SSLHandshakeException
-import javax.net.ssl.SSLPeerUnverifiedException
+import javax.net.ssl.SSLException
 
 /** Choose a modern API host using only read-only requests. Never replay POST. */
 internal object WarpApiHosts {
     val ordered = listOf("api.devices.cloudflare.com", "api.cloudflareclient.com")
 
     data class Route(val host: String, val split: Boolean)
+
+    /** Only thrown by exhausted read-only route selection, never by registration. */
+    class PreflightUnavailable(cause: IOException?) : IOException("No WARP API host is reachable", cause)
 
     /** An IO failure during TLS negotiation, not an HTTP or certificate error. */
     class TlsProbeFailure(cause: IOException) : IOException("WARP TLS preflight failed", cause)
@@ -33,7 +35,7 @@ internal object WarpApiHosts {
             } catch (e: IOException) {
                 checkCancelled()
                 checkRateLimit()
-                if (e is SSLHandshakeException || e is SSLPeerUnverifiedException) throw e
+                if (e is SSLException || e is PreflightUnavailable) throw e
                 if (!split && e is TlsProbeFailure) tlsFailed.add(host)
                 lastFailure = e
                 return null
@@ -43,7 +45,7 @@ internal object WarpApiHosts {
         if (splitProbe != null) {
             for (host in tlsFailed) attempt(host, true, splitProbe)?.let { return it }
         }
-        throw IOException("No WARP API host is reachable", lastFailure)
+        throw PreflightUnavailable(lastFailure)
     }
 
 }
