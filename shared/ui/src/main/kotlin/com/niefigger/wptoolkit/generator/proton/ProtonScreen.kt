@@ -82,8 +82,15 @@ internal fun ProtonScreen(
                     Conf.Format.XRAY -> "Xray (.json)"
                 }
             }
-        GeneratorChoice("Endpoint", listOf<Int?>(null) + Conf.ports, s.port, !busy, { change(s.copy(port = it)) }, Icons.Filled.Dns) {
+        GeneratorChoice("Endpoint", (listOf<Int?>(null) + Conf.ports + listOfNotNull(s.port)).distinct(), s.port, !busy, { change(s.copy(port = it)) }, Icons.Filled.Dns) {
             it?.let { port -> "Port: $port" } ?: "Original port"
+        }
+        if (state.canRestoreResult) {
+            Text("Imported files are retained. Apply your changes or return to the last generated configuration.",
+                style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick = state::restoreResult, modifier = Modifier.fillMaxWidth()) {
+                Text("Return to generated configuration")
+            }
         }
         GeneratorSectionTile("Advanced settings", if (advanced) "Hide advanced settings" else "Show advanced settings", Icons.Filled.Tune, !busy, advanced) { state.advanced = !advanced }
         GeneratorExpandable(advanced) {
@@ -159,7 +166,7 @@ internal fun ProtonScreen(
             } else {
                 Button(enabled = state.canConvert, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                     onClick = { state.convert(scope) }) {
-                    Icon(Icons.Filled.PlayArrow, null); Spacer(Modifier.width(8.dp)); Text("Convert Configuration")
+                    Icon(Icons.Filled.PlayArrow, null); Spacer(Modifier.width(8.dp)); Text(if (state.canRestoreResult) "Apply Configuration" else "Convert Configuration")
                 }
             }
         }

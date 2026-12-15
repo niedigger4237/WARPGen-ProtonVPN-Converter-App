@@ -32,6 +32,9 @@ internal class ProtonScreenState(
     var advanced by mutableStateOf(false)
     var result by mutableStateOf<ProtonStructuredExporter.Batch?>(null)
         private set
+    private var previousResult by mutableStateOf<ProtonStructuredExporter.Batch?>(null)
+    private var previousOptions: ProtonConfExporter.Options? = null
+    val canRestoreResult: Boolean get() = previousResult != null && !busy && !resetRequested && isEditing
     var error by mutableStateOf<String?>(null)
         private set
     private var operationBusy by mutableStateOf(false)
@@ -60,6 +63,7 @@ internal class ProtonScreenState(
     }
 
     fun change(next: ProtonConfExporter.Options) {
+        if (operationBusy || resetRequested || options == next) return
         options = next
         invalidate()
     }
@@ -68,6 +72,8 @@ internal class ProtonScreenState(
         if (sources == next) return
         cancelImport()
         sources = next.toList()
+        previousResult = null
+        previousOptions = null
         sourceRevision++
         invalidate()
     }
@@ -121,8 +127,24 @@ internal class ProtonScreenState(
 
     /** Return to the editor without discarding imported files or options. */
     fun editConfiguration() {
+        if (busy || resetRequested) return
+        val completed = result?.takeIf { it.outputs.isNotEmpty() } ?: return
+        previousResult = completed
+        previousOptions = options
+        options = completed.editorOptions ?: options
         advanced = true
         invalidate()
+    }
+
+    /** Discard editor changes, not the original imported files. */
+    fun restoreResult() {
+        if (!canRestoreResult) return
+        val completed = previousResult ?: return
+        options = previousOptions ?: options
+        invalidate()
+        result = completed
+        previousResult = null
+        previousOptions = null
     }
 
     fun requestReset() {
@@ -141,6 +163,8 @@ internal class ProtonScreenState(
         resetRequested = false
         sourceRevision++
         sources = emptyList()
+        previousResult = null
+        previousOptions = null
         invalidate()
     }
 
@@ -200,7 +224,10 @@ internal class ProtonScreenState(
             try {
                 val next = withContext(Dispatchers.Default) { presets.domainI1(snapshot, domain) }
                 currentCoroutineContext().ensureActive()
-                if (id == operationId && revision == expected) change(next)
+                if (id == operationId && revision == expected) {
+                    options = next
+                    invalidate()
+                }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (id == operationId) fail(expected, e.message ?: "I1 generation failed")
@@ -214,7 +241,13 @@ internal class ProtonScreenState(
     }
 
     fun publish(expectedRevision: Long, batch: ProtonStructuredExporter.Batch) {
-        if (revision == expectedRevision) result = batch
+        if (revision == expectedRevision) {
+            result = batch
+            if (batch.outputs.isNotEmpty()) {
+                previousResult = null
+                previousOptions = null
+            }
+        }
     }
 
     fun fail(expectedRevision: Long, message: String) {

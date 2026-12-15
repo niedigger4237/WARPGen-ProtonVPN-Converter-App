@@ -54,6 +54,8 @@ internal class WarpViewModel(
     private var wgTransport = Transport.AUTO
     private var masqueTransport = Transport.AUTO
     private var seed: WarpPresets.Seed? = null
+    private var appliedWg: WarpGenerator.Settings? = null
+    private var originalWg: WarpGenerator.Settings? = null
     private var job: Job? = null
     @Volatile private var revision = 0L
     private var disposed = false
@@ -81,7 +83,19 @@ internal class WarpViewModel(
     fun settings(value: WarpGenerator.Settings) {
         if (disposed || mutableState.value.busy || mutableState.value.resetRequested ||
             mutableState.value.protocol != Protocol.WIREGUARD || mutableState.value.settings == value) return
-        mutableState.value = mutableState.value.copy(settings = value, error = null, output = null)
+        val before = mutableState.value.settings
+        // A deliberate variant/domain/format change must not reuse an automatically
+        // materialized signature from the old variant. Explicit custom values survive.
+        val applied = appliedWg
+        val original = originalWg
+        var next = value
+        if (applied != null && original != null && (value.format != before.format ||
+                value.variant != before.variant || value.domain != before.domain)) {
+            next = next.copy(i = next.i.mapIndexed { index, v ->
+                if (v == applied.i[index] && original.i[index].isBlank()) "" else v
+            })
+        }
+        mutableState.value = mutableState.value.copy(settings = next, error = null, output = null)
     }
 
     fun transport(value: Transport) {
@@ -108,8 +122,11 @@ internal class WarpViewModel(
     }
 
     fun editConfiguration() {
-        if (!disposed && !mutableState.value.busy) {
-            mutableState.value = mutableState.value.copy(output = null, error = null)
+        if (!disposed && !mutableState.value.busy && !mutableState.value.resetRequested) {
+            val s = mutableState.value
+            mutableState.value = s.copy(output = null, error = null,
+                settings = if (s.protocol == Protocol.WIREGUARD && s.output != null)
+                    appliedWg ?: s.settings else s.settings)
         }
     }
 
@@ -146,7 +163,7 @@ internal class WarpViewModel(
             mutableState.value = mutableState.value.copy(error = "Cannot clear saved WARP account", resetRequested = false)
             return
         }
-        if (masque) masqueAccount = null else { account = null; seed = null }
+        if (masque) masqueAccount = null else { account = null; seed = null; appliedWg = null; originalWg = null }
         mutableState.value = mutableState.value.copy(accountAddress = null, output = null,
             error = null, resetRequested = false)
     }
@@ -159,6 +176,8 @@ internal class WarpViewModel(
         masqueAccount = null
         account = null
         seed = null
+        appliedWg = null
+        originalWg = null
         val active = job
         job = null
         mutableState.value = State()
@@ -272,10 +291,14 @@ internal class WarpViewModel(
                 val currentSeed = if (newSeed || previousSeed == null) presets.newSeed() else previousSeed
                 seed = currentSeed
                 val output = withContext(Dispatchers.Default) {
-                    generator.render(current, currentSeed, snapshot.settings)
+                    generator.renderForEdit(current, currentSeed, snapshot.settings)
                 }
                 currentCoroutineContext().ensureActive()
-                if (id == revision) mutableState.value = mutableState.value.copy(output = output)
+                if (id == revision) {
+                    originalWg = snapshot.settings
+                    appliedWg = output.editorSettings
+                    mutableState.value = mutableState.value.copy(output = output.output)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

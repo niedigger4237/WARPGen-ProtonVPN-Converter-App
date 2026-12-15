@@ -45,7 +45,7 @@ internal fun ProtonEditActions(state: ProtonScreenState, horizontal: Boolean, sc
                 } else {
                     Button(onClick = { focus.clearFocus(); state.convert(scope) },
                         enabled = state.canConvert, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                        Text("Convert Configuration")
+                        Text(if (state.canRestoreResult) "Apply Configuration" else "Convert Configuration")
                     }
                 }
             }
@@ -56,7 +56,7 @@ internal fun ProtonEditActions(state: ProtonScreenState, horizontal: Boolean, sc
             } else {
                 Button(onClick = { focus.clearFocus(); state.convert(scope) },
                     enabled = state.canConvert, modifier = Modifier.fillMaxWidth()) {
-                    Text("Convert Configuration")
+                    Text(if (state.canRestoreResult) "Apply Configuration" else "Convert Configuration")
                 }
             }
             OutlinedButton(onClick = state::requestReset, enabled = canReset,

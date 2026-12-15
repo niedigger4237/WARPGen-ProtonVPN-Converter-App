@@ -123,7 +123,40 @@ internal object ProtonStructuredExporter {
         return Conf.Output(Conf.fileName(p, index, "json"), result.toString(4) + "\n")
     }
 
-    data class Batch(val outputs: List<Conf.Output>, val errors: List<String>)
+    data class Batch(val outputs: List<Conf.Output>, val errors: List<String>,
+                     val editorOptions: Conf.Options? = null)
+
+    private fun effectiveOptions(configs: List<ProtonParser.Config>, o: Conf.Options): Conf.Options {
+        if (configs.isEmpty()) return o
+        fun <T> common(values: List<T>): T? = values.firstOrNull()?.takeIf { first -> values.all { it == first } }
+        // Only materialize values that are identical for every source. A mixed
+        // batch keeps per-source defaults instead of overwriting a different peer.
+        val ports = configs.map { Conf.port(it, o) }
+        val mtus = configs.map { Conf.mtu(it, o) }
+        val keepalives = configs.map { Conf.keepalive(it, o) }
+        val awg = configs.map { Conf.awg(it, o) }
+        val padding = if (o.noJunk || o.format == Conf.Format.XRAY) o.paddingHeaders else
+            ProtonAwgValidation.paddingHeaderKeys.mapNotNull { key ->
+                common(awg.map { it[key] })?.let { key to it }
+            }.toMap()
+        val signatures = when (o.format) {
+            Conf.Format.WIRESOCK -> o.i
+            Conf.Format.XRAY -> {
+                val hex = common(configs.map { Conf.xrayI1(it, o) })
+                listOf(hex?.let { "<b 0x$it>" } ?: o.i.first()) + o.i.drop(1)
+            }
+            else -> {
+                val all = configs.map { Conf.signatures(it, o) }
+                o.i.mapIndexed { i, previous -> common(all.map { it[i] }) ?: previous }
+            }
+        }
+        return o.copy(port = common(ports) ?: o.port, mtu = common(mtus) ?: o.mtu,
+            keepalive = common(keepalives) ?: o.keepalive, paddingHeaders = padding, i = signatures)
+    }
+
+    private fun editorOptions(configs: List<Pair<String, ProtonParser.Config>>, o: Conf.Options,
+                              errors: List<String>): Conf.Options? =
+        if (errors.isEmpty()) effectiveOptions(configs.map { it.second }, o) else null
 
     private fun sourceLabel(name: String): String =
         name.filterNot { it.isISOControl() }.take(160).ifBlank { "Unnamed configuration" }
@@ -159,7 +192,7 @@ internal object ProtonStructuredExporter {
         if (o.format == Conf.Format.CLASH) {
             val output = clashBatch(configs, o, errors, checkCancelled)
             checkCancelled()
-            return Batch(listOfNotNull(output), errors)
+            return Batch(listOfNotNull(output), errors, editorOptions(configs, o, errors))
         }
         val used = mutableSetOf<String>()
         // Most Proton profiles share their route set. Reuse only the last
@@ -182,6 +215,6 @@ internal object ProtonStructuredExporter {
             }
         }
         checkCancelled()
-        return Batch(outputs, errors)
+        return Batch(outputs, errors, editorOptions(configs, o, errors))
     }
 }

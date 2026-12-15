@@ -59,8 +59,13 @@ internal class WarpGenerator(readAsset: (String) -> String) {
         }
     }
 
+    class Rendered(val output: WarpConfExporter.Output, val editorSettings: Settings)
+
     fun render(account: WarpRegistration.Account, seed: WarpPresets.Seed,
-               settings: Settings): WarpConfExporter.Output {
+               settings: Settings): WarpConfExporter.Output = renderForEdit(account, seed, settings).output
+
+    fun renderForEdit(account: WarpRegistration.Account, seed: WarpPresets.Seed,
+                      settings: Settings): Rendered {
         val s = settings
         validate(s)
         val domain = if (s.format == Format.WIRESOCK || s.format == Format.XRAY ||
@@ -81,22 +86,38 @@ internal class WarpGenerator(readAsset: (String) -> String) {
             randomTrailers = awg31 && s.randomTrailers, disableCookies = awg31 && s.disableCookies,
             junkOverrides = s.junkOverrides, paddingHeaders = s.paddingHeaders, i = s.i
         )
-        return when (s.format) {
+        var applied = s.copy(endpointMode = WarpPresets.EndpointMode.CUSTOM,
+            customEndpoint = options.endpoint,
+            domain = if (s.format == Format.WIRESOCK || s.format == Format.XRAY ||
+                (s.format == Format.AWG && s.variant == WarpConfExporter.Variant.DOMAIN)) domain else s.domain,
+            junkOverrides = if (s.noJunk) s.junkOverrides else WarpConfigValidation.junk(s.junkOverrides,
+                xray = s.format == Format.XRAY, wireSock = s.format == Format.WIRESOCK),
+            paddingHeaders = if (!s.noJunk && (s.format == Format.AWG || s.format == Format.WIRESOCK ||
+                (s.format == Format.CLASH && s.paddingHeaders.values.any { it.isNotBlank() })))
+                ProtonAwgValidation.paddingHeaders(s.paddingHeaders) else s.paddingHeaders)
+        val output = when (s.format) {
             Format.AWG -> {
                 val packets = if (s.variant == WarpConfExporter.Variant.DOMAIN)
                     mapOf("I1" to QuicI1Generator.generate(domain))
                 else presets.awgPackets(s.variant)
+                applied = applied.copy(i = WarpConfigValidation.signatures(s.i).mapIndexed { n, value ->
+                    value.ifBlank { packets["I${n + 1}"].orEmpty() }
+                })
                 WarpConfExporter.awg(account, options, s.variant, seed.number,
                     packets.getValue("I1"), packets["I2"])
             }
             Format.WIRESOCK -> WarpConfExporter.wireSock(account, options, seed.number,
                 domain, s.wireSockIp, s.wireSockIb)
             Format.CLASH -> WarpStructuredExporter.clash(account, options, seed.number, presets.clash)
-            Format.XRAY -> WarpStructuredExporter.xray(account, options, seed.number,
-                WarpConfigValidation.signatures(s.i, xray = true).first().ifBlank {
+            Format.XRAY -> {
+                val hex = WarpConfigValidation.signatures(s.i, xray = true).first().ifBlank {
                     if (s.domain.isBlank()) seed.xray
                     else QuicI1Generator.generate(domain).removePrefix("<b 0x").removeSuffix(">")
-                })
+                }
+                applied = applied.copy(i = listOf("<b 0x$hex>") + s.i.drop(1))
+                WarpStructuredExporter.xray(account, options, seed.number, hex)
+            }
         }
+        return Rendered(output, applied)
     }
 }
