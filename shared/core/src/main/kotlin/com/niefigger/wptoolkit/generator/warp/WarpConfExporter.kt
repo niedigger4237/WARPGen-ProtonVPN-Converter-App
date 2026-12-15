@@ -8,7 +8,10 @@ internal object WarpConfExporter {
     class Output(val fileName: String, val text: String, private val privateKey: String? = null) {
         /** Redact only the exact generated private key. Copy/Save keep the original. */
         fun previewText(reveal: Boolean = false): String =
-            if (reveal || privateKey.isNullOrEmpty()) text else text.replace(privateKey, "<hidden>")
+            if (reveal || privateKey.isNullOrEmpty()) text else text
+                .replace(privateKey, "<hidden>")
+                // Android's JSONStringer escapes '/' inside Base64 values.
+                .replace(privateKey.replace("/", "\\/"), "<hidden>")
     }
     data class Options(
         val endpoint: String,

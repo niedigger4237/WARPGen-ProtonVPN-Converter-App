@@ -5,6 +5,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WarpAccountBlobTest {
+    @Test fun previewAlsoMasksAndroidEscapedBase64() {
+        val key = "ab/cd/ef="
+        val text = "{\"privateKey\":\"ab\\/cd\\/ef=\"}"
+        val output = WarpConfExporter.Output("test.json", text, key)
+        assertFalse(output.previewText().contains("ab\\/cd"))
+        assertTrue(output.previewText().contains("<hidden>"))
+        assertEquals(text, output.previewText(true))
+    }
+
     @Test fun readsExactBoundAndRejectsOversizedOrShortInput() {
         val max = WarpAccountCodec.MAX_ENCRYPTED_SIZE
         val valid = ByteArray(max) { 7 }
