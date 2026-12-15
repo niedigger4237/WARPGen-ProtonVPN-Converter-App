@@ -65,9 +65,32 @@ object WarpApi {
                     WarpRateLimit.shared.check()
                     val client = client(connection)
                     val account = try {
-                        WarpRegistration.register { method, endpoint, body, token ->
-                            WarpRequestPolicy.execute(method, calls::checkCancelled, WarpRateLimit.shared::check) {
-                                calls.execute(client.newCall(buildRequest(method, endpoint, body, token)), ::readResponse)
+                        if (connection == Connection.Direct) {
+                            // Read-only preflight chooses a host before any account is created.
+                            val probeClient = client.newBuilder()
+                                .connectTimeout(5, TimeUnit.SECONDS)
+                                .readTimeout(5, TimeUnit.SECONDS)
+                                .callTimeout(10, TimeUnit.SECONDS)
+                                .build()
+                            val host = WarpApiHosts.select(calls::checkCancelled, WarpRateLimit.shared::check) { candidate ->
+                                calls.execute(probeClient.newCall(buildModernRequest(candidate, "GET", "reg", null, null))) { response ->
+                                    checkRateLimit(response)
+                                    check(DpiProbe.acceptableStatus(response.code)) {
+                                        "Cloudflare API preflight HTTP ${response.code}"
+                                    }
+                                }
+                            }
+                            WarpRegistration.registerModern { method, endpoint, body, token ->
+                                WarpRequestPolicy.execute(method, calls::checkCancelled, WarpRateLimit.shared::check) {
+                                    calls.execute(client.newCall(buildModernRequest(host, method, endpoint, body, token)), ::readResponse)
+                                }
+                            }
+                        } else {
+                            // Keep existing explicit proxy and native DPI paths unchanged.
+                            WarpRegistration.register { method, endpoint, body, token ->
+                                WarpRequestPolicy.execute(method, calls::checkCancelled, WarpRateLimit.shared::check) {
+                                    calls.execute(client.newCall(buildRequest(method, endpoint, body, token)), ::readResponse)
+                                }
                             }
                         }
                     } finally {
@@ -115,6 +138,16 @@ object WarpApi {
             .method(method, requestBody)
         if (!token.isNullOrEmpty()) request.header("Authorization", "Bearer $token")
         return request.build()
+    }
+
+    internal fun buildModernRequest(host: String, method: String, endpoint: String,
+                                    body: JSONObject?, token: String?): Request {
+        require(host in WarpApiHosts.ordered)
+        return buildRequest(method, endpoint, body, token).newBuilder()
+            .url("https://$host/v0a2158/$endpoint")
+            .header("User-Agent", "okhttp/3.12.1")
+            .header("CF-Client-Version", "a-7.21-0721")
+            .build()
     }
 
     internal fun checkRateLimit(response: Response, log: (String) -> Unit = {}) {
