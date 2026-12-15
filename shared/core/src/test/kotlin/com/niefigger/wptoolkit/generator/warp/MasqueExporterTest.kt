@@ -10,14 +10,10 @@ class MasqueExporterTest {
     private fun account() = MasqueAccount.validated(keys.privateKeyDer, peer.publicKeyDer,
         "172.16.0.2", "2001:db8::2", "162.159.198.2", 443, "device-id", "secret-token")
 
-    @Test fun singBoxUsesModernFieldsAndNoRegistrationSecrets() {
+    @Test fun defaultExportUsesMihomoAndNoRegistrationSecrets() {
         val output = MasqueExporter.render(account(), MasqueExporter.Settings())
-        val node = JSONObject(output.text)
-        assertEquals("masque", node.getString("type"))
-        assertEquals("auto", node.getString("vhttp"))
-        assertEquals("172.16.0.2/32", node.getString("ip"))
-        assertEquals("2001:db8::2/128", node.getString("ipv6"))
-        assertFalse(node.has("network"))
+        assertTrue(output.fileName.endsWith("-mihomo.yaml"))
+        assertTrue(output.text.contains("network: quic"))
         assertFalse(output.text.contains("secret-token"))
         assertFalse(output.text.contains("device-id"))
     }
@@ -49,10 +45,12 @@ class MasqueExporterTest {
         }
     }
 
-    @Test fun autoIsOnlyAvailableForSingBoxLx() {
-        for (format in listOf(MasqueExporter.Format.XRAY, MasqueExporter.Format.MIHOMO)) {
+    @Test fun nfCoreExportIsUnavailableUntilNativeImportExists() {
+        assertFalse(MasqueExporter.Format.NF_CORE in MasqueExporter.availableFormats)
+        assertTrue(MasqueExporter.allowedHttp(MasqueExporter.Format.NF_CORE).isEmpty())
+        for (http in MasqueExporter.Http.entries) {
             assertThrows(IllegalArgumentException::class.java) {
-                MasqueExporter.render(account(), MasqueExporter.Settings(format, MasqueExporter.Http.AUTO))
+                MasqueExporter.render(account(), MasqueExporter.Settings(MasqueExporter.Format.NF_CORE, http))
             }
         }
     }

@@ -72,21 +72,20 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
         state.strategyProgress?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         if (state.protocol == WarpViewModel.Protocol.MASQUE) {
             val ms = state.masqueSettings
-            GeneratorChoice("Config Format", MasqueExporter.Format.entries, ms.format, enabled, { format ->
+            GeneratorChoice("Config Format", MasqueExporter.availableFormats, ms.format, enabled, { format ->
                 val http = if (ms.http in MasqueExporter.allowedHttp(format)) ms.http else MasqueExporter.Http.H3
                 model.masqueSettings(ms.copy(format = format, http = http))
             }, Icons.Filled.Description) { format -> when (format) {
-                MasqueExporter.Format.SING_BOX_LX -> "sing-box-lx (.json)"
+                MasqueExporter.Format.NF_CORE -> "NF Core (.json)"
                 MasqueExporter.Format.MIHOMO -> "Mihomo (.yaml)"
                 MasqueExporter.Format.XRAY -> "Xray (.json)"
             } }
             GeneratorChoice("HTTP Transport", MasqueExporter.allowedHttp(ms.format), ms.http, enabled,
                 { model.masqueSettings(ms.copy(http = it)) }, Icons.Filled.Dns) { http -> when (http) {
-                MasqueExporter.Http.AUTO -> "Auto (H3 / H2)"
                 MasqueExporter.Http.H3 -> "HTTP/3 (QUIC)"
                 MasqueExporter.Http.H2 -> "HTTP/2 (TCP)"
             } }
-            Text("Exports a MASQUE node for a compatible client. Configuration includes a private key; keep it secret.",
+            Text("NF Core export is pending native MASQUE import support. Exported configurations contain a private key; keep it secret.",
                 style = MaterialTheme.typography.bodySmall)
         } else {
         GeneratorChoice("Config Format", WarpGenerator.Format.entries, s.format, enabled,

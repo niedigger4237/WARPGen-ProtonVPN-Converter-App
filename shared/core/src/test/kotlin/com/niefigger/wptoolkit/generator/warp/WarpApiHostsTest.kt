@@ -21,7 +21,7 @@ class WarpApiHostsTest {
 
     @Test fun terminalFailuresNeverSwitchHost() {
         for (failure in listOf(IllegalStateException("HTTP 403"), WarpRateLimited(60000),
-            SSLHandshakeException("certificate"), CancellationException())) {
+            SSLHandshakeException("certificate"), javax.net.ssl.SSLPeerUnverifiedException("peer"), CancellationException())) {
             var attempts = 0
             val thrown = runCatching {
                 WarpApiHosts.select({}, {}) { attempts++; throw failure }

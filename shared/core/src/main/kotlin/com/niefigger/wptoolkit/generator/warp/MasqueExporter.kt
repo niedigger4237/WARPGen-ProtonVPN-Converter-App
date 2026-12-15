@@ -5,14 +5,19 @@ import org.json.JSONObject
 
 /** Exports node fragments, not a complete client configuration. */
 internal object MasqueExporter {
-    enum class Format { SING_BOX_LX, MIHOMO, XRAY }
-    enum class Http { AUTO, H3, H2 }
-    data class Settings(val format: Format = Format.SING_BOX_LX, val http: Http = Http.AUTO)
+    enum class Format { NF_CORE, MIHOMO, XRAY }
+    enum class Http { H3, H2 }
+    data class Settings(val format: Format = Format.MIHOMO, val http: Http = Http.H3)
+
+    // NF Core's current MASQUE build flag is disabled and its profile path
+    // re-enrolls a fresh key. Do not advertise an incompatible static export.
+    val availableFormats = listOf(Format.MIHOMO, Format.XRAY)
 
     fun allowedHttp(format: Format): List<Http> =
-        if (format == Format.SING_BOX_LX) Http.entries else listOf(Http.H3, Http.H2)
+        if (format in availableFormats) Http.entries else emptyList()
 
     fun render(account: MasqueAccount, settings: Settings): WarpConfExporter.Output {
+        require(settings.format in availableFormats) { "NF Core MASQUE import is not enabled yet" }
         require(settings.http in allowedHttp(settings.format)) { "Unsupported MASQUE transport for selected client" }
         val http = settings.http.name.lowercase(java.util.Locale.ROOT)
         val v4 = account.ipv4.takeIf { it.isNotEmpty() }?.let { cidr(it, 32) }
@@ -21,17 +26,7 @@ internal object MasqueExporter {
         require(addresses.isNotEmpty())
         val label = "warp-masque-$http"
         return when (settings.format) {
-            Format.SING_BOX_LX -> {
-                val node = JSONObject().put("type", "masque").put("tag", label)
-                    .put("server", account.server).put("server_port", account.port)
-                    .put("profile", "cloudflare").put("vhttp", http)
-                    .put("private_key", account.privateKeyDer).put("public_key", account.serverPublicKeyDer)
-                    .put("mtu", 1280)
-                    .put("tls", JSONObject().put("server_name", "consumer-masque.cloudflareclient.com"))
-                v4?.let { node.put("ip", it) }
-                v6?.let { node.put("ipv6", it) }
-                WarpConfExporter.Output("$label-sing-box-lx.json", node.toString(2))
-            }
+            Format.NF_CORE -> error("NF Core MASQUE import is not enabled yet")
             Format.MIHOMO -> {
                 // All scalar strings are JSON-quoted (valid YAML double-quoted scalars).
                 fun q(s: String) = JSONObject.quote(s)

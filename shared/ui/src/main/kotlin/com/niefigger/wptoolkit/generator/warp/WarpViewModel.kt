@@ -73,6 +73,7 @@ internal class WarpViewModel(
     fun masqueSettings(value: MasqueExporter.Settings) {
         val s = mutableState.value
         if (disposed || s.busy || s.resetRequested || s.protocol != Protocol.MASQUE ||
+            value.format !in MasqueExporter.availableFormats ||
             value.http !in MasqueExporter.allowedHttp(value.format)) return
         mutableState.value = s.copy(masqueSettings = value, output = null, error = null)
     }
@@ -83,7 +84,8 @@ internal class WarpViewModel(
     }
 
     fun transport(value: Transport) {
-        if (!disposed && !mutableState.value.busy && mutableState.value.accountAddress == null && value in availableTransports)
+        if (!disposed && !mutableState.value.busy && !mutableState.value.resetRequested &&
+            mutableState.value.accountAddress == null && value in availableTransports)
             mutableState.value = mutableState.value.copy(transport = value)
     }
 
