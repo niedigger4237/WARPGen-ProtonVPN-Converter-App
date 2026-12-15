@@ -57,6 +57,10 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                 style = MaterialTheme.typography.bodySmall)
         }
         if (state.output == null || state.busy) {
+        GeneratorChoice("WARP Protocol", WarpViewModel.Protocol.entries, state.protocol,
+            enabled && !state.resetRequested, model::protocol, Icons.Filled.Cloud) {
+            if (it == WarpViewModel.Protocol.MASQUE) "MASQUE" else "WireGuard / AmneziaWG"
+        }
         WarpTransportChoice(state.transport, enabled && state.accountAddress == null,
             model.availableTransports, model::transport, dpiSettings)
         if (model.canRememberAccount) {
@@ -66,6 +70,25 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                 style = MaterialTheme.typography.bodySmall)
         }
         state.strategyProgress?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        if (state.protocol == WarpViewModel.Protocol.MASQUE) {
+            val ms = state.masqueSettings
+            GeneratorChoice("Config Format", MasqueExporter.Format.entries, ms.format, enabled, { format ->
+                val http = if (ms.http in MasqueExporter.allowedHttp(format)) ms.http else MasqueExporter.Http.H3
+                model.masqueSettings(ms.copy(format = format, http = http))
+            }, Icons.Filled.Description) { format -> when (format) {
+                MasqueExporter.Format.SING_BOX_LX -> "sing-box-lx (.json)"
+                MasqueExporter.Format.MIHOMO -> "Mihomo (.yaml)"
+                MasqueExporter.Format.XRAY -> "Xray (.json)"
+            } }
+            GeneratorChoice("HTTP Transport", MasqueExporter.allowedHttp(ms.format), ms.http, enabled,
+                { model.masqueSettings(ms.copy(http = it)) }, Icons.Filled.Dns) { http -> when (http) {
+                MasqueExporter.Http.AUTO -> "Auto (H3 / H2)"
+                MasqueExporter.Http.H3 -> "HTTP/3 (QUIC)"
+                MasqueExporter.Http.H2 -> "HTTP/2 (TCP)"
+            } }
+            Text("Exports a MASQUE node for a compatible client. Native ByeDPI is not available for MASQUE yet.",
+                style = MaterialTheme.typography.bodySmall)
+        } else {
         GeneratorChoice("Config Format", WarpGenerator.Format.entries, s.format, enabled,
                 { model.settings(s.copy(format = it)) }, Icons.Filled.Description, { format -> when (format) {
                     WarpGenerator.Format.AWG -> "AmneziaWG (.conf)"
@@ -176,6 +199,7 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
             }
         }
         }
+        }
         if (state.busy) {
             if (!useExternalActions) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -200,7 +224,8 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                 GeneratorActions {
                     FilledTonalButton(onClick = { onCopy(output.text) }) { Icon(Icons.Filled.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Copy") }
                     FilledTonalButton(onClick = { onSave(output) }) { Icon(Icons.Filled.FileDownload, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Save") }
-                    if (s.format == WarpGenerator.Format.AWG || s.format == WarpGenerator.Format.WIRESOCK)
+                    if (state.protocol == WarpViewModel.Protocol.WIREGUARD &&
+                        (s.format == WarpGenerator.Format.AWG || s.format == WarpGenerator.Format.WIRESOCK))
                         FilledTonalButton(onClick = { onImport(output.text) }) { Icon(Icons.AutoMirrored.Filled.Input, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Share") }
                 }
             }
@@ -215,7 +240,7 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                 Text("Regenerate configuration")
             }
         }
-        if (state.accountAddress != null && enabled && !useExternalActions) {
+        if ((state.accountAddress != null || state.rememberAccount) && enabled && !useExternalActions) {
             OutlinedButton(onClick = model::requestResetAccount, modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                 Text("Reset account")

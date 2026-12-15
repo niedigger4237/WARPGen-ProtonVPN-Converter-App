@@ -18,11 +18,14 @@ internal class WarpViewModel(
     private val scope: CoroutineScope,
     private val registerDpi: (suspend ((Int, Int, DpiStrategySelector.Strategy) -> Unit) -> WarpRegistration.Account)? = null,
     private val registerNetwork: suspend (WarpApi.Connection) -> WarpRegistration.Account = WarpApi::register,
-    private val accountStore: WarpAccountStore? = null
+    private val accountStore: WarpAccountStore? = null,
+    private val masqueStore: MasqueAccountStore? = null,
+    private val registerMasqueNetwork: suspend (WarpApi.Connection) -> MasqueAccount = WarpApi::registerMasque
 ) {
-    val availableTransports get() = if (registerDpi == null)
+    val availableTransports get() = if (registerDpi == null || state.value.protocol == Protocol.MASQUE)
         listOf(Transport.AUTO, Transport.DIRECT, Transport.LOCAL_PROXY) else Transport.entries.toList()
     enum class Transport { AUTO, DIRECT, LOCAL_PROXY, BYEDPI }
+    enum class Protocol { WIREGUARD, MASQUE }
     data class State(
         val settings: WarpGenerator.Settings = WarpGenerator.Settings(),
         val transport: Transport = Transport.AUTO,
@@ -32,40 +35,66 @@ internal class WarpViewModel(
         val strategyProgress: String? = null,
         val error: String? = null,
         val resetRequested: Boolean = false,
-        val rememberAccount: Boolean = false
+        val rememberAccount: Boolean = false,
+        val protocol: Protocol = Protocol.WIREGUARD,
+        val masqueSettings: MasqueExporter.Settings = MasqueExporter.Settings()
     ) {
         /** An existing account can be reapplied without another registration. */
         val canShowEditActions: Boolean get() = accountAddress != null && (output == null || busy)
     }
     private val generator = WarpGenerator(readAsset)
     val presets get() = generator.presets
-    val canRememberAccount: Boolean get() = accountStore != null
+    val canRememberAccount: Boolean get() = if (state.value.protocol == Protocol.MASQUE) masqueStore != null else accountStore != null
     private val mutableState = MutableStateFlow(State(rememberAccount = accountStore?.exists() == true))
     val state = mutableState.asStateFlow()
     private var account: WarpRegistration.Account? = null
+    private var masqueAccount: MasqueAccount? = null
+    private var rememberWg = accountStore?.exists() == true
+    private var rememberMasque = masqueStore?.exists() == true
     private var seed: WarpPresets.Seed? = null
     private var job: Job? = null
     @Volatile private var revision = 0L
     private var disposed = false
 
     // UI entry points must be called on the main thread.
+    fun protocol(value: Protocol) {
+        val s = mutableState.value
+        if (disposed || s.busy || s.resetRequested || value == s.protocol) return
+        val masque = value == Protocol.MASQUE
+        mutableState.value = s.copy(protocol = value, output = null, error = null,
+            transport = if (masque && s.transport == Transport.BYEDPI) Transport.AUTO else s.transport,
+            accountAddress = if (masque) masqueAccount?.let { it.ipv4.ifEmpty { it.ipv6 } } else account?.ipv4,
+            rememberAccount = if (masque) rememberMasque else rememberWg)
+    }
+
+    fun masqueSettings(value: MasqueExporter.Settings) {
+        val s = mutableState.value
+        if (disposed || s.busy || s.resetRequested || s.protocol != Protocol.MASQUE ||
+            value.http !in MasqueExporter.allowedHttp(value.format)) return
+        mutableState.value = s.copy(masqueSettings = value, output = null, error = null)
+    }
+
     fun settings(value: WarpGenerator.Settings) {
         if (disposed || mutableState.value.busy || mutableState.value.settings == value) return
         mutableState.value = mutableState.value.copy(settings = value, error = null, output = null)
     }
 
     fun transport(value: Transport) {
-        if (!disposed && !mutableState.value.busy && account == null && value in availableTransports)
+        if (!disposed && !mutableState.value.busy && mutableState.value.accountAddress == null && value in availableTransports)
             mutableState.value = mutableState.value.copy(transport = value)
     }
 
     /** Explicit opt-in; disabling removes the persisted copy immediately. */
     fun rememberAccount(value: Boolean) {
-        val store = accountStore ?: return
+        val masque = mutableState.value.protocol == Protocol.MASQUE
+        if (!canRememberAccount) return
         if (disposed || mutableState.value.busy || mutableState.value.resetRequested ||
             mutableState.value.rememberAccount == value) return
         try {
-            if (!value) store.clear()
+            if (!value) {
+                if (masque) masqueStore?.clear() else accountStore?.clear()
+            }
+            if (masque) rememberMasque = value else rememberWg = value
             mutableState.value = mutableState.value.copy(rememberAccount = value, error = null)
         } catch (_: Exception) {
             mutableState.value = mutableState.value.copy(error = "Cannot clear saved WARP account")
@@ -85,7 +114,7 @@ internal class WarpViewModel(
 
     fun regenerate() {
         // Randomize configuration parameters, not account credentials.
-        if (!disposed && !mutableState.value.busy && !mutableState.value.resetRequested && account != null) render(true)
+        if (!disposed && !mutableState.value.busy && !mutableState.value.resetRequested && mutableState.value.accountAddress != null) render(true)
     }
 
     fun cancel() {
@@ -95,7 +124,7 @@ internal class WarpViewModel(
     }
 
     fun requestResetAccount() {
-        if (disposed || mutableState.value.busy || (account == null && !mutableState.value.rememberAccount)) return
+        if (disposed || mutableState.value.busy || (mutableState.value.accountAddress == null && !mutableState.value.rememberAccount)) return
         mutableState.value = mutableState.value.copy(resetRequested = true)
     }
 
@@ -106,12 +135,12 @@ internal class WarpViewModel(
 
     fun confirmResetAccount() {
         if (disposed || mutableState.value.busy || !mutableState.value.resetRequested) return
-        try { accountStore?.clear() } catch (_: Exception) {
+        val masque = mutableState.value.protocol == Protocol.MASQUE
+        try { if (masque) masqueStore?.clear() else accountStore?.clear() } catch (_: Exception) {
             mutableState.value = mutableState.value.copy(error = "Cannot clear saved WARP account", resetRequested = false)
             return
         }
-        account = null
-        seed = null
+        if (masque) masqueAccount = null else { account = null; seed = null }
         mutableState.value = mutableState.value.copy(accountAddress = null, output = null,
             error = null, resetRequested = false)
     }
@@ -121,6 +150,7 @@ internal class WarpViewModel(
         if (disposed) return
         disposed = true
         revision++
+        masqueAccount = null
         account = null
         seed = null
         val active = job
@@ -165,7 +195,49 @@ internal class WarpViewModel(
         }
     }
 
+    private fun renderMasque() {
+        val id = ++revision
+        val snapshot = mutableState.value.copy(output = null)
+        val existing = masqueAccount
+        mutableState.value = snapshot.copy(busy = true, error = null)
+        val started = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                val saved = if (existing == null && snapshot.rememberAccount)
+                    withContext(Dispatchers.IO) { masqueStore?.load() } else null
+                val current = existing ?: saved ?: run {
+                    require(snapshot.transport != Transport.BYEDPI) { "Native ByeDPI is not available for MASQUE yet" }
+                    mutableState.value = mutableState.value.copy(strategyProgress = "Registering MASQUE")
+                    registerMasqueNetwork(if (snapshot.transport == Transport.LOCAL_PROXY)
+                        WarpApi.Connection.LocalProxy else WarpApi.Connection.Direct)
+                }
+                if (id != revision) return@launch
+                masqueAccount = current
+                mutableState.value = mutableState.value.copy(accountAddress = current.ipv4.ifEmpty { current.ipv6 },
+                    strategyProgress = null)
+                if (snapshot.rememberAccount && saved == null) {
+                    withContext(Dispatchers.IO) { masqueStore?.save(current) }
+                }
+                val output = withContext(Dispatchers.Default) { MasqueExporter.render(current, snapshot.masqueSettings) }
+                if (id == revision) mutableState.value = mutableState.value.copy(output = output)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (id == revision) mutableState.value = mutableState.value.copy(error = e.message ?: "MASQUE generation failed")
+            } finally {
+                if (id == revision) {
+                    job = null
+                    mutableState.value = mutableState.value.copy(busy = false, strategyProgress = null)
+                }
+            }
+        }
+        job = started.takeUnless { it.isCompleted }
+    }
+
     private fun render(newSeed: Boolean) {
+        if (mutableState.value.protocol == Protocol.MASQUE) {
+            renderMasque()
+            return
+        }
         val id = ++revision
         val snapshot = mutableState.value.copy(output = null)
         try {

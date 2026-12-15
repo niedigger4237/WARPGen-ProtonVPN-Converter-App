@@ -10,7 +10,8 @@ internal class AndroidWarpViewModel(application: Application) : AndroidViewModel
         { name -> application.assets.open(name).bufferedReader().use { it.readText() } },
         viewModelScope,
         dpi::register,
-        accountStore = AndroidWarpAccountStore(application)
+        accountStore = AndroidWarpAccountStore(application),
+        masqueStore = AndroidMasqueAccountStore(application)
     )
 
     override fun onCleared() {
