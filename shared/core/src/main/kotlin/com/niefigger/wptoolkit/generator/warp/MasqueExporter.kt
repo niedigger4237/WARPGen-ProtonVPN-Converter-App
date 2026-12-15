@@ -10,7 +10,7 @@ internal object MasqueExporter {
     // Pinned NF Core M5 Cloudflare.DefaultEndpointH2V4; editable because
     // live availability and the peer certificate are not guaranteed.
     const val DEFAULT_NF_H2_ADDRESS = "162.159.198.2"
-    const val DEFAULT_SNI = "microsoft.com"
+    const val DEFAULT_SNI = "www.microsoft.com"
     data class Settings(val format: Format = Format.MIHOMO, val http: Http = Http.H3,
                         val http2Address: String = DEFAULT_NF_H2_ADDRESS,
                         val http2Port: String = "443",

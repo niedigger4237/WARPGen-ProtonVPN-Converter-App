@@ -114,7 +114,7 @@ class MasqueExporterTest {
     }
 
     @Test fun defaultSniIsMicrosoftCom() {
-        assertEquals("microsoft.com", MasqueExporter.Settings().sni)
+        assertEquals("www.microsoft.com", MasqueExporter.Settings().sni)
     }
 
     @Test fun sniIsPreservedInEveryExportFormatAndTransport() {
