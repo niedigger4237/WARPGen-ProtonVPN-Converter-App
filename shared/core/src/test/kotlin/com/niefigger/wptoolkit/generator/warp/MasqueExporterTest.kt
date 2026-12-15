@@ -113,6 +113,37 @@ class MasqueExporterTest {
         }
     }
 
+    @Test fun sniIsPreservedInEveryExportFormatAndTransport() {
+        for (format in MasqueExporter.availableFormats) {
+            for (http in MasqueExporter.allowedHttp(format)) {
+                for (sni in listOf(MasqueExporter.DEFAULT_SNI, "example.com", "consumer-masque.cloudflareclient.com")) {
+                    val output = MasqueExporter.render(account(), MasqueExporter.Settings(format, http, sni = sni))
+                    when (format) {
+                        MasqueExporter.Format.NF_CORE -> {
+                            val tls = JSONObject(output.text).getJSONObject("tls")
+                            assertEquals(sni, tls.getString("server_name"))
+                            assertFalse(tls.getBoolean("insecure"))
+                        }
+                        MasqueExporter.Format.MIHOMO -> assertTrue(output.text.contains("sni: \"$sni\""))
+                        MasqueExporter.Format.XRAY -> assertEquals(sni, JSONObject(output.text)
+                            .getJSONObject("streamSettings").getJSONObject("tlsSettings").getString("serverName"))
+                    }
+                    assertTrue(output.text.contains(keys.privateKeyDer))
+                    assertTrue(output.text.contains(peer.publicKeyDer))
+                }
+            }
+        }
+    }
+
+    @Test fun invalidSniIsRejectedBeforeRegistration() {
+        for (sni in listOf("", "https://example.com", "example.com:443", "192.0.2.1",
+            "example..com", "-example.com", "example.com\nfoo", "a".repeat(64) + ".com")) {
+            assertThrows(IllegalArgumentException::class.java) {
+                MasqueExporter.validate(MasqueExporter.Settings(sni = sni))
+            }
+        }
+    }
+
     @Test fun autoIsOnlyAvailableForNfCoreAndEndpointsAreValidated() {
         for (format in listOf(MasqueExporter.Format.MIHOMO, MasqueExporter.Format.XRAY)) {
             assertFalse(MasqueExporter.Http.AUTO in MasqueExporter.allowedHttp(format))

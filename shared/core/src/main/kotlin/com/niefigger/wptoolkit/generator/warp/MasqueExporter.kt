@@ -10,9 +10,11 @@ internal object MasqueExporter {
     // Pinned NF Core M5 Cloudflare.DefaultEndpointH2V4; editable because
     // live availability and the peer certificate are not guaranteed.
     const val DEFAULT_NF_H2_ADDRESS = "162.159.198.2"
+    const val DEFAULT_SNI = "www.cloudflare.com"
     data class Settings(val format: Format = Format.MIHOMO, val http: Http = Http.H3,
                         val http2Address: String = DEFAULT_NF_H2_ADDRESS,
-                        val http2Port: String = "443")
+                        val http2Port: String = "443",
+                        val sni: String = DEFAULT_SNI)
 
     val availableFormats = listOf(Format.NF_CORE, Format.MIHOMO, Format.XRAY)
 
@@ -21,6 +23,12 @@ internal object MasqueExporter {
 
     fun validate(settings: Settings) {
         require(settings.http in allowedHttp(settings.format)) { "Unsupported MASQUE transport for selected client" }
+        val labels = settings.sni.split('.')
+        require(settings.sni.length in 1..253 && labels.size >= 2 &&
+            labels.all { it.length in 1..63 && it.matches(Regex("[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?")) } &&
+            labels.last().any { it in 'a'..'z' || it in 'A'..'Z' }) {
+            "Invalid MASQUE TLS server name"
+        }
         if (settings.format == Format.NF_CORE && settings.http != Http.H3) {
             require(!settings.http2Address.contains('/')) { "Invalid HTTP/2 endpoint address" }
             val address = WarpAccountValidation.ipv4(settings.http2Address)
@@ -51,7 +59,7 @@ internal object MasqueExporter {
                     .put("address", if (h2) settings.http2Address else account.server)
                     .put("port", if (h2) settings.http2Port.toInt() else account.port)
                     .put("credentials", credentials)
-                    .put("tls", JSONObject().put("server_name", "consumer-masque.cloudflareclient.com")
+                    .put("tls", JSONObject().put("server_name", settings.sni)
                         .put("insecure", false))
                 if (auto) node.put("auto_http2", true)
                     .put("http2_address", settings.http2Address)
@@ -74,7 +82,7 @@ internal object MasqueExporter {
                     v6?.let { appendLine("    ipv6: ${q(it)}") }
                     appendLine("    mtu: 1280")
                     appendLine("    udp: true")
-                    appendLine("    sni: consumer-masque.cloudflareclient.com")
+                    appendLine("    sni: ${q(settings.sni)}")
                     appendLine("    network: ${if (settings.http == Http.H2) "h2" else "quic"}")
                 }
                 WarpConfExporter.Output("$label-mihomo.yaml", yaml, account.privateKeyDer)
@@ -86,7 +94,7 @@ internal object MasqueExporter {
                 val stream = JSONObject().put("method", "masque").put("security", "tls")
                     .put("masqueSettings", JSONObject().put("warp", warp))
                     .put("tlsSettings", JSONObject()
-                        .put("serverName", "consumer-masque.cloudflareclient.com")
+                        .put("serverName", settings.sni)
                         .put("alpn", JSONArray(listOf(http))))
                 val node = JSONObject().put("protocol", "masque").put("tag", label)
                     .put("settings", JSONObject().put("address", account.server).put("port", account.port))

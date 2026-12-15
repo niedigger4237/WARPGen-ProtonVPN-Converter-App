@@ -86,6 +86,11 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                 MasqueExporter.Http.H2 -> "HTTP/2 (TCP)"
                 MasqueExporter.Http.AUTO -> "Auto (HTTP/3 → HTTP/2)"
             } }
+            GeneratorField("TLS server name (SNI)", ms.sni, enabled) {
+                model.masqueSettings(ms.copy(sni = it))
+            }
+            Text("Used for the MASQUE TLS handshake. The registered peer public key is retained.",
+                style = MaterialTheme.typography.bodySmall)
             if (ms.format == MasqueExporter.Format.NF_CORE) {
                 if (ms.http != MasqueExporter.Http.H3) {
                     GeneratorField("HTTP/2 endpoint", ms.http2Address, enabled) {
