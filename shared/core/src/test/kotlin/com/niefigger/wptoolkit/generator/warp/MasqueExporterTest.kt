@@ -113,6 +113,10 @@ class MasqueExporterTest {
         }
     }
 
+    @Test fun defaultSniIsMicrosoftCom() {
+        assertEquals("microsoft.com", MasqueExporter.Settings().sni)
+    }
+
     @Test fun sniIsPreservedInEveryExportFormatAndTransport() {
         for (format in MasqueExporter.availableFormats) {
             for (http in MasqueExporter.allowedHttp(format)) {
