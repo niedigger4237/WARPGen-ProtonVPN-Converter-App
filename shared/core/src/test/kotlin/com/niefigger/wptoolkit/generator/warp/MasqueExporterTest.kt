@@ -1,6 +1,7 @@
 package com.niefigger.wptoolkit.generator.warp
 
 import org.json.JSONObject
+import java.io.File
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -53,6 +54,22 @@ class MasqueExporterTest {
             assertTrue(output.previewText().contains(peer.publicKeyDer))
             assertTrue(output.text.contains(keys.privateKeyDer))
             assertEquals(output.text, output.previewText(true))
+        }
+    }
+
+    @Test fun emitSyntheticFixturesForNativeParserChecks() {
+        // CI supplies a private temporary directory; normal unit tests never write exports.
+        val dir = System.getenv("WPTOOLKIT_MASQUE_FIXTURES")?.takeIf { it.isNotBlank() }
+            ?.let(::File) ?: return
+        check(dir.isDirectory || dir.mkdirs())
+        val fixture = MasqueAccount.validated(keys.privateKeyDer, peer.publicKeyDer,
+            "192.0.2.2", "2001:db8::2", "192.0.2.1", 443, "synthetic-device", "synthetic-token")
+        for (format in MasqueExporter.availableFormats) {
+            for (http in MasqueExporter.Http.entries) {
+                val output = MasqueExporter.render(fixture, MasqueExporter.Settings(format, http))
+                assertFalse(output.text.contains("synthetic-token"))
+                File(dir, output.fileName).writeText(output.text, Charsets.UTF_8)
+            }
         }
     }
 

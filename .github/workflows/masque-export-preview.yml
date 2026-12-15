@@ -1,0 +1,21 @@
+name: MASQUE audit Preview
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/warp-modern-registration]
+    paths: ['.github/workflows/masque-export-preview.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/packages.yml
+    with:
+      platform: all
+      validate_masque: true
+    secrets:
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+      ALIAS_PASS: ${{ secrets.ALIAS_PASS }}

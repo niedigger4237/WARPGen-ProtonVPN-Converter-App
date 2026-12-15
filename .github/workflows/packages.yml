@@ -12,6 +12,9 @@ on:
       version:
         type: string
         default: ''
+      validate_masque:
+        type: boolean
+        default: false
     secrets:
       KEYSTORE_BASE64:
         required: false
@@ -95,7 +98,12 @@ jobs:
       - name: Test native lifecycle
         run: bash android/app/src/test/native/run_warp_dpi_lifecycle.sh
       - name: Run unit tests and build APK
+        env:
+          WPTOOLKIT_MASQUE_FIXTURES: ${{ inputs.validate_masque && format('{0}/masque-fixtures', runner.temp) || '' }}
         run: python3 tools/gradle_ci.py android
+      - name: Validate generated MASQUE with native client parsers
+        if: ${{ inputs.validate_masque }}
+        run: python3 tools/check_masque_exports.py "$RUNNER_TEMP/masque-fixtures"
       - name: Report APK size
         run: |
           python3 -m unittest discover -s tools -p test_package_sizes.py
