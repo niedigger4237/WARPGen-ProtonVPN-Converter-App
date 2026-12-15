@@ -8,6 +8,14 @@ import kotlin.coroutines.resumeWithException
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.ConnectionPool
+import okhttp3.Call
+import okhttp3.EventListener
+import okhttp3.Handshake
+import java.io.IOException
+import java.io.EOFException
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -66,25 +74,7 @@ object WarpApi {
                     val client = client(connection)
                     val account = try {
                         if (connection == Connection.Direct) {
-                            // Read-only preflight chooses a host before any account is created.
-                            val probeClient = client.newBuilder()
-                                .connectTimeout(5, TimeUnit.SECONDS)
-                                .readTimeout(5, TimeUnit.SECONDS)
-                                .callTimeout(10, TimeUnit.SECONDS)
-                                .build()
-                            val host = WarpApiHosts.select(calls::checkCancelled, WarpRateLimit.shared::check) { candidate ->
-                                calls.execute(probeClient.newCall(buildModernRequest(candidate, "GET", "reg", null, null))) { response ->
-                                    checkRateLimit(response)
-                                    check(DpiProbe.acceptableStatus(response.code)) {
-                                        "Cloudflare API preflight HTTP ${response.code}"
-                                    }
-                                }
-                            }
-                            WarpRegistration.registerModern { method, endpoint, body, token ->
-                                WarpRequestPolicy.execute(method, calls::checkCancelled, WarpRateLimit.shared::check) {
-                                    calls.execute(client.newCall(buildModernRequest(host, method, endpoint, body, token)), ::readResponse)
-                                }
-                            }
+                            registerDirectModern(client, calls)
                         } else {
                             // Keep existing explicit proxy and native DPI paths unchanged.
                             WarpRegistration.register { method, endpoint, body, token ->
@@ -102,6 +92,61 @@ object WarpApi {
                 }
             }
         }
+
+    private fun registerDirectModern(client: OkHttpClient, calls: RegistrationCalls): WarpRegistration.Account {
+        val route = WarpApiHosts.selectRoute(calls::checkCancelled, WarpRateLimit.shared::check,
+            { host -> probeModern(client, calls, host) },
+            { host -> withTlsRelay(client) { relayClient -> probeModern(relayClient, calls, host) } })
+
+        fun registerUsing(selected: OkHttpClient): WarpRegistration.Account =
+            WarpRegistration.registerModern { method, endpoint, body, token ->
+                WarpRequestPolicy.execute(method, calls::checkCancelled, WarpRateLimit.shared::check) {
+                    calls.execute(selected.newCall(buildModernRequest(route.host, method, endpoint, body, token)), ::readResponse)
+                }
+            }
+        // The selected host and transport are pinned before POST. No fallthrough after it.
+        return if (route.split) withTlsRelay(client, ::registerUsing) else registerUsing(client)
+    }
+
+    private fun <T> withTlsRelay(client: OkHttpClient, operation: (OkHttpClient) -> T): T =
+        WarpTlsRelayFactory().use { factory ->
+            val relayClient = client.newBuilder().socketFactory(factory).connectionPool(ConnectionPool()).build()
+            try {
+                operation(relayClient)
+            } finally {
+                relayClient.connectionPool.evictAll()
+            }
+        }
+
+    private fun probeModern(client: OkHttpClient, calls: RegistrationCalls, host: String) {
+        val negotiating = AtomicBoolean(false)
+        val probeClient = client.newBuilder()
+            .connectionPool(ConnectionPool())
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .callTimeout(10, TimeUnit.SECONDS)
+            .eventListener(object : EventListener() {
+                override fun secureConnectStart(call: Call) { negotiating.set(true) }
+                override fun secureConnectEnd(call: Call, handshake: Handshake?) { negotiating.set(false) }
+            })
+            .build()
+        try {
+            calls.execute(probeClient.newCall(buildModernRequest(host, "GET", "reg", null, null))) { response ->
+                checkRateLimit(response)
+                check(DpiProbe.acceptableStatus(response.code)) {
+                    "Cloudflare API preflight HTTP ${response.code}"
+                }
+            }
+        } catch (e: IOException) {
+            calls.checkCancelled()
+            // Do not classify certificate failures or generic SSL failures as network filtering.
+            if (negotiating.get() && (e is SocketTimeoutException || e is SocketException || e is EOFException))
+                throw WarpApiHosts.TlsProbeFailure(e)
+            throw e
+        } finally {
+            probeClient.connectionPool.evictAll()
+        }
+    }
 
     private fun client(connection: Connection): OkHttpClient {
         val proxy = when (connection) {

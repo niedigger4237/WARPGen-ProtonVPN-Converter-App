@@ -47,6 +47,32 @@ class WarpApiHostsTest {
         assertEquals(1, attempts)
     }
 
+    @Test fun splitRoundRunsOnlyAfterBothPlainHostsFailAndOnlyForTlsFailures() {
+        val events = mutableListOf<String>()
+        val route = WarpApiHosts.selectRoute({}, {}, { host ->
+            events += "plain:$host"
+            if (host == WarpApiHosts.ordered.first())
+                throw WarpApiHosts.TlsProbeFailure(SocketTimeoutException())
+            throw SocketTimeoutException()
+        }, { host -> events += "split:$host" })
+        assertEquals(WarpApiHosts.Route(WarpApiHosts.ordered.first(), true), route)
+        assertEquals(listOf("plain:${WarpApiHosts.ordered[0]}", "plain:${WarpApiHosts.ordered[1]}",
+            "split:${WarpApiHosts.ordered[0]}"), events)
+    }
+
+    @Test fun plainSuccessAndHttpErrorsNeverEnterSplitRound() {
+        val route = WarpApiHosts.selectRoute({}, {}, { host ->
+            if (host == WarpApiHosts.ordered.first())
+                throw WarpApiHosts.TlsProbeFailure(SocketTimeoutException())
+        }, { fail("Unexpected split") })
+        assertFalse(route.split)
+        assertEquals(WarpApiHosts.ordered[1], route.host)
+        assertThrows(IllegalStateException::class.java) {
+            WarpApiHosts.selectRoute({}, {}, { throw IllegalStateException("HTTP 429") },
+                { fail("Unexpected split") })
+        }
+    }
+
     @Test fun modernRequestUsesAllowedHostAndOneShotPost() {
         for (host in WarpApiHosts.ordered) {
             val request = WarpApi.buildModernRequest(host, "POST", "reg", org.json.JSONObject(), null)

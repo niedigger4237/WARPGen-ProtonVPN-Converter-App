@@ -8,25 +8,42 @@ import javax.net.ssl.SSLPeerUnverifiedException
 internal object WarpApiHosts {
     val ordered = listOf("api.devices.cloudflare.com", "api.cloudflareclient.com")
 
+    data class Route(val host: String, val split: Boolean)
+
+    /** An IO failure during TLS negotiation, not an HTTP or certificate error. */
+    class TlsProbeFailure(cause: IOException) : IOException("WARP TLS preflight failed", cause)
+
     fun select(checkCancelled: () -> Unit, checkRateLimit: () -> Unit,
-               probe: (String) -> Unit): String {
+               probe: (String) -> Unit): String =
+        selectRoute(checkCancelled, checkRateLimit, probe, null).host
+
+    fun selectRoute(checkCancelled: () -> Unit, checkRateLimit: () -> Unit,
+                    probe: (String) -> Unit, splitProbe: ((String) -> Unit)?): Route {
+        val tlsFailed = mutableListOf<String>()
         var lastFailure: IOException? = null
-        for (host in ordered) {
+
+        fun attempt(host: String, split: Boolean, action: (String) -> Unit): Route? {
             checkCancelled()
             checkRateLimit()
             try {
-                probe(host)
+                action(host)
                 checkCancelled()
                 checkRateLimit()
-                return host
+                return Route(host, split)
             } catch (e: IOException) {
                 checkCancelled()
                 checkRateLimit()
-                // Certificate and peer verification errors must remain terminal.
                 if (e is SSLHandshakeException || e is SSLPeerUnverifiedException) throw e
+                if (!split && e is TlsProbeFailure) tlsFailed.add(host)
                 lastFailure = e
+                return null
             }
+        }
+        for (host in ordered) attempt(host, false, probe)?.let { return it }
+        if (splitProbe != null) {
+            for (host in tlsFailed) attempt(host, true, splitProbe)?.let { return it }
         }
         throw IOException("No WARP API host is reachable", lastFailure)
     }
+
 }
