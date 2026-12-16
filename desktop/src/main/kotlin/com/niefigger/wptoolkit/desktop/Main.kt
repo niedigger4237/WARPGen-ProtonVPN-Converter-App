@@ -131,9 +131,9 @@ private fun launchApplication() = application {
                                     Box(Modifier.widthIn(max = 960.dp).fillMaxSize()) {
                                         stateHolder.SaveableStateProvider(tab) {
                                             if (tab == 0) WarpScreen(model, files::copy, { files.save(listOf(it.fileName to it.text)) }, files::copy, dpiSettings = { dismiss -> WindowsDpiSettingsDialog(dpiSettings, dismiss) }, externalEditActions = !compact)
-                                            else ProtonScreen(presets, proton, files::pick, files::copy,
+                                            else ProtonScreen(presets, proton, { files.pick() }, files::copy,
                                                 { outputs -> files.save(outputs.map { it.fileName to it.text }) }, files::copy,
-                                                externalEditActions = !compact)
+                                                externalEditActions = !compact, onPickCatalog = { files.pick(true) })
                                         }
                                     }
                                 }

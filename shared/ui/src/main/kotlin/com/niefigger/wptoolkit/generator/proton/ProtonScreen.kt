@@ -39,7 +39,8 @@ internal fun ProtonScreen(
     onCopy: (String) -> Unit,
     onSave: (List<Conf.Output>) -> Unit,
     onImport: (String) -> Unit,
-    externalEditActions: Boolean = false
+    externalEditActions: Boolean = false,
+    onPickCatalog: () -> Unit = {}
 ) {
     var paste by remember { mutableStateOf(false) }
     var domainDialog by remember { mutableStateOf(false) }
@@ -56,7 +57,7 @@ internal fun ProtonScreen(
     val batch = state.result
     val reset = state::requestReset
     if (batch != null && batch.outputs.isNotEmpty()) {
-        ProtonResults(batch, s.format, onCopy, onSave, onImport, state::editConfiguration, reset)
+        ProtonResults(batch, s.format, state.nativeTransport != null, onCopy, onSave, onImport, state::editConfiguration, reset)
     } else {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -74,6 +75,33 @@ internal fun ProtonScreen(
                 }
             }
         }
+        GeneratorCard("Native NF Core", Icons.Filled.Dns) {
+            GeneratorToggle("Native Proton export", state.nativeTransport != null, !busy) {
+                state.selectNativeTransport(if (it) ProtonEndpointCatalog.Transport.UDP else null)
+            }
+            if (state.nativeTransport != null) {
+                FilledTonalButton(onClick = onPickCatalog, enabled = !busy) {
+                    Text("Select catalog JSON")
+                }
+                Text("Catalog records: ${state.catalog.size}", style = MaterialTheme.typography.bodySmall)
+                if (state.catalog.isNotEmpty()) TextButton(onClick = state::clearCatalog, enabled = !busy) {
+                    Text("Remove")
+                }
+                GeneratorChoice("Transport", ProtonEndpointCatalog.Transport.values().toList(),
+                    state.nativeTransport ?: ProtonEndpointCatalog.Transport.UDP, !busy, state::selectNativeTransport, Icons.Filled.Dns) {
+                    when (it) {
+                        ProtonEndpointCatalog.Transport.UDP -> "WireGuard UDP"
+                        ProtonEndpointCatalog.Transport.TCP -> "Proton TCP"
+                        ProtonEndpointCatalog.Transport.STEALTH -> "Proton Stealth"
+                    }
+                }
+                OutlinedTextField(state.nativePort, state::changeNativePort, Modifier.fillMaxWidth(),
+                    enabled = !busy, singleLine = true, label = { Text("Port (optional if catalog has one)") })
+                Text("Select one .conf and a decoded catalog JSON. Choose a port if the catalog does not specify a single port. DNS is exported in a config fragment.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (state.nativeTransport == null) {
         GeneratorChoice("Config Format", Conf.Format.entries, s.format, !busy, { change(presets.selectFormat(s, it)) }, Icons.Filled.Description) {
                 when (it) {
                     Conf.Format.AWG -> "AmneziaWG (.conf)"
@@ -159,6 +187,7 @@ internal fun ProtonScreen(
                 }
             }
         }
+        }
         if (!externalEditActions) {
             if (busy) {
                 OutlinedButton(onClick = state::cancelWork, enabled = !state.resetRequested,
@@ -219,6 +248,7 @@ internal fun ProtonScreen(
 private fun ProtonResults(
     batch: ProtonStructuredExporter.Batch,
     format: Conf.Format,
+    native: Boolean,
     onCopy: (String) -> Unit,
     onSave: (List<Conf.Output>) -> Unit,
     onImport: (String) -> Unit,
@@ -262,7 +292,7 @@ private fun ProtonResults(
                 GeneratorActions {
                     FilledTonalButton(onClick = { onCopy(output.text) }) { Icon(Icons.Filled.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Copy") }
                     FilledTonalButton(onClick = { onSave(listOf(output)) }) { Icon(Icons.Filled.FileDownload, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Save") }
-                    if (format == Conf.Format.AWG || format == Conf.Format.WIRESOCK)
+                    if (!native && (format == Conf.Format.AWG || format == Conf.Format.WIRESOCK))
                         FilledTonalButton(onClick = { onImport(output.text) }) { Icon(Icons.AutoMirrored.Filled.Input, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Share") }
                 }
             }

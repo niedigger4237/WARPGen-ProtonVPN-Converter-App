@@ -25,6 +25,47 @@ internal class ProtonScreenState(
             }
         }
 ) {
+    var catalog by mutableStateOf<List<ProtonEndpointCatalog.Record>>(emptyList())
+        private set
+    var nativeTransport by mutableStateOf<ProtonEndpointCatalog.Transport?>(null)
+        private set
+    var nativePort by mutableStateOf("")
+        private set
+    private var catalogImportToken: Long? = null
+
+    fun selectNativeTransport(value: ProtonEndpointCatalog.Transport?) {
+        if (busy || resetRequested || nativeTransport == value) return
+        nativeTransport = value
+        nativePort = ""
+        previousResult = null; previousOptions = null
+        invalidate()
+    }
+
+    fun changeNativePort(value: String) {
+        if (busy || resetRequested || value.length > 5 || value.any { it !in '0'..'9' }) return
+        nativePort = value
+        previousResult = null; previousOptions = null
+        invalidate()
+    }
+
+    fun clearCatalog() {
+        if (busy || resetRequested) return
+        catalog = emptyList()
+        previousResult = null; previousOptions = null
+        invalidate()
+    }
+
+    fun isCatalogImport(token: Long) = isImportCurrent(token) && catalogImportToken == token
+
+    fun publishCatalog(token: Long, records: List<ProtonEndpointCatalog.Record>): Boolean {
+        if (!isCatalogImport(token)) return false
+        finishImport(token)
+        catalog = records.toList()
+        previousResult = null; previousOptions = null
+        invalidate()
+        return true
+    }
+
     var options by mutableStateOf(initial)
         private set
     var sources by mutableStateOf<List<ProtonParser.Source>>(emptyList())
@@ -43,11 +84,13 @@ internal class ProtonScreenState(
     val importing: Boolean get() = importToken != null
     val busy: Boolean get() = operationBusy || importing
     val canReset: Boolean get() = !operationBusy && !resetRequested &&
-        (importing || sources.isNotEmpty() || result != null || error != null)
+        (importing || sources.isNotEmpty() || result != null || error != null || catalog.isNotEmpty() || nativeTransport != null)
     var resetRequested by mutableStateOf(false)
         private set
     val isEditing: Boolean get() = result?.outputs.isNullOrEmpty()
-    val canConvert: Boolean get() = isEditing && !busy && !resetRequested && sources.isNotEmpty()
+    val canConvert: Boolean get() = isEditing && !busy && !resetRequested && sources.isNotEmpty() &&
+        (nativeTransport == null || (catalog.isNotEmpty() && sources.size == 1 &&
+            (nativePort.isBlank() || nativePort.toIntOrNull() in 1..65535)))
     private var operation: Job? = null
     private var operationId = 0L
 
@@ -79,10 +122,11 @@ internal class ProtonScreenState(
     }
 
     /** Allocate a unique token before opening a native picker, not after reading. */
-    fun beginImport(): Long? {
+    fun beginImport(catalogMode: Boolean = false): Long? {
         if (busy || resetRequested || !isEditing) return null
         val token = ++sourceRevision
         importToken = token
+        catalogImportToken = token.takeIf { catalogMode }
         return token
     }
 
@@ -104,12 +148,15 @@ internal class ProtonScreenState(
     }
 
     fun finishImport(token: Long) {
-        if (importToken == token) importToken = null
+        if (importToken == token) {
+            importToken = null
+            catalogImportToken = null
+        }
     }
 
     /** Ignore stale native picker/read callbacks, including after cancellation. */
     fun publishImport(token: Long, next: List<ProtonParser.Source>): Boolean {
-        if (!isImportCurrent(token)) return false
+        if (!isImportCurrent(token) || isCatalogImport(token)) return false
         finishImport(token)
         if (next.isNotEmpty()) updateSources(next)
         return true
@@ -118,6 +165,7 @@ internal class ProtonScreenState(
     fun cancelImport() {
         if (importing) {
             importToken = null
+            catalogImportToken = null
             sourceRevision++
             val activeRead = importRead
             importRead = null
@@ -129,8 +177,8 @@ internal class ProtonScreenState(
     fun editConfiguration() {
         if (busy || resetRequested) return
         val completed = result?.takeIf { it.outputs.isNotEmpty() } ?: return
-        previousResult = completed
-        previousOptions = options
+        previousResult = completed.takeIf { nativeTransport == null }
+        previousOptions = options.takeIf { nativeTransport == null }
         options = completed.editorOptions ?: options
         advanced = true
         invalidate()
@@ -163,6 +211,9 @@ internal class ProtonScreenState(
         resetRequested = false
         sourceRevision++
         sources = emptyList()
+        catalog = emptyList()
+        nativeTransport = null
+        nativePort = ""
         previousResult = null
         previousOptions = null
         invalidate()
@@ -203,10 +254,19 @@ internal class ProtonScreenState(
         if (!canConvert) return
         val snapshot = options
         val input = sources
+        val transport = nativeTransport
+        val records = catalog
+        val port = nativePort.toIntOrNull()
         val expected = beginConversion()
         launchOperation(scope) { id ->
             try {
-                val converted = convertBatch(input, snapshot)
+                val converted = if (transport == null) convertBatch(input, snapshot) else
+                    withContext(Dispatchers.Default) {
+                        val config = ProtonParser.parse(input.single())
+                        val output = ProtonNativeExporter.export(config, records, transport, selectedPort = port)
+                        ProtonStructuredExporter.Batch(
+                            listOf(ProtonConfExporter.Output("proton-native.json", output.configFragment())), emptyList())
+                    }
                 currentCoroutineContext().ensureActive()
                 if (id == operationId) publish(expected, converted)
             } catch (e: CancellationException) { throw e }

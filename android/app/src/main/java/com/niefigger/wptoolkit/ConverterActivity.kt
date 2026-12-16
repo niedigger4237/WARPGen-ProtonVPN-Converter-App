@@ -92,12 +92,12 @@ class ConverterActivity : ComponentActivity() {
     private fun share(text: String) {
         startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share configuration"))
     }
-    private fun pickSources() {
+    private fun pickSources(catalogMode: Boolean = false) {
         if (files.importing || files.pendingImportRevision != null) {
             notify("Previous file operation is still finishing")
             return
         }
-        val token = proton.beginImport() ?: return
+        val token = proton.beginImport(catalogMode) ?: return
         files.pendingImportRevision = token
         try {
             pick.launch(arrayOf("*/*"))
@@ -117,6 +117,20 @@ class ConverterActivity : ComponentActivity() {
             files.importing = true
             lifecycleScope.launch {
                 try {
+                    if (proton.isCatalogImport(revision)) {
+                        try {
+                            require(uris.size == 1)
+                            val records = proton.readImport(revision) {
+                                withContext(Dispatchers.IO) {
+                                    val text = requireNotNull(contentResolver.openInputStream(uris.single())).use { ProtonImport.readCatalog(it) }
+                                    com.niefigger.wptoolkit.generator.proton.ProtonEndpointCatalog.parse(text).also { require(it.isNotEmpty()) }
+                                }
+                            } ?: return@launch
+                            if (proton.publishCatalog(revision, records)) { notify("Catalog records: ${records.size}") }
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { if (proton.isCatalogImport(revision)) { notify("Invalid Proton catalog JSON") } }
+                        return@launch
+                    }
                     val loaded = proton.readImport(revision) {
                         withContext(Dispatchers.IO) {
                             var remaining = ProtonImport.MAX_BATCH_BYTES
@@ -254,7 +268,7 @@ class ConverterActivity : ComponentActivity() {
                                         Column(Modifier.fillMaxSize()) {
                                             Box(Modifier.weight(1f).fillMaxWidth()) {
                                                 ProtonScreen(presets, proton,
-                                                    onPick = ::pickSources, onCopy = ::copy,
+                                                    onPick = { pickSources() }, onPickCatalog = { pickSources(true) }, onCopy = ::copy,
                                                     onSave = { outputs -> saveOutputs(outputs.map { it.fileName to it.text }) },
                                                     onImport = ::share, externalEditActions = true)
                                             }

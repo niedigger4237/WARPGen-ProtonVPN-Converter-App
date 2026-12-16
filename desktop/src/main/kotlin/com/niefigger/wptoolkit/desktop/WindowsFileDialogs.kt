@@ -133,9 +133,10 @@ internal object WindowsFileDialogs {
         if (show(dialog, owner)) selected(dialog) else null
     }
 
-    fun open(owner: Pointer): List<File> = withDialog(false) { dialog ->
-        configure(dialog, "Open WireGuard configurations", ALLOW_MULTISELECT or FILE_MUST_EXIST)
-        filter(dialog, "WireGuard configurations (*.conf)", "*.conf")
+    fun open(owner: Pointer, catalog: Boolean = false): List<File> = withDialog(false) { dialog ->
+        configure(dialog, if (catalog) "Open Proton catalog" else "Open WireGuard configurations", (if (catalog) 0 else ALLOW_MULTISELECT) or FILE_MUST_EXIST)
+        if (catalog) filter(dialog, "Proton catalog (*.json)", "*.json")
+        else filter(dialog, "WireGuard configurations (*.conf)", "*.conf")
         if (!show(dialog, owner)) return@withDialog emptyList()
         val ref = PointerByReference()
         dialog.call(Dialog.GET_RESULTS, "Get selected items", ref)
