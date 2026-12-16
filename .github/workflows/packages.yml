@@ -130,6 +130,8 @@ jobs:
           cp tools/nf-probe/shared/*.go "$src/nfprobe/"
           mkdir -p "$src/nfprobelite"
           cp tools/nf-probe/lite/*.go "$src/nfprobelite/"
+          mkdir -p "$src/nfprobeliteapi"
+          cp tools/nf-probe/lite-api/*.go "$src/nfprobeliteapi/"
           cp tools/nf-probe/core-overlay/nf_probe_lite_ready.go "$src/transport/wireguard/"
           cp "$src/LICENSE" "$RUNNER_TEMP/nf-probe-assets/generator/licenses/nf-core-LICENSE.txt"
           cp tools/nf-probe/README.md "$RUNNER_TEMP/nf-probe-assets/generator/licenses/nf-core-probe-README.md"
@@ -163,8 +165,25 @@ jobs:
           done
           unzip -p "$RUNNER_TEMP/nf-probe.aar" classes.jar > "$RUNNER_TEMP/nf-probe-classes.jar"
           jar tf "$RUNNER_TEMP/nf-probe-classes.jar" | grep -Fx 'com/niefigger/wptoolkit/nativecore/nfprobe/Nfprobe.class'
+          go list -mod=readonly -deps -tags "$lite_tags" ./nfprobeliteapi > "$RUNNER_TEMP/nf-probe-lite-deps.txt"
+          if grep -Fx 'github.com/sagernet/sing-box' "$RUNNER_TEMP/nf-probe-lite-deps.txt"; then echo 'Unexpected Box in Lite'; exit 1; fi
+          gomobile bind -target=android/arm64,android/arm,android/amd64 -androidapi=23 \
+            -javapkg=com.niefigger.wptoolkit.nativecore -tags "$lite_tags" \
+            -ldflags "$(cat release/LDFLAGS) -s -w" -o "$RUNNER_TEMP/nf-probe-lite.aar" ./nfprobeliteapi
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            unzip -p "$RUNNER_TEMP/nf-probe-lite.aar" "jni/$abi/libgojni.so" > "$RUNNER_TEMP/nf-probe-lite-$abi.so"
+            test -s "$RUNNER_TEMP/nf-probe-lite-$abi.so"
+            printf 'NF Probe Lite %s bytes: ' "$abi"
+            wc -c < "$RUNNER_TEMP/nf-probe-lite-$abi.so"
+          done
           echo "WPTOOLKIT_NF_PROBE_AAR=$RUNNER_TEMP/nf-probe.aar" >> "$GITHUB_ENV"
           echo "WPTOOLKIT_NF_PROBE_ASSETS=$RUNNER_TEMP/nf-probe-assets" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v6
+        if: ${{ inputs.validate_masque }}
+        with:
+          name: NF-probe-lite-android-experimental
+          path: ${{ runner.temp }}/nf-probe-lite.aar
+          if-no-files-found: error
       - name: Run unit tests and build APK
         env:
           WPTOOLKIT_MASQUE_FIXTURES: ${{ inputs.validate_masque && format('{0}/masque-fixtures', runner.temp) || '' }}
@@ -316,6 +335,9 @@ jobs:
           Copy-Item tools/nf-probe/shared/*.go "$src/nfprobe/"
           New-Item -ItemType Directory -Path "$src/nfprobelite" -Force | Out-Null
           Copy-Item tools/nf-probe/lite/*.go "$src/nfprobelite/"
+          New-Item -ItemType Directory -Path "$src/nfprobeliteapi","$src/cmd/wp-nf-probe-lite" -Force | Out-Null
+          Copy-Item tools/nf-probe/lite-api/*.go "$src/nfprobeliteapi/"
+          Copy-Item tools/nf-probe/lite-cli/*.go "$src/cmd/wp-nf-probe-lite/"
           Copy-Item tools/nf-probe/core-overlay/nf_probe_lite_ready.go "$src/transport/wireguard/"
           Push-Location $src
           $tags = 'with_gvisor,with_quic,with_wireguard,with_utls,badlinkname,tfogo_checklinkname0,with_masque'
@@ -342,12 +364,26 @@ jobs:
           $releaseFlags = (Get-Content release/LDFLAGS -Raw).Trim() + ' -s -w'
           go build -mod=readonly -trimpath -tags $tags -ldflags $releaseFlags -o $out ./cmd/wp-nf-probe
           if ($LASTEXITCODE -ne 0) { throw 'NF Core probe build failed' }
+          $liteDeps = @(go list -mod=readonly -deps -tags $liteTags ./cmd/wp-nf-probe-lite)
+          if ($LASTEXITCODE -ne 0 -or $liteDeps -contains 'github.com/sagernet/sing-box') { throw 'Lite dependency check failed' }
+          $liteOut = Join-Path $env:RUNNER_TEMP 'nf-probe-lite.exe'
+          go build -mod=readonly -trimpath -tags $liteTags -ldflags $releaseFlags -o $liteOut ./cmd/wp-nf-probe-lite
+          if ($LASTEXITCODE -ne 0) { throw 'Lite build failed' }
+          Write-Host ('NF Probe Lite executable bytes: ' + (Get-Item $liteOut).Length)
+          $liteVersion = & $liteOut --self-test
+          if ($LASTEXITCODE -ne 0 -or $liteVersion -ne 'WP_NF_PROBE_V1') { throw 'Lite protocol mismatch' }
           Pop-Location
           Write-Host ('NF probe executable bytes: ' + (Get-Item $out).Length)
           $version = & $out --self-test
           if ($LASTEXITCODE -ne 0 -or $version -ne 'WP_NF_PROBE_V1') { throw 'NF Core probe protocol mismatch' }
           "WPTOOLKIT_NF_PROBE=$out" >> $env:GITHUB_ENV
           "WPTOOLKIT_NF_PROBE_LICENSE=$license" >> $env:GITHUB_ENV
+      - uses: actions/upload-artifact@v6
+        if: ${{ inputs.validate_masque }}
+        with:
+          name: NF-probe-lite-windows-experimental
+          path: ${{ runner.temp }}/nf-probe-lite.exe
+          if-no-files-found: error
       - name: Compile and package portable Compose Desktop
         shell: pwsh
         env:

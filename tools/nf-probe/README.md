@@ -107,3 +107,6 @@ is released. Both CI hosts repeat nested and delayed-event tests 20 times,
 in addition to the usual suite; nested DNS latency is recorded without keys
 or packet contents. DNS timeout is unchanged. The shipping probe builds without
 the nf_probe_lite tag; no change to production Box or pinned NF Core source.
+
+## S9.4e.3 / S9.4f: standalone candidate build
+Run 49905975795 passed 23 repetitions per nested mode and delayed EventUp on each host. The candidate reads a strict numeric-endpoint subset of the current probe JSON (one WARP or two-hop plain WireGuard exit), maps existing AWG options, decodes static MASQUE keys, and performs HTTPS 204 through the selected exit and tunnel DNS. Unknown fields and unsupported profiles are rejected. Separate experimental AAR and EXE are built and measured; neither replaces the production probe. No live provider, Android trust-store parity, hostname peer resolution or actual application integration is claimed. The candidate uses numeric OS sockets for the outer hop and IPv4-first DNS rather than full Box network strategy. CI verifies build and dependency exclusion; further config and HTTPS integration tests are required before switching.
