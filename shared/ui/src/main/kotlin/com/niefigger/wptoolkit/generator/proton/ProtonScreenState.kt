@@ -89,7 +89,7 @@ internal class ProtonScreenState(
         private set
     val isEditing: Boolean get() = result?.outputs.isNullOrEmpty()
     val canConvert: Boolean get() = isEditing && !busy && !resetRequested && sources.isNotEmpty() &&
-        (nativeTransport == null || (catalog.isNotEmpty() && sources.size == 1 &&
+        (nativeTransport == null || (catalog.isNotEmpty() && sources.size <= ProtonImport.MAX_FILES &&
             (nativePort.isBlank() || nativePort.toIntOrNull()?.let { it in 1..65535 } == true)))
     private var operation: Job? = null
     private var operationId = 0L
@@ -262,10 +262,8 @@ internal class ProtonScreenState(
             try {
                 val converted = if (transport == null) convertBatch(input, snapshot) else
                     withContext(Dispatchers.Default) {
-                        val config = ProtonParser.parse(input.single())
-                        val output = ProtonNativeExporter.export(config, records, transport, selectedPort = port)
-                        ProtonStructuredExporter.Batch(
-                            listOf(ProtonConfExporter.Output("proton-native.json", output.configFragment())), emptyList())
+                        val context = currentCoroutineContext()
+                        ProtonNativeExporter.convert(input, records, transport, port) { context.ensureActive() }
                     }
                 currentCoroutineContext().ensureActive()
                 if (id == operationId) publish(expected, converted)

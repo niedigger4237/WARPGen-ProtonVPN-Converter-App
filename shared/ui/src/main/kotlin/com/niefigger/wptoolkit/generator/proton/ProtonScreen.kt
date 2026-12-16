@@ -97,7 +97,7 @@ internal fun ProtonScreen(
                 }
                 OutlinedTextField(state.nativePort, state::changeNativePort, Modifier.fillMaxWidth(),
                     enabled = !busy, singleLine = true, label = { Text("Port (optional if catalog has one)") })
-                Text("Select one .conf and a decoded catalog JSON. Choose a port if the catalog does not specify a single port. DNS is exported in a config fragment.",
+                Text("Select .conf files and a decoded catalog JSON. Choose a port if the catalog does not specify a single port. DNS is exported in a config fragment.",
                     style = MaterialTheme.typography.bodySmall)
             }
         }
