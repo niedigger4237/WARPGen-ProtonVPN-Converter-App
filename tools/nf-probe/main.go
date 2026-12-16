@@ -18,6 +18,6 @@ func main() {
     if err != nil || len(raw) > 262144 { os.Exit(2) }
     defer clear(raw)
     ms, err := nfprobe.NewSession().Run(string(raw))
-    if err != nil { os.Exit(1) }
+    if err != nil { fmt.Printf("WP_NF_PROBE_V1 ERR %s\n", err.Error()); os.Exit(1) }
     fmt.Printf("WP_NF_PROBE_V1 %d\n", ms)
 }

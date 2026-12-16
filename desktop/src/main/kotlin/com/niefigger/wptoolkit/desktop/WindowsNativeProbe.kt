@@ -1,5 +1,6 @@
 package com.niefigger.wptoolkit.desktop
 
+import com.niefigger.wptoolkit.generator.proton.ProtonDiagnostics
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -46,13 +47,16 @@ internal class WindowsNativeProbe(private val executable: Path) {
                     }
                     try {
                         process.outputStream.use { it.write(bytes) }
-                        check(process.waitFor(35, TimeUnit.SECONDS) && process.exitValue() == 0) {
-                            "Native probe failed"
-                        }
+                        if (!process.waitFor(35, TimeUnit.SECONDS)) throw ProtonDiagnostics.NativeFailure(ProtonDiagnostics.Code.TIMEOUT)
                         val response = process.inputStream.use { it.readNBytes(65) }
                         ensureActive()
                         check(response.size <= 64)
-                        parseResponse(response.toString(Charsets.US_ASCII))
+                        val text = response.toString(Charsets.US_ASCII)
+                        if (process.exitValue() != 0) {
+                            val code = Regex("WP_NF_PROBE_V1 ERR ([A-Z_]+)\\r?\\n").matchEntire(text)?.groupValues?.get(1)
+                            throw ProtonDiagnostics.NativeFailure(if (code == null) ProtonDiagnostics.Code.PROCESS_FAILURE else ProtonDiagnostics.nativeCode(code))
+                        }
+                        parseResponse(text)
                     } finally {
                         watchdog.cancel()
                         if (process.isAlive) process.destroyForcibly()

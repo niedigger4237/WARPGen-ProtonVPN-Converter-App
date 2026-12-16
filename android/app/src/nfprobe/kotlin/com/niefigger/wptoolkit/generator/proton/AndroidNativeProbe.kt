@@ -32,7 +32,9 @@ internal object AndroidNativeProbe {
                 finally { session.cancel() }
             }
             try {
-                val ms = withContext(Dispatchers.IO) { session.run(config) }
+                val ms = try { withContext(Dispatchers.IO) { session.run(config) } }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { throw ProtonDiagnostics.NativeFailure(ProtonDiagnostics.nativeCode(e.message)) }
                 ensureActive()
                 require(ms in 1L..30000L)
                 ms.toInt()

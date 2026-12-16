@@ -7,6 +7,9 @@ import (
     "encoding/json"
     "errors"
     "net/http"
+    "net"
+    "crypto/tls"
+    "crypto/x509"
     "time"
     "sync"
 
@@ -74,30 +77,45 @@ func validate(raw []byte) error {
 }
 
 func probe(parent context.Context, raw []byte) (int64, error) {
-    if err := validate(raw); err != nil { return 0, err }
+    if err := validate(raw); err != nil { return 0, errors.New("INVALID_CONFIG") }
     ctx, cancel := context.WithTimeout(probeContext(parent), 25*time.Second)
     defer cancel()
     var options option.Options
-    if err := options.UnmarshalJSONContext(ctx, raw); err != nil { return 0, err }
+    if err := options.UnmarshalJSONContext(ctx, raw); err != nil { return 0, errors.New("INVALID_CONFIG") }
     instance, err := box.New(box.Options{Context: ctx, Options: options})
-    if err != nil { return 0, err }
+    if err != nil { return 0, errors.New("CORE_CREATE") }
     defer func() { cancel(); _ = instance.Close() }()
-    if err = instance.Start(); err != nil { return 0, err }
+    if err = instance.Start(); err != nil { return 0, errors.New("CORE_START") }
     if instance.Outbound().Default() == nil || instance.Outbound().Default().Tag() != "proxy" {
-        return 0, errors.New("unexpected exit")
+        return 0, errors.New("INVALID_EXIT")
     }
     client := boxapi.CreateProxyHttpClient(instance, nil)
     defer client.CloseIdleConnections()
     client.Timeout = 10*time.Second
     client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
     req, err := http.NewRequestWithContext(ctx, http.MethodGet, testURL, nil)
-    if err != nil { return 0, err }
+    if err != nil { return 0, errors.New("INVALID_CONFIG") }
     started := time.Now()
     response, err := client.Do(req)
-    if err != nil { return 0, err }
+    if err != nil { return 0, errors.New(networkCode(err)) }
     response.Body.Close()
-    if response.StatusCode != http.StatusNoContent { return 0, errors.New("unexpected status") }
+    if response.StatusCode != http.StatusNoContent { return 0, errors.New("HTTP_STATUS") }
     return max(1, time.Since(started).Milliseconds()), nil
+}
+
+// Only classify typed errors; never print or retain their text.
+func networkCode(err error) string {
+    if errors.Is(err, context.Canceled) { return "CANCELLED" }
+    if errors.Is(err, context.DeadlineExceeded) { return "TIMEOUT" }
+    var dnsErr *net.DNSError
+    if errors.As(err, &dnsErr) { return "DNS" }
+    var netErr net.Error
+    if errors.As(err, &netErr) && netErr.Timeout() { return "TIMEOUT" }
+    var tlsErr *tls.CertificateVerificationError
+    var unknownCA x509.UnknownAuthorityError
+    var recordErr tls.RecordHeaderError
+    if errors.As(err, &tlsErr) || errors.As(err, &unknownCA) || errors.As(err, &recordErr) { return "TLS" }
+    return "NETWORK"
 }
 
 // Version is a non-network ABI smoke test.
@@ -120,18 +138,19 @@ func (s *Session) Cancel() { s.cancel() }
 
 func (s *Session) Run(config string) (latency int64, err error) {
     defer func() {
-        if recover() != nil { latency = 0; err = errors.New("native probe failed") }
+        if recover() != nil { latency = 0; err = errors.New("NATIVE_FAILURE") }
     }()
     s.mu.Lock()
-    if s.used { s.mu.Unlock(); return 0, errors.New("session already used") }
+    if s.used { s.mu.Unlock(); return 0, errors.New("INVALID_CONFIG") }
     s.used = true
     s.mu.Unlock()
     defer s.Cancel()
-    if s.ctx.Err() != nil { return 0, errors.New("native probe cancelled") }
-    if len(config) == 0 || len(config) > maxConfig { return 0, errors.New("invalid config") }
+    if s.ctx.Err() != nil { return 0, errors.New("CANCELLED") }
+    if len(config) == 0 || len(config) > maxConfig { return 0, errors.New("INVALID_CONFIG") }
     raw := []byte(config)
     defer clear(raw)
     ms, e := probe(s.ctx, raw)
-    if e != nil || s.ctx.Err() != nil { return 0, errors.New("native probe failed") }
+    if s.ctx.Err() != nil { return 0, errors.New("CANCELLED") }
+    if e != nil { return 0, e }
     return ms, nil
 }

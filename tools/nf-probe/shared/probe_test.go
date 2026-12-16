@@ -3,6 +3,10 @@ package nfprobe
 
 import (
     "encoding/json"
+    "context"
+    "errors"
+    "net"
+    "crypto/x509"
     "testing"
 )
 
@@ -27,15 +31,27 @@ func TestValidate(t *testing.T) {
 func TestSessionIsOneShotAndCancellationIsRedacted(t *testing.T) {
     s := NewSession()
     s.Cancel()
-    if _, err := s.Run("private fixture"); err == nil || err.Error() != "native probe cancelled" {
+    if _, err := s.Run("private fixture"); err == nil || err.Error() != "CANCELLED" {
         t.Fatal("cancelled session accepted")
     }
-    if _, err := s.Run("private fixture"); err == nil || err.Error() != "session already used" {
+    if _, err := s.Run("private fixture"); err == nil || err.Error() != "INVALID_CONFIG" {
         t.Fatal("session accepted second run")
     }
     fresh := NewSession()
-    if _, err := fresh.Run("private fixture"); err == nil || err.Error() != "native probe failed" {
+    if _, err := fresh.Run("private fixture"); err == nil || err.Error() != "INVALID_CONFIG" {
         t.Fatal("unsafe error returned")
     }
     if Version() != "WP_NF_PROBE_V1" { t.Fatal("wrong version") }
+}
+
+func TestNetworkCodesDoNotExposeErrorText(t *testing.T) {
+    for _, item := range []struct { err error; want string }{
+        {context.DeadlineExceeded, "TIMEOUT"},
+        {context.Canceled, "CANCELLED"},
+        {&net.DNSError{Err:"secret", Name:"private.example"}, "DNS"},
+        {x509.UnknownAuthorityError{}, "TLS"},
+        {errors.New("secret"), "NETWORK"},
+    } {
+        if got := networkCode(item.err); got != item.want { t.Fatal("unexpected error code", got) }
+    }
 }
