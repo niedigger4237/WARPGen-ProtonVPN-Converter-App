@@ -90,7 +90,7 @@ internal class ProtonScreenState(
     val isEditing: Boolean get() = result?.outputs.isNullOrEmpty()
     val canConvert: Boolean get() = isEditing && !busy && !resetRequested && sources.isNotEmpty() &&
         (nativeTransport == null || (catalog.isNotEmpty() && sources.size == 1 &&
-            (nativePort.isBlank() || nativePort.toIntOrNull() in 1..65535)))
+            (nativePort.isBlank() || nativePort.toIntOrNull()?.let { it in 1..65535 } == true)))
     private var operation: Job? = null
     private var operationId = 0L
 
