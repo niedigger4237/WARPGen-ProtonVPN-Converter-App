@@ -148,6 +148,7 @@ jobs:
           fi
           CGO_ENABLED=0 go test -mod=readonly -tags "$tags" -ldflags "$(cat release/LDFLAGS)" ./nfprobe
           CGO_ENABLED=0 go test -mod=readonly -timeout=2m -count=3 -v -tags "$tags" -ldflags "$(cat release/LDFLAGS)" ./nfprobelite
+          CGO_ENABLED=0 go test -mod=readonly -timeout=2m -count=1 -v -tags "$tags" -ldflags "$(cat release/LDFLAGS)" -run '^TestNFMasque(H2LocalConnectIP|H3LocalConnectIP|AutoHTTP2|CloseCancelsHandshake|H3WrongPeerRejectedBeforeConnect)' ./transport/masque
           gomobile bind -target=android/arm64,android/arm,android/amd64 -androidapi=23 \
             -javapkg=com.niefigger.wptoolkit.nativecore -tags "$tags" \
             -ldflags "$(cat release/LDFLAGS) -s -w" -o "$RUNNER_TEMP/nf-probe.aar" ./nfprobe
@@ -329,6 +330,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'NF Core probe tests failed' }
           go test -mod=readonly -timeout=2m -count=3 -v -tags $tags -ldflags (Get-Content release/LDFLAGS -Raw).Trim() ./nfprobelite
           if ($LASTEXITCODE -ne 0) { throw 'Standalone transport tests failed' }
+          go test -mod=readonly -timeout=2m -count=1 -v -tags $tags -ldflags (Get-Content release/LDFLAGS -Raw).Trim() -run '^TestNFMasque(H2LocalConnectIP|H3LocalConnectIP|AutoHTTP2|CloseCancelsHandshake|H3WrongPeerRejectedBeforeConnect)' ./transport/masque
+          if ($LASTEXITCODE -ne 0) { throw 'MASQUE transport regression failed' }
           $releaseFlags = (Get-Content release/LDFLAGS -Raw).Trim() + ' -s -w'
           go build -mod=readonly -trimpath -tags $tags -ldflags $releaseFlags -o $out ./cmd/wp-nf-probe
           if ($LASTEXITCODE -ne 0) { throw 'NF Core probe build failed' }

@@ -60,3 +60,12 @@ nonzero padding. Both peers use the real NF Core endpoint, and the test checks
 bidirectional UDP as well as observed handshake datagram lengths. No payloads
 or credentials are logged. The production probe is still unchanged. This is
 not an interoperability test with WARP or a mobile-network benchmark.
+
+## S9.4c: standalone MASQUE lifecycle
+OpenMASQUE wraps the existing NF Core Tunnel with a caller-supplied TLS config
+and explicit numeric underlay. Local lifecycle tests verify H2 and H3 dispatch,
+a simulated H3 timeout followed by H2, cancellation and rejection of system
+interfaces. The existing core local H2/H3 CONNECT-IP integration and fallback
+policy tests also run on both CI hosts. The standalone wrapper tests do not
+establish a successful CONNECT session themselves. Credentials decoding, DNS,
+full chain integration and live provider testing remain separate gates.
