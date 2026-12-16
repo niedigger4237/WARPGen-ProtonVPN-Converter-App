@@ -77,3 +77,13 @@ questions, bounds CNAME walks and retries truncated UDP replies through TCP
 on the same exit. No system resolver or direct fallback is used. Local pipe
 fixtures test success, truncation, invalid replies and cancellation. The caller
 still owns address-family selection; the production Box probe is unchanged.
+
+## S9.4e.1: composed transport ownership
+Chain opens an explicit WireGuard/AWG or MASQUE outer, then a plain WireGuard
+inner using only that outer as its dialer. DNS uses the inner endpoint. The
+inner closes before the outer; partial startup closes acquired resources.
+The nested AWG fixture prebinds both inner UDP sockets inside the outer
+virtual stacks and sends a DNS query through both encrypted layers. The
+MASQUE composition constructor is present but an end-to-end nested MASQUE
+fixture, config decoding, HTTPS probing and device tests remain to be done.
+No production probe changes.
