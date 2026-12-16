@@ -128,6 +128,8 @@ jobs:
           src="$root/.nf-probe-android/source/sing-box"
           mkdir -p "$src/nfprobe" "$RUNNER_TEMP/nf-probe-assets/generator/licenses"
           cp tools/nf-probe/shared/*.go "$src/nfprobe/"
+          mkdir -p "$src/nfprobelite"
+          cp tools/nf-probe/lite/*.go "$src/nfprobelite/"
           cp "$src/LICENSE" "$RUNNER_TEMP/nf-probe-assets/generator/licenses/nf-core-LICENSE.txt"
           cp tools/nf-probe/README.md "$RUNNER_TEMP/nf-probe-assets/generator/licenses/nf-core-probe-README.md"
           cd "$src"
@@ -145,6 +147,7 @@ jobs:
             echo 'Unexpected BoxAPI dependency'; exit 1
           fi
           CGO_ENABLED=0 go test -mod=readonly -tags "$tags" -ldflags "$(cat release/LDFLAGS)" ./nfprobe
+          CGO_ENABLED=0 go test -mod=readonly -timeout=2m -count=3 -v -tags "$tags" -ldflags "$(cat release/LDFLAGS)" ./nfprobelite
           gomobile bind -target=android/arm64,android/arm,android/amd64 -androidapi=23 \
             -javapkg=com.niefigger.wptoolkit.nativecore -tags "$tags" \
             -ldflags "$(cat release/LDFLAGS) -s -w" -o "$RUNNER_TEMP/nf-probe.aar" ./nfprobe
@@ -307,6 +310,8 @@ jobs:
           Copy-Item tools/nf-probe/*.go "$src/cmd/wp-nf-probe/"
           New-Item -ItemType Directory -Path "$src/nfprobe" -Force | Out-Null
           Copy-Item tools/nf-probe/shared/*.go "$src/nfprobe/"
+          New-Item -ItemType Directory -Path "$src/nfprobelite" -Force | Out-Null
+          Copy-Item tools/nf-probe/lite/*.go "$src/nfprobelite/"
           Push-Location $src
           $tags = 'with_gvisor,with_quic,with_wireguard,with_utls,badlinkname,tfogo_checklinkname0,with_masque'
           $fullTags = 'with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0,with_masque'
@@ -322,6 +327,8 @@ jobs:
           if ($slimDeps -contains 'github.com/sagernet/sing-box/boxapi') { throw 'Unexpected BoxAPI dependency' }
           go test -mod=readonly -tags $tags -ldflags (Get-Content release/LDFLAGS -Raw).Trim() ./cmd/wp-nf-probe ./nfprobe
           if ($LASTEXITCODE -ne 0) { throw 'NF Core probe tests failed' }
+          go test -mod=readonly -timeout=2m -count=3 -v -tags $tags -ldflags (Get-Content release/LDFLAGS -Raw).Trim() ./nfprobelite
+          if ($LASTEXITCODE -ne 0) { throw 'Standalone transport tests failed' }
           $releaseFlags = (Get-Content release/LDFLAGS -Raw).Trim() + ' -s -w'
           go build -mod=readonly -trimpath -tags $tags -ldflags $releaseFlags -o $out ./cmd/wp-nf-probe
           if ($LASTEXITCODE -ne 0) { throw 'NF Core probe build failed' }

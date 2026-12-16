@@ -44,3 +44,12 @@ and measures the transport-only dependency graph as a lower bound for a future
 standalone host. That graph is not an independent runnable implementation.
 S9.2 run 49869084025: 571 Linux/567 Windows dependencies with either tag set;
 APK 29.04 MiB and Windows ZIP 69.78 MiB. No material saving from tags alone.
+
+## S9.4a: transport-only experiment
+The separate nfprobelite package opens the real userspace WireGuard endpoint
+with a numeric peer and explicit underlay, without Box or Router. Integration
+tests use two generated keys, two loopback UDP sockets, two gVisor stacks and
+bidirectional encrypted UDP. Tests are run on the Linux and Windows hosts.
+The experiment is not imported by the production probe or packaged into the
+AAR/EXE. MASQUE, DNS, AWG parity and Android-device tests are future gates.
+No live server is used; this does not validate remote provider compatibility.
