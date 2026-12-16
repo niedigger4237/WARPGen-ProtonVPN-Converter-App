@@ -58,7 +58,7 @@ internal fun ProtonScreen(
     val batch = state.result
     val reset = state::requestReset
     if (batch != null && batch.outputs.isNotEmpty()) {
-        ProtonResults(batch, s.format, state.nativeTransport != null, state.overMasque, onCopy, onSave, onImport, state::editConfiguration, reset)
+        ProtonResults(batch, s.format, state.nativeTransport != null, state.overMasque, state.probeResult, state.selectedAwg, onCopy, onSave, onImport, state::editConfiguration, reset)
     } else {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -99,10 +99,22 @@ internal fun ProtonScreen(
                 if (state.nativeTransport == ProtonEndpointCatalog.Transport.UDP) {
                     GeneratorToggle("Proton over WARP", state.overMasque, !busy, state::selectOverMasque)
                     if (state.overMasque) {
-                        Text("One Proton configuration. WARP is registered on conversion and reused during this session. Connectivity has not been tested.", style = MaterialTheme.typography.bodySmall)
+                        Text("One Proton configuration. WARP is registered on conversion and reused during this session.", style = MaterialTheme.typography.bodySmall)
+                        if (state.canVerifyChain) GeneratorToggle("Verify WARP and Proton connectivity", state.verifyChain, !busy, state::selectVerifyChain)
+                        else Text("Native probe unavailable in this build. Export is unverified.", style = MaterialTheme.typography.bodySmall)
                         GeneratorToggle("Register WARP using local proxy", state.masqueLocalProxy, !busy, state::changeMasqueProxy)
                         if (state.canUseAwg) GeneratorToggle("Use WARP AmneziaWG (UDP)", state.warpAwg, !busy, state::selectWarpAwg)
-                        if (state.warpAwg) Text("Requires UDP and a compatible WARP endpoint; connectivity is not verified.", style = MaterialTheme.typography.bodySmall)
+                        if (state.warpAwg) {
+                            Text("Requires UDP and a compatible WARP endpoint.", style = MaterialTheme.typography.bodySmall)
+                            if (state.verifyChain) {
+                                GeneratorToggle("Automatically select WARP AWG preset", state.autoSelectAwg, !busy, state::selectAutoAwg)
+                                if (state.autoSelectAwg) {
+                                    GeneratorToggle("Compare latency of verified presets", state.rankAwg, !busy, state::selectRankAwg)
+                                    GeneratorToggle("Reuse verified preset during this session", state.reuseAwg, !busy, state::selectReuseAwg)
+                                }
+                            }
+                            state.awgAttempt?.let { (index, total) -> Text("Testing preset $index of $total") }
+                        }
                         if (!state.warpAwg) GeneratorChoice("HTTP transport", MasqueExporter.Http.entries, state.masqueHttp,
                             !busy, state::changeMasqueHttp, Icons.Filled.Dns) { http -> when (http) {
                                 MasqueExporter.Http.H2 -> "HTTP/2 (TCP)"
@@ -266,6 +278,8 @@ private fun ProtonResults(
     format: Conf.Format,
     native: Boolean,
     overMasque: Boolean,
+    probeResult: ProtonMasqueChain.ProbeResult?,
+    selectedAwg: ProtonAwgSelection.Candidate?,
     onCopy: (String) -> Unit,
     onSave: (List<Conf.Output>) -> Unit,
     onImport: (String) -> Unit,
@@ -288,7 +302,9 @@ private fun ProtonResults(
                     Icon(Icons.Filled.CheckCircle, null, Modifier.size(30.dp))
                     Column(Modifier.weight(1f)) {
                         Text("Configuration generated", style = MaterialTheme.typography.titleMedium)
-                        Text(if (overMasque) "Chain prepared — connectivity not verified" else if (batch.errors.isEmpty()) "Ready to use" else "Some files failed")
+                        Text(if (overMasque && probeResult != null) "Both connectivity checks passed" else if (overMasque) "Chain prepared — connectivity not verified" else if (batch.errors.isEmpty()) "Ready to use" else "Some files failed")
+                        if (probeResult != null) Text("WARP: ${probeResult.outerMs} ms · Proton: ${probeResult.endToEndMs} ms")
+                        if (selectedAwg != null) Text("Verified WARP: ${selectedAwg.endpoint} · ${selectedAwg.variant.name}")
                     }
                 }
             }

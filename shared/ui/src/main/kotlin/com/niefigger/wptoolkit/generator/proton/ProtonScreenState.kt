@@ -21,6 +21,7 @@ internal class ProtonScreenState(
     initial: ProtonConfExporter.Options,
     private val masqueSession: ProtonMasquePreparation.Session = ProtonMasquePreparation.Session(),
     private val awgSession: ProtonAwgPreparation.Session? = null,
+    private val chainProbe: (suspend (String) -> Int)? = null,
     private val convertBatch: suspend (List<ProtonParser.Source>, ProtonConfExporter.Options) -> ProtonStructuredExporter.Batch =
         { input, options ->
             withContext(Dispatchers.Default) {
@@ -39,6 +40,43 @@ internal class ProtonScreenState(
     var overMasque by mutableStateOf(false)
         private set
     val canUseAwg: Boolean get() = awgSession != null
+    val canVerifyChain: Boolean get() = chainProbe != null
+    private var preferredAwg: ProtonAwgSelection.Candidate? = null
+    var rankAwg by mutableStateOf(true)
+        private set
+    var reuseAwg by mutableStateOf(true)
+        private set
+    fun selectRankAwg(value: Boolean) {
+        if (busy || resetRequested || !autoSelectAwg || !warpAwg || !verifyChain) return
+        rankAwg = value
+        invalidate()
+    }
+    fun selectReuseAwg(value: Boolean) {
+        if (busy || resetRequested || !autoSelectAwg || !warpAwg || !verifyChain) return
+        reuseAwg = value
+        if (!value) preferredAwg = null
+        invalidate()
+    }
+    var autoSelectAwg by mutableStateOf(true)
+        private set
+    var awgAttempt by mutableStateOf<Pair<Int, Int>?>(null)
+        private set
+    var selectedAwg by mutableStateOf<ProtonAwgSelection.Candidate?>(null)
+        private set
+    fun selectAutoAwg(value: Boolean) {
+        if (busy || resetRequested || !overMasque || !warpAwg || !verifyChain) return
+        autoSelectAwg = value
+        invalidate()
+    }
+    var verifyChain by mutableStateOf(chainProbe != null)
+        private set
+    var probeResult by mutableStateOf<ProtonMasqueChain.ProbeResult?>(null)
+        private set
+    fun selectVerifyChain(value: Boolean) {
+        if (busy || resetRequested || !overMasque || (value && !canVerifyChain)) return
+        verifyChain = value
+        invalidate()
+    }
     var warpAwg by mutableStateOf(false)
         private set
     fun selectWarpAwg(value: Boolean) {
@@ -141,6 +179,9 @@ internal class ProtonScreenState(
     private fun invalidate() {
         revision++
         result = null
+        probeResult = null
+        selectedAwg = null
+        awgAttempt = null
         error = null
     }
 
@@ -255,6 +296,11 @@ internal class ProtonScreenState(
         nativePort = ""
         overMasque = false
         warpAwg = false
+        verifyChain = canVerifyChain
+        autoSelectAwg = true
+        rankAwg = true
+        reuseAwg = true
+        preferredAwg = null
         masqueLocalProxy = false
         masqueHttp = MasqueExporter.Http.H2
         previousResult = null
@@ -269,6 +315,7 @@ internal class ProtonScreenState(
         operation = null
         if (operationBusy) revision++
         operationBusy = false
+        awgAttempt = null
         active?.cancel()
     }
 
@@ -286,6 +333,7 @@ internal class ProtonScreenState(
             finally {
                 if (id == operationId) {
                     operationBusy = false
+                    awgAttempt = null
                     operation = null
                 }
             }
@@ -302,21 +350,47 @@ internal class ProtonScreenState(
         val port = nativePort.toIntOrNull()
         val chain = overMasque
         val awg = warpAwg
+        val verify = chain && verifyChain
+        val autoAwg = awg && verify && autoSelectAwg
+        val mode = if (rankAwg) ProtonAwgSelection.Mode.LOWEST_LATENCY else ProtonAwgSelection.Mode.FIRST_VERIFIED
+        val preferred = preferredAwg.takeIf { reuseAwg }
+        val remember = reuseAwg
         val connection = if (masqueLocalProxy) WarpApi.Connection.LocalProxy else WarpApi.Connection.Direct
         val masqueSettings = MasqueExporter.Settings(http = masqueHttp)
         val expected = beginConversion()
         launchOperation(scope) { id ->
             try {
+                var measured: ProtonMasqueChain.ProbeResult? = null
+                var selected: ProtonAwgSelection.Candidate? = null
                 val converted = if (chain) {
                     // Resolve the Proton peer before making a registration request.
                     val proton = withContext(Dispatchers.Default) {
                         val source = ProtonParser.parse(input.single())
                         ProtonNativeExporter.export(source, records, ProtonEndpointCatalog.Transport.UDP, selectedPort = port)
                     }
-                    val prepared = if (awg) requireNotNull(awgSession).prepare(proton, connection)
-                        else masqueSession.prepare(proton, masqueSettings, connection)
-                    ProtonStructuredExporter.Batch(listOf(ProtonConfExporter.Output(
-                        if (awg) "proton-over-amneziawg-unverified.json" else "proton-over-masque-unverified.json",
+                    val prepared = if (autoAwg) {
+                        val choice = ProtonAwgSelection.select(
+                            mode = mode,
+                            preferred = preferred,
+                            onAttempt = { index, total ->
+                                if (id == operationId && revision == expected) awgAttempt = index to total
+                            },
+                            prepare = { candidate -> requireNotNull(awgSession).prepare(proton, connection, candidate) },
+                            verify = { item -> ProtonWarpProbe.verify(item, requireNotNull(chainProbe)) }
+                        )
+                        measured = choice.latency
+                        selected = choice.candidate
+                        choice.prepared
+                    } else {
+                        val item = if (awg) requireNotNull(awgSession).prepare(proton, connection)
+                            else masqueSession.prepare(proton, masqueSettings, connection)
+                        if (verify) measured = ProtonWarpProbe.verify(item, requireNotNull(chainProbe))
+                        if (awg && measured != null) selected = ProtonAwgSelection.DEFAULT
+                        item
+                    }
+                    val base = if (awg) "proton-over-amneziawg" else "proton-over-masque"
+                    val suffix = if (measured != null) "-verified.json" else "-unverified.json"
+                    ProtonStructuredExporter.Batch(listOf(ProtonConfExporter.Output(base + suffix,
                         prepared.chainJson)), emptyList())
                 } else if (transport == null) convertBatch(input, snapshot) else
                     withContext(Dispatchers.Default) {
@@ -324,10 +398,18 @@ internal class ProtonScreenState(
                         ProtonNativeExporter.convert(input, records, transport, port) { context.ensureActive() }
                     }
                 currentCoroutineContext().ensureActive()
-                if (id == operationId) publish(expected, converted)
+                if (id == operationId && revision == expected) {
+                    publish(expected, converted)
+                    probeResult = measured
+                    selectedAwg = selected
+                    if (autoAwg && remember) preferredAwg = selected
+                }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                if (id == operationId) fail(expected, e.message ?: "Conversion failed")
+                if (id == operationId && revision == expected) {
+                    if (autoAwg && e is ProtonAwgSelection.Exhausted) preferredAwg = null
+                    fail(expected, e.message ?: "Conversion failed")
+                }
             }
         }
     }

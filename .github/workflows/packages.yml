@@ -204,6 +204,45 @@ jobs:
       - name: Test vendored ciadpi DLL lifecycle
         shell: msys2 {0}
         run: ctest --test-dir desktop/build/ciadpi-dll --output-on-failure --no-tests=error -V
+      - name: Checkout pinned NF Core for Windows probe
+        if: ${{ inputs.validate_masque }}
+        uses: actions/checkout@v5
+        with:
+          repository: niedigger4237/NieFigger-Core
+          ref: b5fbf514501e57c60630858fe4d883eae0b7fc9b
+          path: .nf-probe-core
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        if: ${{ inputs.validate_masque }}
+        with:
+          go-version: '1.26.4'
+          cache: false
+      - name: Build and test isolated NF Core probe
+        if: ${{ inputs.validate_masque }}
+        shell: pwsh
+        env:
+          CGO_ENABLED: '0'
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = (Get-Location).Path
+          $src = Join-Path $root '.nf-probe-core/source/sing-box'
+          $out = Join-Path $env:RUNNER_TEMP 'nf-probe.exe'
+          $license = Join-Path $src 'LICENSE'
+          New-Item -ItemType Directory -Path "$src/cmd/wp-nf-probe" -Force | Out-Null
+          Copy-Item tools/nf-probe/*.go "$src/cmd/wp-nf-probe/"
+          Push-Location $src
+          $tags = 'with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0,with_masque'
+          go test -mod=readonly -tags $tags -ldflags (Get-Content release/LDFLAGS -Raw).Trim() ./cmd/wp-nf-probe
+          if ($LASTEXITCODE -ne 0) { throw 'NF Core probe tests failed' }
+          go build -mod=readonly -tags $tags -ldflags (Get-Content release/LDFLAGS -Raw).Trim() -o $out ./cmd/wp-nf-probe
+          if ($LASTEXITCODE -ne 0) { throw 'NF Core probe build failed' }
+          Pop-Location
+          $version = & $out --self-test
+          if ($LASTEXITCODE -ne 0 -or $version -ne 'WP_NF_PROBE_V1') { throw 'NF Core probe protocol mismatch' }
+          "WPTOOLKIT_NF_PROBE=$out" >> $env:GITHUB_ENV
+          "WPTOOLKIT_NF_PROBE_LICENSE=$license" >> $env:GITHUB_ENV
       - name: Compile and package portable Compose Desktop
         shell: pwsh
         env:
@@ -223,6 +262,14 @@ jobs:
           if (-not $zip) { throw "Missing portable ZIP" }
           $dir = Join-Path $env:RUNNER_TEMP "wptoolkit-smoke"
           Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dir -Force
+          if ($env:WPTOOLKIT_NF_PROBE) {
+            $helper = Join-Path $dir "app/nf-probe.exe"
+            if (-not (Test-Path $helper)) { throw "Packaged NF Core probe missing" }
+            if ((Get-FileHash $helper).Hash -ne (Get-FileHash $env:WPTOOLKIT_NF_PROBE).Hash) { throw "Packaged NF Core probe hash mismatch" }
+            if (-not (Test-Path (Join-Path $dir "licenses/NFCore/LICENSE"))) { throw "NF Core license missing" }
+            $version = & $helper --self-test
+            if ($LASTEXITCODE -ne 0 -or $version -ne "WP_NF_PROBE_V1") { throw "Packaged NF Core probe failed" }
+          }
           $env:WPTOOLKIT_PACKAGE_SMOKE = Join-Path $dir "smoke-result.txt"
           $process = Start-Process -FilePath (Join-Path $dir "WPToolkit.exe") -ArgumentList "--package-self-test" -WorkingDirectory $dir -PassThru
           if (-not $process.WaitForExit(90000)) {
