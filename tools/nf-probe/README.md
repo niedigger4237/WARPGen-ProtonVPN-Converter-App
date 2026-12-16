@@ -121,3 +121,19 @@ The test-only CA is installed only in the fixture. Shipping trust policy,
 production probe selection and pinned core are unchanged. AARs share the
 libgojni.so name and cannot simply be merged into one APK. Live provider and
 platform trust-store parity remain gates before integration.
+
+## S9.4f.1: H3 fixture parity and packet diagnostics
+Run 49914639605 failed one nested HTTPS H3 repetition on each host (Linux
+22/23, Windows 2/3); DNS was successful, H2 and AWG were green. The pinned
+QUIC default starts at 1280 bytes while NF Core CONNECT-IP uses a derived
+1331-byte initial QUIC packet budget (1280 inner MTU + 51, PMTUD enabled).
+The test server previously used the generic default and discarded returned
+ICMP Packet Too Big feedback. The local H3 fixture now matches the existing
+client initial budget, copies packets before codec mutation, and injects
+returned ICMP into the sending virtual device just like the core send path.
+Aggregate packet sizes, fragmentation, feedback and TCP/TLS stages are
+reported, without packet contents or credentials. The regression checks
+feedback delivery and error propagation. This is a fixture correction and
+a hypothesis for the observed intermittent failure, not a proven production
+transport fix. Inner MTU, all timeouts, pinned core and shipping probe are
+unchanged. Keep the full existing stress gate.

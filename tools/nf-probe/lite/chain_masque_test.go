@@ -8,6 +8,8 @@ import (
     "crypto/rand"
     "crypto/tls"
     "errors"
+    "encoding/binary"
+    "sync/atomic"
     "io"
     "net"
     "net/http"
@@ -39,7 +41,51 @@ func (masqueLoopbackDialer) ListenPacket(context.Context,M.Socksaddr)(net.Packet
     return nil,errors.New("unexpected physical listener")
 }
 
-func testMasqueRelay(ctx context.Context, dev masque.Device, read func()([]byte,error), write func([]byte)error){
+const testConnectIPMTU = 1280
+
+// Only packet metadata is collected; no IP addresses, payloads or credentials.
+type relayDirection struct {
+    packets, bytes, large, fragments, icmp, failures atomic.Uint64
+    max atomic.Uint64
+}
+func (d *relayDirection) observe(p []byte) {
+    n := uint64(len(p))
+    d.packets.Add(1)
+    d.bytes.Add(n)
+    if n >= 1200 { d.large.Add(1) }
+    for prev:=d.max.Load(); n>prev && !d.max.CompareAndSwap(prev,n); prev=d.max.Load() {}
+    if len(p)>=20 && p[0]>>4==4 {
+        if binary.BigEndian.Uint16(p[6:8])&0x3fff!=0 {d.fragments.Add(1)}
+        if p[9]==1 {d.icmp.Add(1)}
+    }
+}
+type relayMetrics struct {
+    inbound, outbound relayDirection
+    tooBig, feedbackFailures atomic.Uint64
+}
+func (m *relayMetrics) report(t *testing.T) {
+    t.Helper()
+    for i,d:=range []*relayDirection{&m.inbound,&m.outbound} {
+        direction:=[]string{"client_to_server","server_to_client"}[i]
+        t.Logf("CONNECT-IP %s packets=%d bytes=%d large_ge1200=%d max=%d ipv4_fragments=%d icmp4=%d errors=%d",direction,d.packets.Load(),d.bytes.Load(),d.large.Load(),d.max.Load(),d.fragments.Load(),d.icmp.Load(),d.failures.Load())
+    }
+    t.Logf("CONNECT-IP packet_too_big=%d feedback_errors=%d",m.tooBig.Load(),m.feedbackFailures.Load())
+}
+
+// Keep the fixture's server send path consistent with the pinned client's
+// quicIpConn.WritePacket and Tunnel.sendPackets: copy before the codec mutates
+// the header, and return ICMP feedback to the sending virtual stack.
+func sendRelayPacket(metrics *relayMetrics, packet []byte, send func([]byte)([]byte,error), feedback func([]byte)error) error {
+    icmp,err:=send(append([]byte(nil),packet...))
+    if err!=nil {metrics.outbound.failures.Add(1);return err}
+    if len(icmp)>0 {
+        metrics.tooBig.Add(1)
+        if err:=feedback(icmp);err!=nil {metrics.feedbackFailures.Add(1);return err}
+    }
+    return nil
+}
+
+func testMasqueRelay(ctx context.Context, dev masque.Device, metrics *relayMetrics, read func()([]byte,error), write func([]byte)error){
     // The receive loop closes the virtual device when the CONNECT ends.
     // The request and test contexts also unblock the device reader.
     stop:=context.AfterFunc(ctx,func(){_ = dev.Close()})
@@ -49,17 +95,20 @@ func testMasqueRelay(ctx context.Context, dev masque.Device, read func()([]byte,
         defer dev.Close()
         for ctx.Err()==nil {
             packet,err:=read()
-            if err!=nil{return}
-            if _,err=dev.Write([][]byte{packet},0);err!=nil{return}
+            if err!=nil{if ctx.Err()==nil && !errors.Is(err,io.EOF) && !errors.Is(err,net.ErrClosed){metrics.inbound.failures.Add(1)};return}
+            metrics.inbound.observe(packet)
+            if _,err=dev.Write([][]byte{packet},0);err!=nil{if ctx.Err()==nil{metrics.inbound.failures.Add(1)};return}
         }
     }()
-    bufs:=[][]byte{make([]byte,1280)}
+    bufs:=[][]byte{make([]byte,testConnectIPMTU)}
     sizes:=make([]int,1)
     for ctx.Err()==nil {
         n,err:=dev.Read(bufs,sizes,0)
         if err!=nil{return}
-        if n!=1||sizes[0]<1||sizes[0]>len(bufs[0]){return}
-        if write(bufs[0][:sizes[0]])!=nil{return}
+        if n!=1||sizes[0]<1||sizes[0]>len(bufs[0]){metrics.outbound.failures.Add(1);return}
+        packet:=bufs[0][:sizes[0]]
+        metrics.outbound.observe(packet)
+        if write(packet)!=nil{return}
     }
 }
 
@@ -84,8 +133,10 @@ func TestStandaloneNestedMASQUEWithDNS(t *testing.T){
             ctx,cancel:=context.WithTimeout(t.Context(),20*time.Second)
             defer cancel()
             logger:=log.NewNOPFactory().Logger()
+            metrics:=&relayMetrics{}
+            defer metrics.report(t)
             dev,err:=masque.NewDevice(masque.DeviceOptions{
-                Context:ctx,Logger:logger,MTU:1280,
+                Context:ctx,Logger:logger,MTU:testConnectIPMTU,
                 Address:[]netip.Prefix{netip.MustParsePrefix("10.77.0.2/32")},
                 AllowedAddress:[]netip.Prefix{netip.MustParsePrefix("10.77.0.1/32")},
             })
@@ -126,7 +177,7 @@ func TestStandaloneNestedMASQUEWithDNS(t *testing.T){
                     w.(http.Flusher).Flush()
                     reader:=quicvarint.NewReader(r.Body)
                     defer r.Body.Close()
-                    testMasqueRelay(r.Context(),dev,func()([]byte,error){
+                    testMasqueRelay(r.Context(),dev,metrics,func()([]byte,error){
                         typ,err:=quicvarint.Read(reader)
                         if err!=nil{return nil,err}
                         size,err:=quicvarint.Read(reader)
@@ -157,6 +208,10 @@ func TestStandaloneNestedMASQUEWithDNS(t *testing.T){
                 server:=http3.Server{
                     TLSConfig:&tls.Config{Certificates:[]tls.Certificate{cert},ClientAuth:tls.RequireAnyClientCert},
                     EnableDatagrams:true,
+                    // Match pinned tunnelQUICConfig's derived default budget,
+                    // not QUIC's smaller generic 1280-byte initial packet.
+                    // PMTUD remains enabled. Inner MTU and timeouts unchanged.
+                    QUICConfig:masque.DefaultQuicConfig(0,0),
                     Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
                         if r.Method!=http.MethodConnect||r.Proto!="cf-connect-ip"||r.TLS==nil||len(r.TLS.PeerCertificates)!=1{
                             w.WriteHeader(400);return
@@ -165,16 +220,21 @@ func TestStandaloneNestedMASQUEWithDNS(t *testing.T){
                         conn,err:=proxy.Proxy(w,&connectip.Request{})
                         if err!=nil{return}
                         defer conn.Close()
-                        testMasqueRelay(r.Context(),dev,func()([]byte,error){
-                            packet:=make([]byte,1280)
+                        testMasqueRelay(r.Context(),dev,metrics,func()([]byte,error){
+                            packet:=make([]byte,65535)
                             n,err:=conn.ReadPacket(packet,true)
-                            return packet[:n],err
+                            if err!=nil{return nil,err}
+                            if n<1||n>testConnectIPMTU{return nil,errors.New("invalid CONNECT-IP fixture packet size")}
+                            return packet[:n],nil
                         },func(packet []byte)error{
-                            _,err:=conn.WritePacket(packet)
-                            return err
+                            return sendRelayPacket(metrics,packet,conn.WritePacket,func(icmp []byte)error{
+                                _,err:=dev.Write([][]byte{icmp},0)
+                                return err
+                            })
                         })
                     }),
                 }
+                server.QUICConfig.InitialPacketSize=testConnectIPMTU+51
                 defer server.Close()
                 go func(){_ = server.Serve(udp)}()
                 options.Endpoint=udp.LocalAddr()
@@ -208,4 +268,24 @@ func TestStandaloneNestedMASQUEWithDNS(t *testing.T){
             if err:=chain.Close();err!=nil{t.Fatal(err)}
         })
     }
+}
+
+// Exercise the ICMP feedback contract without changing the real tunnel MTU.
+func TestMasqueRelayPacketFeedback(t *testing.T) {
+    metrics:=&relayMetrics{}
+    input:=[]byte{1,2,3}
+    delivered:=false
+    err:=sendRelayPacket(metrics,input,func(p []byte)([]byte,error){
+        p[0]=9
+        return []byte{4,5,6},nil
+    },func(p []byte)error{
+        delivered=len(p)==3&&p[0]==4
+        return nil
+    })
+    if err!=nil||!delivered||input[0]!=1||metrics.tooBig.Load()!=1||metrics.feedbackFailures.Load()!=0 {t.Fatal("relay feedback or copy contract failed")}
+    sentinel:=errors.New("fixture feedback failure")
+    err=sendRelayPacket(metrics,input,func([]byte)([]byte,error){return []byte{4},nil},func([]byte)error{return sentinel})
+    if !errors.Is(err,sentinel)||metrics.feedbackFailures.Load()!=1||metrics.tooBig.Load()!=2 {t.Fatal("feedback error lost")}
+    err=sendRelayPacket(metrics,input,func([]byte)([]byte,error){return nil,sentinel},func([]byte)error{t.Error("unexpected feedback");return nil})
+    if !errors.Is(err,sentinel)||metrics.outbound.failures.Load()!=1 {t.Fatal("send error lost")}
 }

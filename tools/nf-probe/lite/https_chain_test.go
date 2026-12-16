@@ -13,6 +13,8 @@ import (
  "math/big"
  "net"
  "net/http"
+ "net/http/httptrace"
+ "sync/atomic"
  "net/netip"
  "strconv"
  "testing"
@@ -58,7 +60,21 @@ func assertNestedHTTPS(t *testing.T,ctx context.Context,chain *Chain,remote *wg.
  transport:=client.Transport.(*http.Transport)
  transport.TLSClientConfig=&tls.Config{RootCAs:pool}
  req,err:=http.NewRequestWithContext(ctx,http.MethodGet,"https://"+name+":18443/generate_204",nil);if err!=nil{t.Fatal(err)}
- res,err:=client.Do(req);if err!=nil{t.Fatal("nested HTTPS request failed:",err)}
+ // Record stage completion without emitting certificate, URL or packet data.
+ var tcpDone,tlsStarted,tlsDone atomic.Bool
+ trace:=&httptrace.ClientTrace{
+  TLSHandshakeStart:func(){tlsStarted.Store(true)},
+  TLSHandshakeDone:func(_ tls.ConnectionState,e error){tlsDone.Store(e==nil)},
+ }
+ originalDial:=transport.DialContext
+ transport.DialContext=func(ctx context.Context,network,address string)(net.Conn,error){
+  c,e:=originalDial(ctx,network,address);tcpDone.Store(e==nil);return c,e
+ }
+ req=req.WithContext(httptrace.WithClientTrace(req.Context(),trace))
+ started:=time.Now()
+ res,err:=client.Do(req)
+ t.Logf("nested HTTPS duration=%s tcp_ready=%t tls_started=%t tls_ready=%t",time.Since(started).Round(time.Millisecond),tcpDone.Load(),tlsStarted.Load(),tlsDone.Load())
+ if err!=nil{t.Fatal("nested HTTPS request failed:",err)}
  _=res.Body.Close()
  if res.StatusCode!=204{t.Fatal("nested HTTPS status mismatch")}
  if err:=<-reply;err!=nil{t.Fatal(err)}
