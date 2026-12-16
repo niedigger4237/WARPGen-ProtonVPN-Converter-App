@@ -45,7 +45,7 @@ func httpsClient(exit N.Dialer,r *Resolver)*http.Client{
 func Probe(parent context.Context,raw []byte)(int64,error){
  p,err:=parseProbe(raw);if err!=nil{return 0,err}
  ctx,cancel:=context.WithTimeout(parent,25*time.Second);defer cancel()
- exit,err:=p.open(ctx);if err!=nil{return 0,errors.New("CORE_CREATE")}
+ exit,err:=p.open(ctx);if err!=nil{if ctx.Err()!=nil{return 0,ctx.Err()};return 0,errors.New("CORE_CREATE")}
  defer func(){cancel();_ = exit.Close()}()
  r,err:=NewResolver(exit,p.dns);if err!=nil{return 0,errConfig}
  client:=httpsClient(exit,r);defer client.CloseIdleConnections()

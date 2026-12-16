@@ -13,6 +13,7 @@ import (
  "net"
  "net/netip"
  "time"
+ "unicode/utf8"
 
  boxTLS "github.com/sagernet/sing-box/common/tls"
  "github.com/sagernet/sing-box/log"
@@ -78,7 +79,46 @@ type parsedProbe struct {
 }
 var errConfig=errors.New("INVALID_CONFIG")
 
+// encoding/json accepts duplicate keys and case-insensitive struct field names.
+ // Probe exports use canonical ASCII snake_case keys and omit absent fields.
+ // Reject ambiguous objects (including objects inside RawMessage) before decoding.
+func validateJSONValue(d *json.Decoder, depth int) error {
+ if depth > 32 { return errConfig }
+ token, err := d.Token()
+ if err != nil || token == nil { return errConfig }
+ switch token {
+ case json.Delim('{'):
+  seen := make(map[string]bool)
+  for d.More() {
+   key, err := d.Token()
+   name, ok := key.(string)
+   if err != nil || !ok || name == "" || seen[name] { return errConfig }
+   for _, c := range name {
+    if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_') { return errConfig }
+   }
+   seen[name] = true
+   if err := validateJSONValue(d, depth+1); err != nil { return err }
+  }
+  end, err := d.Token()
+  if err != nil || end != json.Delim('}') { return errConfig }
+ case json.Delim('['):
+  for d.More() {
+   if err := validateJSONValue(d, depth+1); err != nil { return err }
+  }
+  end, err := d.Token()
+  if err != nil || end != json.Delim(']') { return errConfig }
+ case json.Delim('}'), json.Delim(']'):
+  return errConfig
+ }
+ return nil
+}
+
 func strictJSON(raw []byte,out any)error{
+ if !utf8.Valid(raw) { return errConfig }
+ scan:=json.NewDecoder(bytes.NewReader(raw))
+ scan.UseNumber()
+ if validateJSONValue(scan,0)!=nil { return errConfig }
+ if _,err:=scan.Token();err!=io.EOF { return errConfig }
  d:=json.NewDecoder(bytes.NewReader(raw))
  d.DisallowUnknownFields()
  if err:=d.Decode(out);err!=nil{return errConfig}
@@ -88,7 +128,7 @@ func strictJSON(raw []byte,out any)error{
 }
 func numeric(host string,port uint16)(M.Socksaddr,error){
  ip,err:=netip.ParseAddr(host)
- if err!=nil||ip.IsUnspecified()||port==0{return M.Socksaddr{},errConfig}
+ if err!=nil||ip.IsUnspecified()||ip.Zone()!=""||ip.Is4In6()||port==0{return M.Socksaddr{},errConfig}
  return M.Socksaddr{Addr:ip,Port:port},nil
 }
 
@@ -155,9 +195,9 @@ func (n *masqueNode) options(ctx context.Context,l logger.ContextLogger,underlay
  pin,ok:=public.(*ecdsa.PublicKey);if !ok{return o,errConfig}
  cert,err:=masque.GenerateCert(key,&key.PublicKey);if err!=nil{return o,errConfig}
  conf,err:=boxTLS.NewMASQUEClient(ctx,l,n.TLS.ServerName,cert,key,pin,option.MASQUEOutboundTLSOptions{ServerName:n.TLS.ServerName});if err!=nil{return o,errConfig}
- for _,s:=range []string{n.Credentials.IPv4,n.Credentials.IPv6}{
+ for i,s:=range []string{n.Credentials.IPv4,n.Credentials.IPv6}{
   if s==""{continue}
-  prefix,err:=netip.ParsePrefix(s);if err!=nil{return o,errConfig}
+  prefix,err:=netip.ParsePrefix(s);if err!=nil||prefix.Addr().Is4In6()||(i==0&&!prefix.Addr().Is4())||(i==1&&!prefix.Addr().Is6()){return o,errConfig}
   o.Address=append(o.Address,prefix)
  }
  if len(o.Address)==0{return o,errConfig}

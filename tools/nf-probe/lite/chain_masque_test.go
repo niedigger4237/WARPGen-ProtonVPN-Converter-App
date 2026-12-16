@@ -204,6 +204,7 @@ func TestStandaloneNestedMASQUEWithDNS(t *testing.T){
     t.Logf("nested DNS duration=%s success=%t",time.Since(dnsStarted).Round(time.Millisecond),err==nil)
             if err!=nil||len(ips)!=1||ips[0]!=netip.MustParseAddr("192.0.2.43"){t.Fatalf("nested MASQUE DNS failed: %v %v",ips,err)}
             if err:=<-result;err!=nil{t.Fatal(err)}
+    assertNestedHTTPS(t,ctx,chain,remote,dnsSocket,netip.MustParseAddr("10.78.0.2"))
             if err:=chain.Close();err!=nil{t.Fatal(err)}
         })
     }

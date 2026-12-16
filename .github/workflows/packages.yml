@@ -151,7 +151,7 @@ jobs:
           fi
           CGO_ENABLED=0 go test -mod=readonly -tags "$tags" -ldflags "$(cat release/LDFLAGS)" ./nfprobe
           lite_tags="$tags,nf_probe_lite"
-          CGO_ENABLED=0 go test -mod=readonly -timeout=2m -count=3 -v -tags "$lite_tags" -ldflags "$(cat release/LDFLAGS)" ./nfprobelite
+          CGO_ENABLED=0 go test -mod=readonly -timeout=2m -count=3 -v -tags "$lite_tags" -ldflags "$(cat release/LDFLAGS)" ./nfprobelite ./nfprobeliteapi
           CGO_ENABLED=0 go test -mod=readonly -timeout=4m -count=20 -v -tags "$lite_tags" -ldflags "$(cat release/LDFLAGS)" -run '^TestStandalone(Nested|WireGuardDelayedEventUp)' ./nfprobelite
           CGO_ENABLED=0 go test -mod=readonly -timeout=2m -count=1 -v -tags "$tags" -ldflags "$(cat release/LDFLAGS)" -run '^TestNFMasque(H2LocalConnectIP|H3LocalConnectIP|AutoHTTP2|CloseCancelsHandshake|H3WrongPeerRejectedBeforeConnect)' ./transport/masque
           gomobile bind -target=android/arm64,android/arm,android/amd64 -androidapi=23 \
@@ -166,7 +166,8 @@ jobs:
           unzip -p "$RUNNER_TEMP/nf-probe.aar" classes.jar > "$RUNNER_TEMP/nf-probe-classes.jar"
           jar tf "$RUNNER_TEMP/nf-probe-classes.jar" | grep -Fx 'com/niefigger/wptoolkit/nativecore/nfprobe/Nfprobe.class'
           go list -mod=readonly -deps -tags "$lite_tags" ./nfprobeliteapi > "$RUNNER_TEMP/nf-probe-lite-deps.txt"
-          if grep -Fx 'github.com/sagernet/sing-box' "$RUNNER_TEMP/nf-probe-lite-deps.txt"; then echo 'Unexpected Box in Lite'; exit 1; fi
+          if grep -Ex 'github.com/sagernet/sing-box(/experimental/libbox)?' "$RUNNER_TEMP/nf-probe-lite-deps.txt"; then echo 'Unexpected Box in Lite'; exit 1; fi
+          printf 'NF Probe Lite dependencies: '; wc -l < "$RUNNER_TEMP/nf-probe-lite-deps.txt"
           gomobile bind -target=android/arm64,android/arm,android/amd64 -androidapi=23 \
             -javapkg=com.niefigger.wptoolkit.nativecore -tags "$lite_tags" \
             -ldflags "$(cat release/LDFLAGS) -s -w" -o "$RUNNER_TEMP/nf-probe-lite.aar" ./nfprobeliteapi
@@ -176,6 +177,12 @@ jobs:
             printf 'NF Probe Lite %s bytes: ' "$abi"
             wc -c < "$RUNNER_TEMP/nf-probe-lite-$abi.so"
           done
+          unzip -p "$RUNNER_TEMP/nf-probe-lite.aar" classes.jar > "$RUNNER_TEMP/nf-probe-lite-classes.jar"
+          jar tf "$RUNNER_TEMP/nf-probe-lite-classes.jar" | grep -Fx 'com/niefigger/wptoolkit/nativecore/nfprobeliteapi/Nfprobeliteapi.class'
+          javap -classpath "$RUNNER_TEMP/nf-probe-lite-classes.jar" com.niefigger.wptoolkit.nativecore.nfprobeliteapi.Nfprobeliteapi | grep -F 'version()'
+          javap -classpath "$RUNNER_TEMP/nf-probe-lite-classes.jar" com.niefigger.wptoolkit.nativecore.nfprobeliteapi.Nfprobeliteapi | grep -F 'newSession()'
+          javap -classpath "$RUNNER_TEMP/nf-probe-lite-classes.jar" com.niefigger.wptoolkit.nativecore.nfprobeliteapi.Session | grep -F 'run(java.lang.String)'
+          javap -classpath "$RUNNER_TEMP/nf-probe-lite-classes.jar" com.niefigger.wptoolkit.nativecore.nfprobeliteapi.Session | grep -F 'cancel()'
           echo "WPTOOLKIT_NF_PROBE_AAR=$RUNNER_TEMP/nf-probe.aar" >> "$GITHUB_ENV"
           echo "WPTOOLKIT_NF_PROBE_ASSETS=$RUNNER_TEMP/nf-probe-assets" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v6
@@ -355,7 +362,7 @@ jobs:
           go test -mod=readonly -tags $tags -ldflags (Get-Content release/LDFLAGS -Raw).Trim() ./cmd/wp-nf-probe ./nfprobe
           if ($LASTEXITCODE -ne 0) { throw 'NF Core probe tests failed' }
           $liteTags = $tags + ',nf_probe_lite'
-          go test -mod=readonly -timeout=2m -count=3 -v -tags $liteTags -ldflags (Get-Content release/LDFLAGS -Raw).Trim() ./nfprobelite
+          go test -mod=readonly -timeout=2m -count=3 -v -tags $liteTags -ldflags (Get-Content release/LDFLAGS -Raw).Trim() ./nfprobelite ./nfprobeliteapi
           if ($LASTEXITCODE -ne 0) { throw 'Standalone transport tests failed' }
           go test -mod=readonly -timeout=4m -count=20 -v -tags $liteTags -ldflags (Get-Content release/LDFLAGS -Raw).Trim() -run '^TestStandalone(Nested|WireGuardDelayedEventUp)' ./nfprobelite
           if ($LASTEXITCODE -ne 0) { throw 'Standalone nested stress tests failed' }
@@ -365,7 +372,8 @@ jobs:
           go build -mod=readonly -trimpath -tags $tags -ldflags $releaseFlags -o $out ./cmd/wp-nf-probe
           if ($LASTEXITCODE -ne 0) { throw 'NF Core probe build failed' }
           $liteDeps = @(go list -mod=readonly -deps -tags $liteTags ./cmd/wp-nf-probe-lite)
-          if ($LASTEXITCODE -ne 0 -or $liteDeps -contains 'github.com/sagernet/sing-box') { throw 'Lite dependency check failed' }
+          if ($LASTEXITCODE -ne 0 -or $liteDeps -contains 'github.com/sagernet/sing-box' -or $liteDeps -contains 'github.com/sagernet/sing-box/experimental/libbox') { throw 'Lite dependency check failed' }
+          Write-Host ('NF Probe Lite dependencies: ' + $liteDeps.Count)
           $liteOut = Join-Path $env:RUNNER_TEMP 'nf-probe-lite.exe'
           go build -mod=readonly -trimpath -tags $liteTags -ldflags $releaseFlags -o $liteOut ./cmd/wp-nf-probe-lite
           if ($LASTEXITCODE -ne 0) { throw 'Lite build failed' }
