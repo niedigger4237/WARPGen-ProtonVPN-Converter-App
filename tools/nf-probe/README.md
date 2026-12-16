@@ -69,3 +69,11 @@ interfaces. The existing core local H2/H3 CONNECT-IP integration and fallback
 policy tests also run on both CI hosts. The standalone wrapper tests do not
 establish a successful CONNECT session themselves. Credentials decoding, DNS,
 full chain integration and live provider testing remain separate gates.
+
+## S9.4d: isolated DNS resolver
+The resolver uses the existing miekg/dns dependency with an explicit exit and
+numeric DNS server. It performs A or AAAA queries, validates reply IDs and
+questions, bounds CNAME walks and retries truncated UDP replies through TCP
+on the same exit. No system resolver or direct fallback is used. Local pipe
+fixtures test success, truncation, invalid replies and cancellation. The caller
+still owns address-family selection; the production Box probe is unchanged.
