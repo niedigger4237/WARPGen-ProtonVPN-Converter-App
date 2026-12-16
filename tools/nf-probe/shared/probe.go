@@ -14,7 +14,7 @@ import (
     "sync"
 
     box "github.com/sagernet/sing-box"
-    "github.com/sagernet/sing-box/boxapi"
+    "github.com/sagernet/sing-box/common/dialer"
     "github.com/sagernet/sing-box/option"
 )
 
@@ -89,10 +89,8 @@ func probe(parent context.Context, raw []byte) (int64, error) {
     if instance.Outbound().Default() == nil || instance.Outbound().Default().Tag() != "proxy" {
         return 0, errors.New("INVALID_EXIT")
     }
-    client := boxapi.CreateProxyHttpClient(instance, nil)
+    client := probeHTTPClient(dialer.NewDetour(instance.Outbound(), "proxy", true))
     defer client.CloseIdleConnections()
-    client.Timeout = 10*time.Second
-    client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
     req, err := http.NewRequestWithContext(ctx, http.MethodGet, testURL, nil)
     if err != nil { return 0, errors.New("INVALID_CONFIG") }
     started := time.Now()

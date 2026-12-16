@@ -34,3 +34,13 @@ necessarily reduce linked binary size, because the minimal registry already
 excludes unrelated protocols. No live performance or size improvement is assumed.
 Baseline run 49780063376: unsigned APK 29.04 MiB, Windows ZIP 69.78 MiB;
 probe bytes arm64 26078832, armv7 24529456, amd64 27905136, Windows 24465920.
+
+## S9.3: explicit exit HTTP client
+The probe no longer imports BoxAPI, including its connection tracker. Its HTTP
+transport uses the explicit proxy detour, with unchanged HTTP/TLS timeouts,
+redirect policy and DNS resolution by the exit. The Box still owns the DNS,
+network manager, certificate store and lifecycle. CI rejects a BoxAPI dependency
+and measures the transport-only dependency graph as a lower bound for a future
+standalone host. That graph is not an independent runnable implementation.
+S9.2 run 49869084025: 571 Linux/567 Windows dependencies with either tag set;
+APK 29.04 MiB and Windows ZIP 69.78 MiB. No material saving from tags alone.
