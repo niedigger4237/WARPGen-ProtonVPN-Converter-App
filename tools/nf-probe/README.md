@@ -53,3 +53,10 @@ bidirectional encrypted UDP. Tests are run on the Linux and Windows hosts.
 The experiment is not imported by the production probe or packaged into the
 AAR/EXE. MASQUE, DNS, AWG parity and Android-device tests are future gates.
 No live server is used; this does not validate remote provider compatibility.
+
+## S9.4b: AmneziaWG transport parity
+The isolated loopback fixture now also exercises Amnezia options with synthetic
+nonzero padding. Both peers use the real NF Core endpoint, and the test checks
+bidirectional UDP as well as observed handshake datagram lengths. No payloads
+or credentials are logged. The production probe is still unchanged. This is
+not an interoperability test with WARP or a mobile-network benchmark.

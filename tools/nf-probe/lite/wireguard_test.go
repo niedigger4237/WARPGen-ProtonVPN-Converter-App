@@ -9,6 +9,7 @@ import (
     "errors"
     "net"
     "net/netip"
+    "sync/atomic"
     "testing"
     "time"
 
@@ -36,7 +37,33 @@ func (d *loopbackUnderlay) DialContext(context.Context, string, M.Socksaddr) (ne
     return nil, errors.New("unexpected stream underlay")
 }
 
+// Observe only datagram lengths, not key material or payloads. The
+// Amnezia test must actually exercise the padded handshake on the wire.
+type observedPacketConn struct {
+    net.PacketConn
+    expected int
+    seen atomic.Bool
+}
+
+func (c *observedPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
+    n, err := c.PacketConn.WriteTo(p, addr)
+    if err == nil && n == c.expected && len(p) == c.expected {
+        c.seen.Store(true)
+    }
+    return n, err
+}
+
 func TestStandaloneWireGuardLoopback(t *testing.T) {
+    testStandaloneLoopback(t, nil)
+}
+
+func TestStandaloneAmneziaLoopback(t *testing.T) {
+    // Synthetic local fixture only, not a provider configuration.
+    testStandaloneLoopback(t, &wg.AmneziaOptions{S1:16, S2:12, S4:8})
+}
+
+func testStandaloneLoopback(t *testing.T, amnezia *wg.AmneziaOptions) {
+    t.Helper()
     ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
     defer cancel()
     a, err := net.ListenPacket("udp4", "127.0.0.1:0")
@@ -45,6 +72,13 @@ func TestStandaloneWireGuardLoopback(t *testing.T) {
     b, err := net.ListenPacket("udp4", "127.0.0.1:0")
     if err != nil { t.Fatal(err) }
     defer b.Close()
+    initSize, responseSize := 148, 92
+    if amnezia != nil {
+        initSize += amnezia.S1
+        responseSize += amnezia.S2
+    }
+    observedA := &observedPacketConn{PacketConn:a, expected:initSize}
+    observedB := &observedPacketConn{PacketConn:b, expected:responseSize}
     keyA, err := ecdh.X25519().GenerateKey(rand.Reader)
     if err != nil { t.Fatal(err) }
     keyB, err := ecdh.X25519().GenerateKey(rand.Reader)
@@ -55,6 +89,7 @@ func TestStandaloneWireGuardLoopback(t *testing.T) {
             Logger: log.NewNOPFactory().Logger(),
             Address: []netip.Prefix{netip.MustParsePrefix(local)},
             MTU: 1280, Workers: 1, DisablePauses: true,
+            Amnezia: amnezia,
             PrivateKey: base64.StdEncoding.EncodeToString(private.Bytes()),
             Dialer: &loopbackUnderlay{socket:socket, peer:dst},
             Peers: []wg.PeerOptions{{
@@ -64,10 +99,10 @@ func TestStandaloneWireGuardLoopback(t *testing.T) {
             }},
         }
     }
-    left, err := OpenWireGuard(ctx, makeOptions("10.73.0.1/32", "10.73.0.2/32", keyA, keyB, a, b.LocalAddr()))
+    left, err := OpenWireGuard(ctx, makeOptions("10.73.0.1/32", "10.73.0.2/32", keyA, keyB, observedA, b.LocalAddr()))
     if err != nil { t.Fatal(err) }
     defer left.Close()
-    right, err := OpenWireGuard(ctx, makeOptions("10.73.0.2/32", "10.73.0.1/32", keyB, keyA, b, a.LocalAddr()))
+    right, err := OpenWireGuard(ctx, makeOptions("10.73.0.2/32", "10.73.0.1/32", keyB, keyA, observedB, a.LocalAddr()))
     if err != nil { t.Fatal(err) }
     defer right.Close()
     sender, err := left.ListenPacket(ctx, M.ParseSocksaddr("10.73.0.2:1"))
@@ -87,6 +122,9 @@ func TestStandaloneWireGuardLoopback(t *testing.T) {
     if _, err := receiver.WriteTo([]byte("nf-lite-response"), from); err != nil { t.Fatal(err) }
     n, _, err = sender.ReadFrom(buf)
     if err != nil || string(buf[:n]) != "nf-lite-response" { t.Fatalf("response not received: %v", err) }
+    if !observedA.seen.Load() || !observedB.seen.Load() {
+        t.Fatal("expected handshake datagram lengths not observed")
+    }
 }
 
 func TestStandaloneRejectsUnsafeOrCanceledOptions(t *testing.T) {
