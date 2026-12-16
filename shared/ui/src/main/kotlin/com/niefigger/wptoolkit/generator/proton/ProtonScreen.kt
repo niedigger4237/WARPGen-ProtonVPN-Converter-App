@@ -124,8 +124,8 @@ internal fun ProtonScreen(
                     }
                 }
                 OutlinedTextField(state.nativePort, state::changeNativePort, Modifier.fillMaxWidth(),
-                    enabled = !busy, singleLine = true, label = { Text("Port (optional if catalog has one)") })
-                Text("Select .conf files and a decoded catalog JSON. Choose a port if the catalog does not specify a single port. DNS is exported in a config fragment.",
+                    enabled = !busy, singleLine = true, label = { Text(if (state.overMasque && state.catalog.isEmpty()) "Proton port (blank = original port)" else "Port (optional if catalog has one)") })
+                Text(if (state.overMasque) "Catalog is optional for Proton over WARP. Without it the original WireGuard endpoint and port are used. A supplied catalog must match the profile." else "Select .conf files and a decoded catalog JSON. Choose a port if the catalog does not specify a single port. DNS is exported in a config fragment.",
                     style = MaterialTheme.typography.bodySmall)
             }
         }
