@@ -95,3 +95,15 @@ uses OpenMASQUEChain. A real DNS query traverses both encrypted layers.
 The fixture uses loopback physical sockets, generated keys and a pinned TLS
 peer. This tests local composition, not WARP provider compatibility. The
 shipping probe remains unchanged.
+
+## S9.4e.2a: local startup barrier and stress gate
+Run 49900560110 failed on Linux in nested AWG, H2 and H3 (one failure each),
+while Windows passed. The pinned core's EventUp handler runs asynchronously;
+Start can return before the device/peer becomes locally active. This is a
+plausible first-packet race, not yet a proven explanation of every timeout.
+The Lite-only build-tag overlay adds a synchronous, idempotent Up barrier after
+IPC setup. A delayed EventUp regression exercises actual UDP before the event
+is released. Both CI hosts repeat nested and delayed-event tests 20 times,
+in addition to the usual suite; nested DNS latency is recorded without keys
+or packet contents. DNS timeout is unchanged. The shipping probe builds without
+the nf_probe_lite tag; no change to production Box or pinned NF Core source.

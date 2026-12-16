@@ -27,6 +27,11 @@ func OpenWireGuard(ctx context.Context, options wg.EndpointOptions) (*wg.Endpoin
         _ = endpoint.Close()
         return nil, errors.New("endpoint start failed")
     }
+    if err := endpoint.EnsureProbeUserspaceReady(); err != nil {
+        _ = endpoint.Close()
+        if ctx.Err() != nil { return nil, ctx.Err() }
+        return nil, errors.New("endpoint readiness failed")
+    }
     if err := ctx.Err(); err != nil {
         _ = endpoint.Close()
         return nil, err

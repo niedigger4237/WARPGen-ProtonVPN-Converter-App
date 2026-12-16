@@ -116,7 +116,9 @@ func TestStandaloneNestedAWGWithDNS(t *testing.T){
         _,err=dnsSocket.WriteTo(data,from)
         reply<-err
     }()
+    dnsStarted:=time.Now()
     ips,err:=chain.Resolver().LookupIP(ctx,"nested.example",dns.TypeA)
+    t.Logf("nested DNS duration=%s success=%t",time.Since(dnsStarted).Round(time.Millisecond),err==nil)
     if err!=nil||len(ips)!=1||ips[0]!=netip.MustParseAddr("192.0.2.42"){t.Fatalf("nested DNS failed: %v %v",ips,err)}
     if err:=<-reply;err!=nil{t.Fatal(err)}
     if err:=chain.Close();err!=nil{t.Fatal(err)}

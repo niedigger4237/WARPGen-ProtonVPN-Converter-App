@@ -7,6 +7,8 @@ import (
     "crypto/rand"
     "encoding/base64"
     "errors"
+    "fmt"
+    "sync"
     "net"
     "net/netip"
     "sync/atomic"
@@ -14,6 +16,7 @@ import (
     "time"
 
     "github.com/sagernet/sing-box/log"
+    "github.com/sagernet/sing/common/logger"
     wg "github.com/sagernet/sing-box/transport/wireguard"
     M "github.com/sagernet/sing/common/metadata"
     N "github.com/sagernet/sing/common/network"
@@ -53,16 +56,39 @@ func (c *observedPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
     return n, err
 }
 
+// Deliberately delay the asynchronous EventUp handler. The explicit local
+// readiness barrier must allow a real exchange before that event is released.
+type delayedEventLogger struct {
+    logger.ContextLogger
+    entered chan struct{}
+    release chan struct{}
+    once sync.Once
+}
+
+func (l *delayedEventLogger) Debug(args ...any) {
+    if fmt.Sprint(args...) == "interface up requested" {
+        l.once.Do(func(){close(l.entered)})
+        select {
+        case <-l.release:
+        case <-time.After(3*time.Second):
+        }
+    }
+}
+
 func TestStandaloneWireGuardLoopback(t *testing.T) {
-    testStandaloneLoopback(t, nil)
+    testStandaloneLoopback(t, nil, false)
+}
+
+func TestStandaloneWireGuardDelayedEventUp(t *testing.T) {
+    testStandaloneLoopback(t, nil, true)
 }
 
 func TestStandaloneAmneziaLoopback(t *testing.T) {
     // Synthetic local fixture only, not a provider configuration.
-    testStandaloneLoopback(t, &wg.AmneziaOptions{S1:16, S2:12, S4:8})
+    testStandaloneLoopback(t, &wg.AmneziaOptions{S1:16, S2:12, S4:8}, false)
 }
 
-func testStandaloneLoopback(t *testing.T, amnezia *wg.AmneziaOptions) {
+func testStandaloneLoopback(t *testing.T, amnezia *wg.AmneziaOptions, delayEvent bool) {
     t.Helper()
     ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
     defer cancel()
@@ -99,9 +125,24 @@ func testStandaloneLoopback(t *testing.T, amnezia *wg.AmneziaOptions) {
             }},
         }
     }
-    left, err := OpenWireGuard(ctx, makeOptions("10.73.0.1/32", "10.73.0.2/32", keyA, keyB, observedA, b.LocalAddr()))
+    leftOptions := makeOptions("10.73.0.1/32", "10.73.0.2/32", keyA, keyB, observedA, b.LocalAddr())
+    var gate *delayedEventLogger
+    if delayEvent {
+        gate = &delayedEventLogger{ContextLogger:leftOptions.Logger, entered:make(chan struct{}), release:make(chan struct{})}
+        leftOptions.Logger = gate
+    }
+    left, err := OpenWireGuard(ctx, leftOptions)
     if err != nil { t.Fatal(err) }
-    defer left.Close()
+    defer func(){
+        if gate != nil { close(gate.release) }
+        _ = left.Close()
+    }()
+    if gate != nil {
+        select {
+        case <-gate.entered:
+        case <-time.After(time.Second): t.Fatal("EventUp did not reach gate")
+        }
+    }
     right, err := OpenWireGuard(ctx, makeOptions("10.73.0.2/32", "10.73.0.1/32", keyB, keyA, observedB, a.LocalAddr()))
     if err != nil { t.Fatal(err) }
     defer right.Close()
@@ -111,7 +152,9 @@ func testStandaloneLoopback(t *testing.T, amnezia *wg.AmneziaOptions) {
     receiver, err := right.ListenPacket(ctx, M.ParseSocksaddr("10.73.0.1:1"))
     if err != nil { t.Fatal(err) }
     defer receiver.Close()
-    deadline := time.Now().Add(10*time.Second)
+    budget := 10*time.Second
+    if delayEvent { budget = time.Second } // complete before the gate's 3s escape
+    deadline := time.Now().Add(budget)
     if err := sender.SetDeadline(deadline); err != nil { t.Fatal(err) }
     if err := receiver.SetDeadline(deadline); err != nil { t.Fatal(err) }
     // Data crosses real WireGuard crypto and two userspace IP stacks.

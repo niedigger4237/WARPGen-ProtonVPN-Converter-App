@@ -130,6 +130,7 @@ jobs:
           cp tools/nf-probe/shared/*.go "$src/nfprobe/"
           mkdir -p "$src/nfprobelite"
           cp tools/nf-probe/lite/*.go "$src/nfprobelite/"
+          cp tools/nf-probe/core-overlay/nf_probe_lite_ready.go "$src/transport/wireguard/"
           cp "$src/LICENSE" "$RUNNER_TEMP/nf-probe-assets/generator/licenses/nf-core-LICENSE.txt"
           cp tools/nf-probe/README.md "$RUNNER_TEMP/nf-probe-assets/generator/licenses/nf-core-probe-README.md"
           cd "$src"
@@ -147,7 +148,9 @@ jobs:
             echo 'Unexpected BoxAPI dependency'; exit 1
           fi
           CGO_ENABLED=0 go test -mod=readonly -tags "$tags" -ldflags "$(cat release/LDFLAGS)" ./nfprobe
-          CGO_ENABLED=0 go test -mod=readonly -timeout=2m -count=3 -v -tags "$tags" -ldflags "$(cat release/LDFLAGS)" ./nfprobelite
+          lite_tags="$tags,nf_probe_lite"
+          CGO_ENABLED=0 go test -mod=readonly -timeout=2m -count=3 -v -tags "$lite_tags" -ldflags "$(cat release/LDFLAGS)" ./nfprobelite
+          CGO_ENABLED=0 go test -mod=readonly -timeout=4m -count=20 -v -tags "$lite_tags" -ldflags "$(cat release/LDFLAGS)" -run '^TestStandalone(Nested|WireGuardDelayedEventUp)' ./nfprobelite
           CGO_ENABLED=0 go test -mod=readonly -timeout=2m -count=1 -v -tags "$tags" -ldflags "$(cat release/LDFLAGS)" -run '^TestNFMasque(H2LocalConnectIP|H3LocalConnectIP|AutoHTTP2|CloseCancelsHandshake|H3WrongPeerRejectedBeforeConnect)' ./transport/masque
           gomobile bind -target=android/arm64,android/arm,android/amd64 -androidapi=23 \
             -javapkg=com.niefigger.wptoolkit.nativecore -tags "$tags" \
@@ -313,6 +316,7 @@ jobs:
           Copy-Item tools/nf-probe/shared/*.go "$src/nfprobe/"
           New-Item -ItemType Directory -Path "$src/nfprobelite" -Force | Out-Null
           Copy-Item tools/nf-probe/lite/*.go "$src/nfprobelite/"
+          Copy-Item tools/nf-probe/core-overlay/nf_probe_lite_ready.go "$src/transport/wireguard/"
           Push-Location $src
           $tags = 'with_gvisor,with_quic,with_wireguard,with_utls,badlinkname,tfogo_checklinkname0,with_masque'
           $fullTags = 'with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0,with_masque'
@@ -328,8 +332,11 @@ jobs:
           if ($slimDeps -contains 'github.com/sagernet/sing-box/boxapi') { throw 'Unexpected BoxAPI dependency' }
           go test -mod=readonly -tags $tags -ldflags (Get-Content release/LDFLAGS -Raw).Trim() ./cmd/wp-nf-probe ./nfprobe
           if ($LASTEXITCODE -ne 0) { throw 'NF Core probe tests failed' }
-          go test -mod=readonly -timeout=2m -count=3 -v -tags $tags -ldflags (Get-Content release/LDFLAGS -Raw).Trim() ./nfprobelite
+          $liteTags = $tags + ',nf_probe_lite'
+          go test -mod=readonly -timeout=2m -count=3 -v -tags $liteTags -ldflags (Get-Content release/LDFLAGS -Raw).Trim() ./nfprobelite
           if ($LASTEXITCODE -ne 0) { throw 'Standalone transport tests failed' }
+          go test -mod=readonly -timeout=4m -count=20 -v -tags $liteTags -ldflags (Get-Content release/LDFLAGS -Raw).Trim() -run '^TestStandalone(Nested|WireGuardDelayedEventUp)' ./nfprobelite
+          if ($LASTEXITCODE -ne 0) { throw 'Standalone nested stress tests failed' }
           go test -mod=readonly -timeout=2m -count=1 -v -tags $tags -ldflags (Get-Content release/LDFLAGS -Raw).Trim() -run '^TestNFMasque(H2LocalConnectIP|H3LocalConnectIP|AutoHTTP2|CloseCancelsHandshake|H3WrongPeerRejectedBeforeConnect)' ./transport/masque
           if ($LASTEXITCODE -ne 0) { throw 'MASQUE transport regression failed' }
           $releaseFlags = (Get-Content release/LDFLAGS -Raw).Trim() + ' -s -w'
