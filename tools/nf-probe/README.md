@@ -23,3 +23,14 @@ tags remain unchanged. No new protocol implementation or VPN service is used.
 CI reports individual native library sizes and checks the minimal registry.
 Baseline from run 49769222471: universal unsigned APK 56.24 MiB; Windows
 portable ZIP 94.73 MiB. Compare actual new artifacts before claiming savings.
+
+## Probe feature tags (S9.2)
+The Android and Windows probe builds omit with_dhcp and with_clash_api.
+The full NF Core CLI used to validate exported configurations retains its original
+feature tags. Keep gVisor, QUIC, WireGuard, MASQUE and uTLS; the latter also
+preserves the existing Proton Stealth implementation. CI reports full versus
+reduced dependency counts and actual artifact sizes. A smaller tag set does not
+necessarily reduce linked binary size, because the minimal registry already
+excludes unrelated protocols. No live performance or size improvement is assumed.
+Baseline run 49780063376: unsigned APK 29.04 MiB, Windows ZIP 69.78 MiB;
+probe bytes arm64 26078832, armv7 24529456, amd64 27905136, Windows 24465920.

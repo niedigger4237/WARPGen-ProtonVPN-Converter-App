@@ -131,7 +131,13 @@ jobs:
           cp "$src/LICENSE" "$RUNNER_TEMP/nf-probe-assets/generator/licenses/nf-core-LICENSE.txt"
           cp tools/nf-probe/README.md "$RUNNER_TEMP/nf-probe-assets/generator/licenses/nf-core-probe-README.md"
           cd "$src"
-          tags='with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0,with_masque'
+          tags='with_gvisor,with_quic,with_wireguard,with_utls,badlinkname,tfogo_checklinkname0,with_masque'
+          full_tags='with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0,with_masque'
+          # Measure the dependency graph independently of the full CLI validator.
+          go list -mod=readonly -deps -tags "$full_tags" ./nfprobe > "$RUNNER_TEMP/nf-probe-deps-full.txt"
+          go list -mod=readonly -deps -tags "$tags" ./nfprobe > "$RUNNER_TEMP/nf-probe-deps-slim.txt"
+          printf 'NF probe full-tag dependencies: '; wc -l < "$RUNNER_TEMP/nf-probe-deps-full.txt"
+          printf 'NF probe slim-tag dependencies: '; wc -l < "$RUNNER_TEMP/nf-probe-deps-slim.txt"
           CGO_ENABLED=0 go test -mod=readonly -tags "$tags" -ldflags "$(cat release/LDFLAGS)" ./nfprobe
           gomobile bind -target=android/arm64,android/arm,android/amd64 -androidapi=23 \
             -javapkg=com.niefigger.wptoolkit.nativecore -tags "$tags" \
@@ -296,7 +302,14 @@ jobs:
           New-Item -ItemType Directory -Path "$src/nfprobe" -Force | Out-Null
           Copy-Item tools/nf-probe/shared/*.go "$src/nfprobe/"
           Push-Location $src
-          $tags = 'with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0,with_masque'
+          $tags = 'with_gvisor,with_quic,with_wireguard,with_utls,badlinkname,tfogo_checklinkname0,with_masque'
+          $fullTags = 'with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0,with_masque'
+          $fullDeps = @(go list -mod=readonly -deps -tags $fullTags ./cmd/wp-nf-probe)
+          if ($LASTEXITCODE -ne 0) { throw 'Full-tag dependency listing failed' }
+          $slimDeps = @(go list -mod=readonly -deps -tags $tags ./cmd/wp-nf-probe)
+          if ($LASTEXITCODE -ne 0) { throw 'Slim-tag dependency listing failed' }
+          Write-Host ('NF probe full-tag dependencies: ' + $fullDeps.Count)
+          Write-Host ('NF probe slim-tag dependencies: ' + $slimDeps.Count)
           go test -mod=readonly -tags $tags -ldflags (Get-Content release/LDFLAGS -Raw).Trim() ./cmd/wp-nf-probe ./nfprobe
           if ($LASTEXITCODE -ne 0) { throw 'NF Core probe tests failed' }
           $releaseFlags = (Get-Content release/LDFLAGS -Raw).Trim() + ' -s -w'
