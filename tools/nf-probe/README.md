@@ -87,3 +87,11 @@ virtual stacks and sends a DNS query through both encrypted layers. The
 MASQUE composition constructor is present but an end-to-end nested MASQUE
 fixture, config decoding, HTTPS probing and device tests remain to be done.
 No production probe changes.
+
+## S9.4e.2: nested MASQUE integration fixture
+A local CONNECT-IP peer for H2 and H3 relays packets into its own gVisor stack.
+The remote WireGuard endpoint is bound inside that stack, while the client
+uses OpenMASQUEChain. A real DNS query traverses both encrypted layers.
+The fixture uses loopback physical sockets, generated keys and a pinned TLS
+peer. This tests local composition, not WARP provider compatibility. The
+shipping probe remains unchanged.
