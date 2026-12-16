@@ -59,7 +59,7 @@ private fun launchApplication() = application {
             onDispose { model.dispose() }
         }
         val presets by remember { lazy { ProtonPresets(::asset) } }
-        val proton by remember { lazy { ProtonScreenState(presets.defaults()) } }
+        val proton by remember { lazy { ProtonScreenState(presets.defaults(), awgSession = com.niefigger.wptoolkit.generator.proton.ProtonAwgPreparation.Session(::asset)) } }
         val stateHolder = rememberSaveableStateHolder()
         var tab by remember { mutableStateOf(0) }
         var message by remember { mutableStateOf("") }

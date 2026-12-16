@@ -20,6 +20,7 @@ import kotlinx.coroutines.withContext
 internal class ProtonScreenState(
     initial: ProtonConfExporter.Options,
     private val masqueSession: ProtonMasquePreparation.Session = ProtonMasquePreparation.Session(),
+    private val awgSession: ProtonAwgPreparation.Session? = null,
     private val convertBatch: suspend (List<ProtonParser.Source>, ProtonConfExporter.Options) -> ProtonStructuredExporter.Batch =
         { input, options ->
             withContext(Dispatchers.Default) {
@@ -37,6 +38,14 @@ internal class ProtonScreenState(
     private var catalogImportToken: Long? = null
     var overMasque by mutableStateOf(false)
         private set
+    val canUseAwg: Boolean get() = awgSession != null
+    var warpAwg by mutableStateOf(false)
+        private set
+    fun selectWarpAwg(value: Boolean) {
+        if (busy || resetRequested || !overMasque || (value && !canUseAwg)) return
+        warpAwg = value
+        invalidate()
+    }
     var masqueLocalProxy by mutableStateOf(false)
         private set
     var masqueHttp by mutableStateOf(MasqueExporter.Http.H2)
@@ -245,6 +254,7 @@ internal class ProtonScreenState(
         nativeTransport = null
         nativePort = ""
         overMasque = false
+        warpAwg = false
         masqueLocalProxy = false
         masqueHttp = MasqueExporter.Http.H2
         previousResult = null
@@ -291,6 +301,7 @@ internal class ProtonScreenState(
         val records = catalog
         val port = nativePort.toIntOrNull()
         val chain = overMasque
+        val awg = warpAwg
         val connection = if (masqueLocalProxy) WarpApi.Connection.LocalProxy else WarpApi.Connection.Direct
         val masqueSettings = MasqueExporter.Settings(http = masqueHttp)
         val expected = beginConversion()
@@ -302,9 +313,11 @@ internal class ProtonScreenState(
                         val source = ProtonParser.parse(input.single())
                         ProtonNativeExporter.export(source, records, ProtonEndpointCatalog.Transport.UDP, selectedPort = port)
                     }
-                    val prepared = masqueSession.prepare(proton, masqueSettings, connection)
+                    val prepared = if (awg) requireNotNull(awgSession).prepare(proton, connection)
+                        else masqueSession.prepare(proton, masqueSettings, connection)
                     ProtonStructuredExporter.Batch(listOf(ProtonConfExporter.Output(
-                        "proton-over-masque-unverified.json", prepared.chainJson)), emptyList())
+                        if (awg) "proton-over-amneziawg-unverified.json" else "proton-over-masque-unverified.json",
+                        prepared.chainJson)), emptyList())
                 } else if (transport == null) convertBatch(input, snapshot) else
                     withContext(Dispatchers.Default) {
                         val context = currentCoroutineContext()

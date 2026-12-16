@@ -97,11 +97,13 @@ internal fun ProtonScreen(
                     }
                 }
                 if (state.nativeTransport == ProtonEndpointCatalog.Transport.UDP) {
-                    GeneratorToggle("Proton over MASQUE", state.overMasque, !busy, state::selectOverMasque)
+                    GeneratorToggle("Proton over WARP", state.overMasque, !busy, state::selectOverMasque)
                     if (state.overMasque) {
                         Text("One Proton configuration. WARP is registered on conversion and reused during this session. Connectivity has not been tested.", style = MaterialTheme.typography.bodySmall)
                         GeneratorToggle("Register WARP using local proxy", state.masqueLocalProxy, !busy, state::changeMasqueProxy)
-                        GeneratorChoice("HTTP transport", MasqueExporter.Http.entries, state.masqueHttp,
+                        if (state.canUseAwg) GeneratorToggle("Use WARP AmneziaWG (UDP)", state.warpAwg, !busy, state::selectWarpAwg)
+                        if (state.warpAwg) Text("Requires UDP and a compatible WARP endpoint; connectivity is not verified.", style = MaterialTheme.typography.bodySmall)
+                        if (!state.warpAwg) GeneratorChoice("HTTP transport", MasqueExporter.Http.entries, state.masqueHttp,
                             !busy, state::changeMasqueHttp, Icons.Filled.Dns) { http -> when (http) {
                                 MasqueExporter.Http.H2 -> "HTTP/2 (TCP)"
                                 MasqueExporter.Http.H3 -> "HTTP/3 (QUIC)"

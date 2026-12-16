@@ -75,7 +75,9 @@ class ConverterActivity : ComponentActivity() {
     private val warp by lazy { ViewModelProvider(this)[AndroidWarpViewModel::class.java].model }
     private val presets by lazy { ProtonPresets { name -> applicationContext.assets.open(name).bufferedReader().use { it.readText() } } }
     private val proton by lazy {
-        files.proton ?: ProtonScreenState(presets.defaults()).also { files.proton = it }
+        files.proton ?: ProtonScreenState(presets.defaults(), awgSession = com.niefigger.wptoolkit.generator.proton.ProtonAwgPreparation.Session(
+            { name -> applicationContext.assets.open(name).bufferedReader().use { it.readText() } }
+        )).also { files.proton = it }
     }
     private fun notify(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     private fun copy(text: String) {
