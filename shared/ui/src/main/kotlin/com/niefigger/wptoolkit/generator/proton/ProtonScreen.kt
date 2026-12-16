@@ -1,5 +1,6 @@
 package com.niefigger.wptoolkit.generator.proton
 
+import com.niefigger.wptoolkit.generator.warp.MasqueExporter
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -57,7 +58,7 @@ internal fun ProtonScreen(
     val batch = state.result
     val reset = state::requestReset
     if (batch != null && batch.outputs.isNotEmpty()) {
-        ProtonResults(batch, s.format, state.nativeTransport != null, onCopy, onSave, onImport, state::editConfiguration, reset)
+        ProtonResults(batch, s.format, state.nativeTransport != null, state.overMasque, onCopy, onSave, onImport, state::editConfiguration, reset)
     } else {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -93,6 +94,19 @@ internal fun ProtonScreen(
                         ProtonEndpointCatalog.Transport.UDP -> "WireGuard UDP"
                         ProtonEndpointCatalog.Transport.TCP -> "Proton TCP"
                         ProtonEndpointCatalog.Transport.STEALTH -> "Proton Stealth"
+                    }
+                }
+                if (state.nativeTransport == ProtonEndpointCatalog.Transport.UDP) {
+                    GeneratorToggle("Proton over MASQUE", state.overMasque, !busy, state::selectOverMasque)
+                    if (state.overMasque) {
+                        Text("One Proton configuration. WARP is registered on conversion and reused during this session. Connectivity has not been tested.", style = MaterialTheme.typography.bodySmall)
+                        GeneratorToggle("Register WARP using local proxy", state.masqueLocalProxy, !busy, state::changeMasqueProxy)
+                        GeneratorChoice("HTTP transport", MasqueExporter.Http.entries, state.masqueHttp,
+                            !busy, state::changeMasqueHttp, Icons.Filled.Dns) { http -> when (http) {
+                                MasqueExporter.Http.H2 -> "HTTP/2 (TCP)"
+                                MasqueExporter.Http.H3 -> "HTTP/3 (QUIC)"
+                                MasqueExporter.Http.AUTO -> "Auto (HTTP/3 → HTTP/2)"
+                            } }
                     }
                 }
                 OutlinedTextField(state.nativePort, state::changeNativePort, Modifier.fillMaxWidth(),
@@ -249,6 +263,7 @@ private fun ProtonResults(
     batch: ProtonStructuredExporter.Batch,
     format: Conf.Format,
     native: Boolean,
+    overMasque: Boolean,
     onCopy: (String) -> Unit,
     onSave: (List<Conf.Output>) -> Unit,
     onImport: (String) -> Unit,
@@ -271,7 +286,7 @@ private fun ProtonResults(
                     Icon(Icons.Filled.CheckCircle, null, Modifier.size(30.dp))
                     Column(Modifier.weight(1f)) {
                         Text("Configuration generated", style = MaterialTheme.typography.titleMedium)
-                        Text(if (batch.errors.isEmpty()) "Ready to use" else "Some files failed")
+                        Text(if (overMasque) "Chain prepared — connectivity not verified" else if (batch.errors.isEmpty()) "Ready to use" else "Some files failed")
                     }
                 }
             }
@@ -288,7 +303,12 @@ private fun ProtonResults(
         }
         items(batch.outputs, key = { "output:${it.fileName}" }) { output ->
             GeneratorCard(output.fileName) {
-                ConfigurationPreview(output.text)
+                if (overMasque) {
+                    var reveal by remember(output) { mutableStateOf(false) }
+                    GeneratorToggle("Show private key", reveal, true) { reveal = it }
+                    Text("Configuration contains private keys. Copy and save include the original keys.", style = MaterialTheme.typography.bodySmall)
+                    ConfigurationPreview(if (reveal) output.text else redactChainKeys(output.text))
+                } else ConfigurationPreview(output.text)
                 GeneratorActions {
                     FilledTonalButton(onClick = { onCopy(output.text) }) { Icon(Icons.Filled.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Copy") }
                     FilledTonalButton(onClick = { onSave(listOf(output)) }) { Icon(Icons.Filled.FileDownload, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Save") }
@@ -318,3 +338,15 @@ private fun ProtonResults(
     }, confirmButton = { TextButton(onClick = { submit(value.trim()) }, enabled = value.isNotBlank()) { Text("Confirm") } },
         dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
 }
+
+private fun redactChainKeys(text: String): String = try {
+    fun redact(node: Any?) {
+        when (node) {
+            is org.json.JSONObject -> node.keys().asSequence().toList().forEach { key ->
+                if (key in setOf("private_key", "pre_shared_key")) node.put(key, "<hidden>") else redact(node.opt(key))
+            }
+            is org.json.JSONArray -> for (i in 0 until node.length()) redact(node.opt(i))
+        }
+    }
+    org.json.JSONObject(text).also(::redact).toString(2)
+} catch (_: Exception) { "<hidden>" }
