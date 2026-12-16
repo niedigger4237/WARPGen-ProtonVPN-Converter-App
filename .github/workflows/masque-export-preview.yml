@@ -3,7 +3,7 @@ name: MASQUE audit Preview
 on:
   workflow_dispatch:
   push:
-    branches: [feature/warp-modern-registration, feature/nf-core-masque-export]
+    branches: [feature/warp-modern-registration, feature/nf-core-masque-export, feature/proton-endpoint-catalog]
     paths:
       - '.github/workflows/masque-export-preview.yml'
       - '.github/workflows/packages.yml'
@@ -13,7 +13,9 @@ on:
       - 'shared/core/src/main/kotlin/com/niefigger/wptoolkit/generator/warp/MasqueRegistration.kt'
       - 'shared/core/src/test/kotlin/com/niefigger/wptoolkit/generator/warp/MasqueRegistrationTest.kt'
       - 'shared/core/src/main/kotlin/com/niefigger/wptoolkit/generator/warp/WarpGenerator.kt'
-      - 'shared/core/src/main/kotlin/com/niefigger/wptoolkit/generator/proton/ProtonStructuredExporter.kt'
+      - 'shared/core/src/main/kotlin/com/niefigger/wptoolkit/generator/proton/**'
+      - 'android/app/src/main/java/com/niefigger/wptoolkit/ConverterActivity.kt'
+      - 'desktop/src/main/kotlin/com/niefigger/wptoolkit/desktop/**'
       - 'shared/ui/src/main/kotlin/com/niefigger/wptoolkit/generator/**'
       - 'shared/core/src/test/kotlin/com/niefigger/wptoolkit/generator/proton/**'
       - 'shared/core/src/test/kotlin/com/niefigger/wptoolkit/generator/warp/WarpViewModelTest.kt'
