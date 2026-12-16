@@ -135,10 +135,12 @@ jobs:
           CGO_ENABLED=0 go test -mod=readonly -tags "$tags" -ldflags "$(cat release/LDFLAGS)" ./nfprobe
           gomobile bind -target=android/arm64,android/arm,android/amd64 -androidapi=23 \
             -javapkg=com.niefigger.wptoolkit.nativecore -tags "$tags" \
-            -ldflags "$(cat release/LDFLAGS)" -o "$RUNNER_TEMP/nf-probe.aar" ./nfprobe
+            -ldflags "$(cat release/LDFLAGS) -s -w" -o "$RUNNER_TEMP/nf-probe.aar" ./nfprobe
           for abi in arm64-v8a armeabi-v7a x86_64; do
             unzip -p "$RUNNER_TEMP/nf-probe.aar" "jni/$abi/libgojni.so" > "$RUNNER_TEMP/nf-probe-$abi.so"
             test -s "$RUNNER_TEMP/nf-probe-$abi.so"
+            printf 'NF probe %s bytes: ' "$abi"
+            wc -c < "$RUNNER_TEMP/nf-probe-$abi.so"
           done
           unzip -p "$RUNNER_TEMP/nf-probe.aar" classes.jar > "$RUNNER_TEMP/nf-probe-classes.jar"
           jar tf "$RUNNER_TEMP/nf-probe-classes.jar" | grep -Fx 'com/niefigger/wptoolkit/nativecore/nfprobe/Nfprobe.class'
@@ -297,9 +299,11 @@ jobs:
           $tags = 'with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0,with_masque'
           go test -mod=readonly -tags $tags -ldflags (Get-Content release/LDFLAGS -Raw).Trim() ./cmd/wp-nf-probe ./nfprobe
           if ($LASTEXITCODE -ne 0) { throw 'NF Core probe tests failed' }
-          go build -mod=readonly -tags $tags -ldflags (Get-Content release/LDFLAGS -Raw).Trim() -o $out ./cmd/wp-nf-probe
+          $releaseFlags = (Get-Content release/LDFLAGS -Raw).Trim() + ' -s -w'
+          go build -mod=readonly -trimpath -tags $tags -ldflags $releaseFlags -o $out ./cmd/wp-nf-probe
           if ($LASTEXITCODE -ne 0) { throw 'NF Core probe build failed' }
           Pop-Location
+          Write-Host ('NF probe executable bytes: ' + (Get-Item $out).Length)
           $version = & $out --self-test
           if ($LASTEXITCODE -ne 0 -or $version -ne 'WP_NF_PROBE_V1') { throw 'NF Core probe protocol mismatch' }
           "WPTOOLKIT_NF_PROBE=$out" >> $env:GITHUB_ENV

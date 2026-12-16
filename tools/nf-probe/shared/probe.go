@@ -12,7 +12,6 @@ import (
 
     box "github.com/sagernet/sing-box"
     "github.com/sagernet/sing-box/boxapi"
-    "github.com/sagernet/sing-box/include"
     "github.com/sagernet/sing-box/option"
 )
 
@@ -76,7 +75,7 @@ func validate(raw []byte) error {
 
 func probe(parent context.Context, raw []byte) (int64, error) {
     if err := validate(raw); err != nil { return 0, err }
-    ctx, cancel := context.WithTimeout(include.Context(parent), 25*time.Second)
+    ctx, cancel := context.WithTimeout(probeContext(parent), 25*time.Second)
     defer cancel()
     var options option.Options
     if err := options.UnmarshalJSONContext(ctx, raw); err != nil { return 0, err }
