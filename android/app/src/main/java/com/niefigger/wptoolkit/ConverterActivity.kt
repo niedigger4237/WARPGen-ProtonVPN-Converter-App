@@ -77,7 +77,7 @@ class ConverterActivity : ComponentActivity() {
     private val proton by lazy {
         files.proton ?: ProtonScreenState(presets.defaults(), awgSession = com.niefigger.wptoolkit.generator.proton.ProtonAwgPreparation.Session(
             { name -> applicationContext.assets.open(name).bufferedReader().use { it.readText() } }
-        )).also { files.proton = it }
+        ), chainProbe = com.niefigger.wptoolkit.generator.proton.AndroidNativeProbe.create()).also { files.proton = it }
     }
     private fun notify(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     private fun copy(text: String) {

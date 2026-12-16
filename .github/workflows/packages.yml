@@ -97,6 +97,53 @@ jobs:
           sdkmanager 'platform-tools' 'platforms;android-35' 'build-tools;35.0.0' 'ndk;25.0.8775105' 'cmake;3.22.1'
       - name: Test native lifecycle
         run: bash android/app/src/test/native/run_warp_dpi_lifecycle.sh
+      - name: Checkout pinned NF Core for Android probe
+        if: ${{ inputs.validate_masque }}
+        uses: actions/checkout@v5
+        with:
+          repository: niedigger4237/NieFigger-Core
+          ref: b5fbf514501e57c60630858fe4d883eae0b7fc9b
+          path: .nf-probe-android
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        if: ${{ inputs.validate_masque }}
+        with:
+          go-version: '1.26.4'
+          cache: false
+      - name: Build GoMobile probe AAR
+        if: ${{ inputs.validate_masque }}
+        env:
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          set -euo pipefail
+          sdkmanager 'ndk;28.0.13004108'
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.0.13004108"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+          export GOBIN="$RUNNER_TEMP/nf-probe-tools"
+          export PATH="$GOBIN:$PATH"
+          go install github.com/sagernet/gomobile/cmd/gomobile@v0.1.12
+          go install github.com/sagernet/gomobile/cmd/gobind@v0.1.12
+          root="$PWD"
+          src="$root/.nf-probe-android/source/sing-box"
+          mkdir -p "$src/nfprobe" "$RUNNER_TEMP/nf-probe-assets/generator/licenses"
+          cp tools/nf-probe/shared/*.go "$src/nfprobe/"
+          cp "$src/LICENSE" "$RUNNER_TEMP/nf-probe-assets/generator/licenses/nf-core-LICENSE.txt"
+          cp tools/nf-probe/README.md "$RUNNER_TEMP/nf-probe-assets/generator/licenses/nf-core-probe-README.md"
+          cd "$src"
+          tags='with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0,with_masque'
+          CGO_ENABLED=0 go test -mod=readonly -tags "$tags" -ldflags "$(cat release/LDFLAGS)" ./nfprobe
+          gomobile bind -target=android/arm64,android/arm,android/amd64 -androidapi=23 \
+            -javapkg=com.niefigger.wptoolkit.nativecore -tags "$tags" \
+            -ldflags "$(cat release/LDFLAGS)" -o "$RUNNER_TEMP/nf-probe.aar" ./nfprobe
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            unzip -p "$RUNNER_TEMP/nf-probe.aar" "jni/$abi/libgojni.so" > "$RUNNER_TEMP/nf-probe-$abi.so"
+            test -s "$RUNNER_TEMP/nf-probe-$abi.so"
+          done
+          unzip -p "$RUNNER_TEMP/nf-probe.aar" classes.jar > "$RUNNER_TEMP/nf-probe-classes.jar"
+          jar tf "$RUNNER_TEMP/nf-probe-classes.jar" | grep -Fx 'com/niefigger/wptoolkit/nativecore/nfprobe/Nfprobe.class'
+          echo "WPTOOLKIT_NF_PROBE_AAR=$RUNNER_TEMP/nf-probe.aar" >> "$GITHUB_ENV"
+          echo "WPTOOLKIT_NF_PROBE_ASSETS=$RUNNER_TEMP/nf-probe-assets" >> "$GITHUB_ENV"
       - name: Run unit tests and build APK
         env:
           WPTOOLKIT_MASQUE_FIXTURES: ${{ inputs.validate_masque && format('{0}/masque-fixtures', runner.temp) || '' }}
@@ -148,6 +195,18 @@ jobs:
             test -s "$RUNNER_TEMP/manager-$name"
             cmp "shared/core/src/main/resources/generator/byedpi-manager/$name" "$RUNNER_TEMP/manager-$name"
           done
+      - name: Verify NF Core probe inside APK
+        if: ${{ inputs.validate_masque }}
+        run: |
+          set -euo pipefail
+          apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            unzip -p "$apk" "lib/$abi/libgojni.so" > "$RUNNER_TEMP/packaged-nf-probe-$abi.so"
+            test -s "$RUNNER_TEMP/packaged-nf-probe-$abi.so"
+            file "$RUNNER_TEMP/packaged-nf-probe-$abi.so"
+          done
+          unzip -p "$apk" assets/generator/licenses/nf-core-LICENSE.txt > "$RUNNER_TEMP/packaged-nf-license"
+          cmp "$WPTOOLKIT_NF_PROBE_ASSETS/generator/licenses/nf-core-LICENSE.txt" "$RUNNER_TEMP/packaged-nf-license"
       - name: Sign and verify APK
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -232,9 +291,11 @@ jobs:
           $license = Join-Path $src 'LICENSE'
           New-Item -ItemType Directory -Path "$src/cmd/wp-nf-probe" -Force | Out-Null
           Copy-Item tools/nf-probe/*.go "$src/cmd/wp-nf-probe/"
+          New-Item -ItemType Directory -Path "$src/nfprobe" -Force | Out-Null
+          Copy-Item tools/nf-probe/shared/*.go "$src/nfprobe/"
           Push-Location $src
           $tags = 'with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0,with_masque'
-          go test -mod=readonly -tags $tags -ldflags (Get-Content release/LDFLAGS -Raw).Trim() ./cmd/wp-nf-probe
+          go test -mod=readonly -tags $tags -ldflags (Get-Content release/LDFLAGS -Raw).Trim() ./cmd/wp-nf-probe ./nfprobe
           if ($LASTEXITCODE -ne 0) { throw 'NF Core probe tests failed' }
           go build -mod=readonly -tags $tags -ldflags (Get-Content release/LDFLAGS -Raw).Trim() -o $out ./cmd/wp-nf-probe
           if ($LASTEXITCODE -ne 0) { throw 'NF Core probe build failed' }

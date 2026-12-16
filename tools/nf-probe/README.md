@@ -9,5 +9,8 @@ core license is included in the package. Build commands are in packages.yml.
 This is a one-shot HTTPS connectivity probe, not a VPN service. It reads one
 bounded JSON document from stdin and writes one latency line on success.
 No config file, listening socket or proxy fallback is used.
-The Android build currently exports unverified configurations; it has not
-yet integrated the helper. Live network tests are not performed in CI.
+The Android preview builds the same shared Go package as a GoMobile AAR for
+arm64-v8a, armeabi-v7a and x86_64. The app calls it directly through a
+cancelable session, without starting a VPN or writing credential files.
+Non-preview/local builds without the AAR explicitly export unverified configs.
+Live network tests are not performed in CI.
