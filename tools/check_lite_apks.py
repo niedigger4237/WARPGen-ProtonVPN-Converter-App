@@ -1,4 +1,4 @@
-"""Verify each experimental APK contains only the selected native ABI(s)."""
+"""Verify each APK contains exactly the selected native ABI(s) and probe bytes."""
 import hashlib
 from pathlib import Path
 import shutil
@@ -8,7 +8,7 @@ from zipfile import ZipFile
 ABIS = {"arm64-v8a", "armeabi-v7a", "x86_64"}
 
 
-def verify(directory, aar, destination):
+def verify(directory, aar, destination, variant=None):
     destination.mkdir(parents=True, exist_ok=True)
     seen = set()
     with ZipFile(aar) as source:
@@ -26,7 +26,7 @@ def verify(directory, aar, destination):
             elif len(actual) == 1 and actual <= ABIS:
                 label = next(iter(actual))
             else:
-                raise ValueError("Unexpected ABI set")
+                raise ValueError(f"Unexpected ABI set in {apk.name}: {sorted(actual)}")
             if label in seen:
                 raise ValueError("Duplicate APK variant")
             for abi in actual:
@@ -40,11 +40,15 @@ def verify(directory, aar, destination):
         seen.add(label)
         shutil.copyfile(apk, destination / f"{label}.apk")
         print(f"Verified Lite APK {label}: {apk.stat().st_size} bytes")
-    if seen != ABIS | {"universal"}:
-        raise ValueError("Expected universal and three ABI APKs")
+    required = {variant} if variant else ABIS | {"universal"}
+    if seen != required:
+        raise ValueError(f"Expected {sorted(required)}, got {sorted(seen)}")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
-        raise SystemExit("Usage: check_lite_apks.py APK_DIRECTORY AAR OUTPUT_DIRECTORY")
-    verify(*(Path(x) for x in sys.argv[1:]))
+    if len(sys.argv) not in (4, 5):
+        raise SystemExit("Usage: check_lite_apks.py APK_DIRECTORY AAR OUTPUT_DIRECTORY [ABI]")
+    variant = sys.argv[4] if len(sys.argv) == 5 else None
+    if variant and variant not in ABIS | {"universal"}:
+        raise SystemExit("Invalid ABI")
+    verify(*(Path(x) for x in sys.argv[1:4]), variant=variant)

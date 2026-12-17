@@ -150,3 +150,20 @@ helper hash and executes the existing package smoke test. No runtime fallback
 is introduced. Kotlin-generated synthetic probe envelopes for AWG and all
 MASQUE modes are parsed by the Lite implementation without opening sockets.
 Real provider and platform trust-store testing is still required.
+
+## S9.7: Lite as primary package implementation
+Run 49982526973 passed all transport repetitions and all eight Kotlin fixture
+parses. Ordinary packages built; Lite ARM64 and ARMv7 passed byte identity;
+APK variant enumeration failed and Windows returned the expected negative
+CLI test's exit code after a successful smoke test. Use explicit NDK ABI
+filters per APK rather than AGP split enumeration. The default APK and ZIP
+now embed Lite in every reusable workflow (including non-audit previews).
+The original Android application ID and release artifact names are preserved.
+Previews also emit three single-ABI APKs. All are alternative installs of the
+same application, not side-by-side apps. Diagnostic ordinary AAR/EXE and
+packages require explicit diagnostic_probe=true, forbidden for releases;
+the diagnostic APK has its own application ID. No runtime fallback. Local
+Gradle without an AAR remains a no-probe developer build; supplying an AAR
+selects Lite unless explicit diagnostic mode is set. All transport tests and
+Kotlin parser fixtures remain gates. Device/provider and trust-store parity
+are still unverified. No main merge or stable release performed.
