@@ -1,5 +1,6 @@
 package com.niefigger.wptoolkit.generator.warp
 
+import com.niefigger.wptoolkit.generator.proton.ProtonNativeAwg
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -327,6 +328,31 @@ class WarpViewModelTest {
         assertNotNull(idle(model).output)
         assertEquals(2, attempts)
     }
+    @Test fun nativeProfileSwitchDiscardsOnlyAutomaticSignatures() = runBlocking {
+        var registrations = 0
+        val model = WarpViewModel(::asset, this, registerNetwork = { account(++registrations) })
+        model.settings(model.state.value.settings.copy(i = listOf("", "", "", "", "<r 10>")))
+        model.generate()
+        val legacy = requireNotNull(idle(model).output)
+        assertTrue(legacy.text.contains("I1 ="))
+        model.editConfiguration()
+        model.settings(model.state.value.settings.copy(nativeProfile = ProtonNativeAwg.Profile.FIREFOX,
+            domain = "example.com"))
+        assertTrue(model.state.value.settings.i.first().isEmpty())
+        assertEquals("<r 10>", model.state.value.settings.i[4])
+        model.generate()
+        val native = requireNotNull(idle(model).output)
+        assertFalse(native.text.contains("I1 ="))
+        assertTrue(native.text.contains("Ib = firefox"))
+        assertTrue(native.text.contains("I5 = <r 10>"))
+        model.editConfiguration()
+        model.settings(model.state.value.settings.copy(nativeProfile = null))
+        model.generate()
+        assertTrue(requireNotNull(idle(model).output).text.contains("I1 ="))
+        assertEquals(1, registrations)
+        model.dispose()
+    }
+
     @Test fun editingAwg1BothWaysKeepsAccountAndEndpoint() = runBlocking {
         var registrations = 0
         val model = WarpViewModel(::asset, this, registerNetwork = { account(++registrations) })

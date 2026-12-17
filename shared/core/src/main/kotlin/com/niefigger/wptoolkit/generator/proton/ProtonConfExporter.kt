@@ -58,6 +58,9 @@ internal object ProtonConfExporter {
         }
 
     internal fun awg(p: ProtonParser.Config, o: Options): Map<String, String> {
+        require(listOf("ip", "id", "ib").none { it in p.awg }) {
+            "Source protocol masking cannot be converted without losing its native fields"
+        }
         val result = linkedMapOf<String, String>()
         if (!o.noJunk) {
             val (jc, min, max) = junkValues(o)
