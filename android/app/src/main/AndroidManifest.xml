@@ -7,7 +7,7 @@
         android:usesCleartextTraffic="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
-        android:label="WP Toolkit"
+        android:label="${appLabel}"
         android:theme="@style/Theme.WPToolkit">
         <activity
             android:name=".ConverterActivity"

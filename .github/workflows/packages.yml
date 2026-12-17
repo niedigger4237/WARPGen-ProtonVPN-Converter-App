@@ -194,7 +194,347 @@ jobs:
       - name: Run unit tests and build APK
         env:
           WPTOOLKIT_MASQUE_FIXTURES: ${{ inputs.validate_masque && format('{0}/masque-fixtures', runner.temp) || '' }}
+          WPTOOLKIT_LITE_FIXTURES: ${{ inputs.validate_masque && format('{0}/lite-fixtures', runner.temp) || '' }}
         run: python3 tools/gradle_ci.py android
+      - name: Validate Kotlin-generated probe envelopes in Lite
+        if: ${{ inputs.validate_masque }}
+        env:
+          CGO_ENABLED: '0'
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+          WPTOOLKIT_LITE_FIXTURES: ${{ runner.temp }}/lite-fixtures
+        working-directory: .nf-probe-android/source/sing-box
+        run: |
+          set -euo pipefail
+          test -s "$WPTOOLKIT_LITE_FIXTURES/awg-chain.json"
+          go test -mod=readonly -count=1 -v -tags 'with_gvisor,with_quic,with_wireguard,with_utls,badlinkname,tfogo_checklinkname0,with_masque,nf_probe_lite' -ldflags "$(cat release/LDFLAGS)" -run '^TestKotlinProbeFixtures
+        if: ${{ inputs.validate_masque }}
+        uses: actions/checkout@v5
+        with:
+          repository: niedigger4237/NieFigger-Core
+          ref: 39fb3334777b5b8f725b5b3c2ec86266a4acf165
+          path: .nf-core-check
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        if: ${{ inputs.validate_masque }}
+        with:
+          go-version: '1.26.4'
+          cache: false
+      - name: Build pinned NF Core host parser
+        if: ${{ inputs.validate_masque }}
+        working-directory: .nf-core-check/source/sing-box
+        env:
+          CGO_ENABLED: '0'
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          go build -mod=readonly -tags 'with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0,with_masque' -ldflags "$(cat release/LDFLAGS)" -o "$RUNNER_TEMP/nf-core-check" ./cmd/sing-box
+      - name: Validate generated MASQUE with native client parsers
+        if: ${{ inputs.validate_masque }}
+        run: python3 tools/check_masque_exports.py "$RUNNER_TEMP/masque-fixtures" "$RUNNER_TEMP/nf-core-check"
+      - name: Report APK size
+        run: |
+          python3 -m unittest discover -s tools -p test_package_sizes.py
+          python3 tools/package_sizes.py android/app/build/outputs/apk/release/app-release-unsigned.apk
+      - name: Verify ByeDPI inside APK
+        env:
+          APK: release/app-release-unsigned.apk
+        run: |
+          set -euo pipefail
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            path="lib/$abi/libwarp_dpi.so"
+            unzip -p "android/app/build/outputs/apk/$APK" "$path" > "$RUNNER_TEMP/byedpi-$abi"
+            test -s "$RUNNER_TEMP/byedpi-$abi"
+            file "$RUNNER_TEMP/byedpi-$abi"
+          done
+          unzip -p "android/app/build/outputs/apk/$APK" assets/generator/licenses/byedpi-LICENSE.txt > "$RUNNER_TEMP/byedpi-license"
+          cmp shared/native/byedpi/LICENSE "$RUNNER_TEMP/byedpi-license"
+          for name in LICENSE NOTICE.txt; do
+            unzip -p "android/app/build/outputs/apk/$APK" "assets/generator/byedpi-manager/$name" > "$RUNNER_TEMP/manager-$name"
+            test -s "$RUNNER_TEMP/manager-$name"
+            cmp "shared/core/src/main/resources/generator/byedpi-manager/$name" "$RUNNER_TEMP/manager-$name"
+          done
+      - name: Verify NF Core probe inside APK
+        if: ${{ inputs.validate_masque }}
+        run: |
+          set -euo pipefail
+          apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            unzip -p "$apk" "lib/$abi/libgojni.so" > "$RUNNER_TEMP/packaged-nf-probe-$abi.so"
+            test -s "$RUNNER_TEMP/packaged-nf-probe-$abi.so"
+            file "$RUNNER_TEMP/packaged-nf-probe-$abi.so"
+          done
+          unzip -p "$apk" assets/generator/licenses/nf-core-LICENSE.txt > "$RUNNER_TEMP/packaged-nf-license"
+          cmp "$WPTOOLKIT_NF_PROBE_ASSETS/generator/licenses/nf-core-LICENSE.txt" "$RUNNER_TEMP/packaged-nf-license"
+      - name: Sign and verify APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+          ALIAS_PASS: ${{ secrets.ALIAS_PASS }}
+        run: |
+          set -euo pipefail
+          : "${KEYSTORE_BASE64:?Missing KEYSTORE_BASE64}" "${KEYSTORE_PASS:?Missing KEYSTORE_PASS}" "${ALIAS_PASS:?Missing ALIAS_PASS}"
+          umask 077
+          keystore=$(mktemp "${RUNNER_TEMP}/signing.XXXXXX")
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          apk="WPToolkit-$APK_VERSION-android.apk"
+          "$signer" sign --ks "$keystore" --ks-key-alias VladConvGen \
+            --ks-pass env:KEYSTORE_PASS --key-pass env:ALIAS_PASS \
+            --out "$apk" android/app/build/outputs/apk/release/app-release-unsigned.apk
+          "$signer" verify --verbose --print-certs "$apk"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: WPToolkit-android
+          path: WPToolkit-${{ env.APK_VERSION }}-android.apk
+          if-no-files-found: error
+  
+      - name: Build separate Lite Preview APKs
+        if: ${{ inputs.validate_masque && !inputs.release }}
+        env:
+          WPTOOLKIT_NF_PROBE_LITE: 'true'
+          WPTOOLKIT_NF_PROBE_AAR: ${{ runner.temp }}/nf-probe-lite.aar
+        run: |
+          set -euo pipefail
+          rm -rf android/app/build/outputs/apk/release
+          python3 tools/gradle_ci.py android
+          python3 tools/check_lite_apks.py android/app/build/outputs/apk/release "$WPTOOLKIT_NF_PROBE_AAR" "$RUNNER_TEMP/lite-apks"
+      - name: Sign and verify Lite Preview APKs
+        if: ${{ inputs.validate_masque && !inputs.release }}
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+          ALIAS_PASS: ${{ secrets.ALIAS_PASS }}
+        run: |
+          set -euo pipefail
+          : "${KEYSTORE_BASE64:?Missing KEYSTORE_BASE64}" "${KEYSTORE_PASS:?Missing KEYSTORE_PASS}" "${ALIAS_PASS:?Missing ALIAS_PASS}"
+          umask 077
+          keystore=$(mktemp "${RUNNER_TEMP}/signing.XXXXXX")
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          aapt=$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)
+          mkdir -p "$RUNNER_TEMP/lite-signed"
+          for abi in universal arm64-v8a armeabi-v7a x86_64; do
+            apk="$RUNNER_TEMP/lite-signed/WPToolkit-$APK_VERSION-lite-$abi.apk"
+            "$signer" sign --ks "$keystore" --ks-key-alias VladConvGen --ks-pass env:KEYSTORE_PASS --key-pass env:ALIAS_PASS --out "$apk" "$RUNNER_TEMP/lite-apks/$abi.apk"
+            "$signer" verify --verbose "$apk"
+            "$aapt" dump badging "$apk" > "$RUNNER_TEMP/lite-badging.txt"
+            grep -F "package: name='com.niefigger.wptoolkit.lite'" "$RUNNER_TEMP/lite-badging.txt"
+            printf 'Lite APK %s bytes: ' "$abi"; wc -c < "$apk"
+            python3 tools/package_sizes.py "$apk"
+          done
+      - uses: actions/upload-artifact@v6
+        if: ${{ inputs.validate_masque && !inputs.release }}
+        with:
+          name: WPToolkit-lite-android-preview
+          path: ${{ runner.temp }}/lite-signed/*.apk
+          if-no-files-found: error
+
+  # Portable Compose Desktop with embedded ciadpi.
+  desktop-preview:
+    if: ${{ inputs.platform != 'android' }}
+    needs: [version]
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: false
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.12' }
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+      - name: Build vendored ciadpi DLL
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          mkdir -p desktop/build/ciadpi
+          cp shared/native/byedpi-windows/LICENSE desktop/build/ciadpi/
+          cmake -S desktop/src/main/cpp/ciadpi -B desktop/build/ciadpi-dll -G Ninja -DCMAKE_BUILD_TYPE=Release -DJAVA_HOME="$(cygpath -m "$JAVA_HOME")"
+          cmake --build desktop/build/ciadpi-dll
+          cp desktop/build/ciadpi-dll/ciadpi.dll desktop/build/ciadpi/
+      - name: Test vendored ciadpi DLL lifecycle
+        shell: msys2 {0}
+        run: ctest --test-dir desktop/build/ciadpi-dll --output-on-failure --no-tests=error -V
+      - name: Checkout pinned NF Core for Windows probe
+        if: ${{ inputs.validate_masque }}
+        uses: actions/checkout@v5
+        with:
+          repository: niedigger4237/NieFigger-Core
+          ref: b5fbf514501e57c60630858fe4d883eae0b7fc9b
+          path: .nf-probe-core
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        if: ${{ inputs.validate_masque }}
+        with:
+          go-version: '1.26.4'
+          cache: false
+      - name: Build and test isolated NF Core probe
+        if: ${{ inputs.validate_masque }}
+        shell: pwsh
+        env:
+          CGO_ENABLED: '0'
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = (Get-Location).Path
+          $src = Join-Path $root '.nf-probe-core/source/sing-box'
+          $out = Join-Path $env:RUNNER_TEMP 'nf-probe.exe'
+          $license = Join-Path $src 'LICENSE'
+          New-Item -ItemType Directory -Path "$src/cmd/wp-nf-probe" -Force | Out-Null
+          Copy-Item tools/nf-probe/*.go "$src/cmd/wp-nf-probe/"
+          New-Item -ItemType Directory -Path "$src/nfprobe" -Force | Out-Null
+          Copy-Item tools/nf-probe/shared/*.go "$src/nfprobe/"
+          New-Item -ItemType Directory -Path "$src/nfprobelite" -Force | Out-Null
+          Copy-Item tools/nf-probe/lite/*.go "$src/nfprobelite/"
+          New-Item -ItemType Directory -Path "$src/nfprobeliteapi","$src/cmd/wp-nf-probe-lite" -Force | Out-Null
+          Copy-Item tools/nf-probe/lite-api/*.go "$src/nfprobeliteapi/"
+          Copy-Item tools/nf-probe/lite-cli/*.go "$src/cmd/wp-nf-probe-lite/"
+          Copy-Item tools/nf-probe/core-overlay/nf_probe_lite_ready.go "$src/transport/wireguard/"
+          Push-Location $src
+          $tags = 'with_gvisor,with_quic,with_wireguard,with_utls,badlinkname,tfogo_checklinkname0,with_masque'
+          $fullTags = 'with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0,with_masque'
+          $fullDeps = @(go list -mod=readonly -deps -tags $fullTags ./cmd/wp-nf-probe)
+          if ($LASTEXITCODE -ne 0) { throw 'Full-tag dependency listing failed' }
+          $slimDeps = @(go list -mod=readonly -deps -tags $tags ./cmd/wp-nf-probe)
+          if ($LASTEXITCODE -ne 0) { throw 'Slim-tag dependency listing failed' }
+          Write-Host ('NF probe full-tag dependencies: ' + $fullDeps.Count)
+          Write-Host ('NF probe slim-tag dependencies: ' + $slimDeps.Count)
+          $transportDeps = @(go list -mod=readonly -deps -tags $tags ./transport/wireguard ./transport/masque)
+          if ($LASTEXITCODE -ne 0) { throw 'Transport dependency listing failed' }
+          Write-Host ('NF probe transport-only dependencies: ' + $transportDeps.Count)
+          if ($slimDeps -contains 'github.com/sagernet/sing-box/boxapi') { throw 'Unexpected BoxAPI dependency' }
+          go test -mod=readonly -tags $tags -ldflags (Get-Content release/LDFLAGS -Raw).Trim() ./cmd/wp-nf-probe ./nfprobe
+          if ($LASTEXITCODE -ne 0) { throw 'NF Core probe tests failed' }
+          $liteTags = $tags + ',nf_probe_lite'
+          go test -mod=readonly -timeout=2m -count=3 -v -tags $liteTags -ldflags (Get-Content release/LDFLAGS -Raw).Trim() ./nfprobelite ./nfprobeliteapi
+          if ($LASTEXITCODE -ne 0) { throw 'Standalone transport tests failed' }
+          go test -mod=readonly -timeout=4m -count=20 -v -tags $liteTags -ldflags (Get-Content release/LDFLAGS -Raw).Trim() -run '^TestStandalone(Nested|WireGuardDelayedEventUp)' ./nfprobelite
+          if ($LASTEXITCODE -ne 0) { throw 'Standalone nested stress tests failed' }
+          go test -mod=readonly -timeout=2m -count=1 -v -tags $tags -ldflags (Get-Content release/LDFLAGS -Raw).Trim() -run '^TestNFMasque(H2LocalConnectIP|H3LocalConnectIP|AutoHTTP2|CloseCancelsHandshake|H3WrongPeerRejectedBeforeConnect)' ./transport/masque
+          if ($LASTEXITCODE -ne 0) { throw 'MASQUE transport regression failed' }
+          $releaseFlags = (Get-Content release/LDFLAGS -Raw).Trim() + ' -s -w'
+          go build -mod=readonly -trimpath -tags $tags -ldflags $releaseFlags -o $out ./cmd/wp-nf-probe
+          if ($LASTEXITCODE -ne 0) { throw 'NF Core probe build failed' }
+          $liteDeps = @(go list -mod=readonly -deps -tags $liteTags ./cmd/wp-nf-probe-lite)
+          if ($LASTEXITCODE -ne 0 -or $liteDeps -contains 'github.com/sagernet/sing-box' -or $liteDeps -contains 'github.com/sagernet/sing-box/experimental/libbox') { throw 'Lite dependency check failed' }
+          Write-Host ('NF Probe Lite dependencies: ' + $liteDeps.Count)
+          $liteOut = Join-Path $env:RUNNER_TEMP 'nf-probe-lite.exe'
+          go build -mod=readonly -trimpath -tags $liteTags -ldflags $releaseFlags -o $liteOut ./cmd/wp-nf-probe-lite
+          if ($LASTEXITCODE -ne 0) { throw 'Lite build failed' }
+          Write-Host ('NF Probe Lite executable bytes: ' + (Get-Item $liteOut).Length)
+          $liteVersion = & $liteOut --self-test
+          if ($LASTEXITCODE -ne 0 -or $liteVersion -ne 'WP_NF_PROBE_V1') { throw 'Lite protocol mismatch' }
+          Pop-Location
+          Write-Host ('NF probe executable bytes: ' + (Get-Item $out).Length)
+          $version = & $out --self-test
+          if ($LASTEXITCODE -ne 0 -or $version -ne 'WP_NF_PROBE_V1') { throw 'NF Core probe protocol mismatch' }
+          "WPTOOLKIT_NF_PROBE=$out" >> $env:GITHUB_ENV
+          "WPTOOLKIT_NF_PROBE_LICENSE=$license" >> $env:GITHUB_ENV
+      - uses: actions/upload-artifact@v6
+        if: ${{ inputs.validate_masque }}
+        with:
+          name: NF-probe-lite-windows-experimental
+          path: ${{ runner.temp }}/nf-probe-lite.exe
+          if-no-files-found: error
+      - name: Compile and package portable Compose Desktop
+        shell: pwsh
+        env:
+          DESKTOP_PACKAGE_VERSION: ${{ needs.version.outputs.windows_semver }}
+          DESKTOP_VERSION: ${{ inputs.release && needs.version.outputs.windows_name || format('{0}-preview', needs.version.outputs.windows_name) }}
+        run: python tools/gradle_ci.py desktop
+      - name: Verify portable Windows package
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tools -p test_check_windows_package.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/check_windows_package.py
+      - name: Smoke test packaged Windows executable
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem desktop/build/portable/*.zip | Select-Object -First 1
+          if (-not $zip) { throw "Missing portable ZIP" }
+          $dir = Join-Path $env:RUNNER_TEMP "wptoolkit-smoke"
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dir -Force
+          if ($env:WPTOOLKIT_NF_PROBE) {
+            $helper = Join-Path $dir "app/nf-probe.exe"
+            if (-not (Test-Path $helper)) { throw "Packaged NF Core probe missing" }
+            if ((Get-FileHash $helper).Hash -ne (Get-FileHash $env:WPTOOLKIT_NF_PROBE).Hash) { throw "Packaged NF Core probe hash mismatch" }
+            if (-not (Test-Path (Join-Path $dir "licenses/NFCore/LICENSE"))) { throw "NF Core license missing" }
+            $version = & $helper --self-test
+            if ($LASTEXITCODE -ne 0 -or $version -ne "WP_NF_PROBE_V1") { throw "Packaged NF Core probe failed" }
+          }
+          $env:WPTOOLKIT_PACKAGE_SMOKE = Join-Path $dir "smoke-result.txt"
+          $process = Start-Process -FilePath (Join-Path $dir "WPToolkit.exe") -ArgumentList "--package-self-test" -WorkingDirectory $dir -PassThru
+          if (-not $process.WaitForExit(90000)) {
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+            throw "Packaged smoke test timed out"
+          }
+          if (-not (Test-Path $env:WPTOOLKIT_PACKAGE_SMOKE)) { throw "Packaged smoke test did not run" }
+          $result = Get-Content $env:WPTOOLKIT_PACKAGE_SMOKE -Raw
+          Write-Host $result
+          if ($process.ExitCode -ne 0 -or $result.Trim() -ne "OK") { throw "Packaged smoke test failed" }
+      - name: Upload portable Windows preview (single ZIP)
+        if: ${{ !inputs.release }}
+        uses: actions/upload-artifact@v7
+        with:
+          path: desktop/build/portable/WPToolkit-${{ needs.version.outputs.windows_name }}-preview-windows-x64.zip
+          archive: false
+          if-no-files-found: error
+      - name: Build separate Lite Windows Preview
+        if: ${{ inputs.validate_masque && !inputs.release }}
+        shell: pwsh
+        env:
+          DESKTOP_PACKAGE_VERSION: ${{ needs.version.outputs.windows_semver }}
+          DESKTOP_VERSION: ${{ format('{0}-lite-preview', needs.version.outputs.windows_name) }}
+          WPTOOLKIT_NF_PROBE: ${{ runner.temp }}\nf-probe-lite.exe
+        run: |
+          python tools/gradle_ci.py desktop
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/check_windows_package.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $zip = Get-ChildItem desktop/build/portable/*-lite-preview-windows-x64.zip
+          if (@($zip).Count -ne 1) { throw 'Expected exactly one Lite ZIP' }
+          $dir = Join-Path $env:RUNNER_TEMP 'wptoolkit-lite-smoke'
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dir -Force
+          $helper = Join-Path $dir 'app/nf-probe.exe'
+          if ((Get-FileHash $helper).Hash -ne (Get-FileHash $env:WPTOOLKIT_NF_PROBE).Hash) { throw 'Lite helper hash mismatch' }
+          if (-not (Test-Path (Join-Path $dir 'licenses/NFCore/LICENSE'))) { throw 'NF Core license missing' }
+          $version = & $helper --self-test
+          if ($LASTEXITCODE -ne 0 -or $version -ne 'WP_NF_PROBE_V1') { throw 'Lite protocol mismatch' }
+          $response = '{}' | & $helper
+          if ($LASTEXITCODE -ne 1 -or $response -ne 'WP_NF_PROBE_V1 ERR INVALID_CONFIG') { throw 'Lite CLI error contract mismatch' }
+          $env:WPTOOLKIT_PACKAGE_SMOKE = Join-Path $dir 'smoke-result.txt'
+          $process = Start-Process -FilePath (Join-Path $dir 'WPToolkit.exe') -ArgumentList '--package-self-test' -WorkingDirectory $dir -PassThru
+          if (-not $process.WaitForExit(90000)) {
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+            throw 'Lite package smoke timed out'
+          }
+          if ($process.ExitCode -ne 0 -or (Get-Content $env:WPTOOLKIT_PACKAGE_SMOKE -Raw).Trim() -ne 'OK') { throw 'Lite package smoke failed' }
+          Write-Host ('Lite Windows ZIP bytes: ' + $zip.Length)
+      - uses: actions/upload-artifact@v7
+        if: ${{ inputs.validate_masque && !inputs.release }}
+        with:
+          path: desktop/build/portable/WPToolkit-${{ needs.version.outputs.windows_name }}-lite-preview-windows-x64.zip
+          archive: false
+          if-no-files-found: error
+      - name: Upload portable Windows release package
+        if: ${{ inputs.release }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: WPToolkit-windows
+          path: desktop/build/portable/*.zip
+          if-no-files-found: error
+ ./nfprobelite
       - name: Checkout pinned experimental NF Core
         if: ${{ inputs.validate_masque }}
         uses: actions/checkout@v5

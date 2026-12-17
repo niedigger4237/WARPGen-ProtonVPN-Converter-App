@@ -13,12 +13,15 @@ def localVersion = providers.exec {
 
 def nfProbeAar = providers.environmentVariable('WPTOOLKIT_NF_PROBE_AAR').orNull
 def nfProbeAssets = providers.environmentVariable('WPTOOLKIT_NF_PROBE_ASSETS').orNull
+def nfProbeLite = providers.environmentVariable('WPTOOLKIT_NF_PROBE_LITE').orElse('false').get().toBoolean()
+if (nfProbeLite && !nfProbeAar) throw new GradleException('Lite requires an explicit AAR')
 
 android {
     namespace 'com.niefigger.wptoolkit'
     compileSdk 35
     defaultConfig {
-        applicationId 'com.niefigger.wptoolkit'
+        applicationId nfProbeLite ? 'com.niefigger.wptoolkit.lite' : 'com.niefigger.wptoolkit'
+        manifestPlaceholders = [appLabel: nfProbeLite ? 'WP Toolkit Lite (Preview)' : 'WP Toolkit']
         minSdk 23
         targetSdk 35
         versionName taggedName.orElse(localVersion.map { it.name }).get()
@@ -32,12 +35,22 @@ android {
         }
     }
     defaultConfig {
-        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
+        if (!nfProbeLite) ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
+    }
+    if (nfProbeLite) {
+        splits {
+            abi {
+                enable true
+                reset()
+                include 'arm64-v8a', 'armeabi-v7a', 'x86_64'
+                universalApk true
+            }
+        }
     }
     sourceSets {
         main.java.srcDirs '../../shared/core/src/main/kotlin', '../../shared/ui/src/main/kotlin'
         main.assets.srcDir '../../shared/core/src/main/resources'
-        main.java.srcDir(nfProbeAar ? 'src/nfprobe/kotlin' : 'src/noNfprobe/kotlin')
+        main.java.srcDir(nfProbeLite ? 'src/nfprobelite/kotlin' : (nfProbeAar ? 'src/nfprobe/kotlin' : 'src/noNfprobe/kotlin'))
         if (nfProbeAssets) main.assets.srcDir nfProbeAssets
         test.java.srcDir '../../shared/core/src/test/kotlin'
         test.resources.srcDir '../../shared/core/src/main/resources'
@@ -58,6 +71,7 @@ android {
     }
     kotlinOptions { jvmTarget = '17' }
     packagingOptions.jniLibs.useLegacyPackaging = true
+    if (nfProbeLite) packagingOptions.jniLibs.keepDebugSymbols.add('**/libgojni.so')
 }
 
 dependencies {

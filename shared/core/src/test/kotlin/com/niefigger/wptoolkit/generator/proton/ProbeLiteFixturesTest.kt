@@ -1,0 +1,44 @@
+package com.niefigger.wptoolkit.generator.proton
+
+import com.niefigger.wptoolkit.generator.warp.MasqueAccount
+import com.niefigger.wptoolkit.generator.warp.MasqueExporter
+import com.niefigger.wptoolkit.generator.warp.MasqueKeys
+import com.niefigger.wptoolkit.generator.warp.WarpRegistration
+import kotlinx.coroutines.runBlocking
+import org.bouncycastle.util.encoders.Base64
+import org.junit.Test
+import java.io.File
+
+class ProbeLiteFixturesTest {
+    private fun key(n: Int) = Base64.toBase64String(ByteArray(32) { n.toByte() })
+    private fun asset(name: String) =
+        requireNotNull(javaClass.classLoader?.getResourceAsStream(name)).bufferedReader().use { it.readText() }
+
+    @Test fun emitActualProbeConfigurations() = runBlocking {
+        val dir = System.getenv("WPTOOLKIT_LITE_FIXTURES")?.takeIf { it.isNotBlank() }?.let(::File)
+            ?: return@runBlocking
+        check(dir.isDirectory || dir.mkdirs())
+        val proton = ProtonNativeExporter.exportForWarpChain(
+            ProtonParser.Config("synthetic", key(3), key(4), key(5),
+                listOf("10.2.0.2/32"), listOf("10.2.0.1"), listOf("0.0.0.0/0","::/0"),
+                "192.0.2.10", emptyMap(), port = 51820, mtu = 1408, keepalive = 25),
+            emptyList())
+        fun emit(name: String, prepared: ProtonMasqueChain.Prepared) {
+            File(dir, "$name-outer.json").writeText(ProtonWarpProbe.config(prepared.outerJson, ProtonWarpProbe.Stage.WARP))
+            File(dir, "$name-chain.json").writeText(ProtonWarpProbe.config(prepared.chainJson, ProtonWarpProbe.Stage.PROTON))
+        }
+        val keys = MasqueKeys.generate()
+        val peer = MasqueKeys.generate()
+        val account = MasqueAccount.validated(keys.privateKeyDer, peer.publicKeyDer,
+            "192.0.2.2", "2001:db8::2", "192.0.2.1", 443, "synthetic-device", "synthetic-token")
+        for (mode in MasqueExporter.Http.entries) {
+            val outer = MasqueExporter.render(account, MasqueExporter.Settings(MasqueExporter.Format.NF_CORE,
+                mode, http2Address = "192.0.2.3", http2Port = "8443"))
+            emit("masque-" + mode.name.lowercase(java.util.Locale.ROOT), ProtonMasqueChain.compose(proton, outer.text))
+        }
+        val session = ProtonAwgPreparation.Session(::asset) {
+            WarpRegistration.Account(key(1), key(2), "172.16.0.2/32", "2001:db8::2/128")
+        }
+        emit("awg", session.prepare(proton))
+    }
+}

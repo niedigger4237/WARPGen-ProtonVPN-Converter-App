@@ -21,3 +21,5 @@
 # GoMobile binding classes are looked up by JNI.
 -keep class com.niefigger.wptoolkit.nativecore.nfprobe.** { *; }
 -keep class go.** { *; }
+
+-keep class com.niefigger.wptoolkit.nativecore.nfprobeliteapi.** { *; }

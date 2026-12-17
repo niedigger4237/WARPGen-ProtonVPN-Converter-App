@@ -137,3 +137,16 @@ feedback delivery and error propagation. This is a fixture correction and
 a hypothesis for the observed intermittent failure, not a proven production
 transport fix. Inner MTU, all timeouts, pinned core and shipping probe are
 unchanged. Keep the full existing stress gate.
+
+## S9.5–S9.6: isolated application previews
+Run 49915993668 passed 23 nested HTTPS repetitions per mode on each host.
+Lite previews use one native binding per APK and an explicitly selected EXE
+per portable ZIP. The Android package ID is com.niefigger.wptoolkit.lite,
+with independent settings and a distinct launcher label. Universal and three
+ABI-specific APKs are built and signed only in the experimental preview.
+The ordinary APK and portable ZIP remain unchanged and independently usable.
+The Windows Lite ZIP uses the existing stdin/response protocol, verifies the
+helper hash and executes the existing package smoke test. No runtime fallback
+is introduced. Kotlin-generated synthetic probe envelopes for AWG and all
+MASQUE modes are parsed by the Lite implementation without opening sockets.
+Real provider and platform trust-store testing is still required.
