@@ -181,3 +181,14 @@ No timeout, MTU, transport, key, registration or concurrency changes.
 The regression fixture reproduces the observed ranking and tests fallback,
 cache handling, full scan, actual attempt counts and cancellation. The
 estimated reduction for that run is about 30 seconds, not a new live result.
+
+## S9.9.1: one universal Android package
+By user request, Preview and Release now produce a single primary Android
+APK containing arm64-v8a, armeabi-v7a and x86_64. Remove per-ABI rebuilds,
+signing, artifact upload and the WPTOOLKIT_APK_ABI override. The verifier
+requires exactly one APK, all three ABIs, matching native probe hashes and
+required libraries/licenses; regression checks reject missing/extra ABIs,
+wrong probe bytes and zero/multiple APKs. Keep the original application ID,
+Lite default, signing and release naming. Ordinary diagnostics remain an
+explicitly requested separate universal package, never a standard artifact.
+Windows packaging, native transport and core pin are unchanged.

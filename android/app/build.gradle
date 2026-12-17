@@ -15,9 +15,6 @@ def nfProbeAar = providers.environmentVariable('WPTOOLKIT_NF_PROBE_AAR').orNull
 def nfProbeAssets = providers.environmentVariable('WPTOOLKIT_NF_PROBE_ASSETS').orNull
 def nfProbeLite = providers.environmentVariable('WPTOOLKIT_NF_PROBE_LITE').orElse(nfProbeAar ? 'true' : 'false').get().toBoolean()
 def diagnosticProbe = providers.environmentVariable('WPTOOLKIT_NF_PROBE_DIAGNOSTIC').orElse('false').get().toBoolean()
-def apkAbi = providers.environmentVariable('WPTOOLKIT_APK_ABI').orElse('universal').get()
-def supportedAbis = ['arm64-v8a', 'armeabi-v7a', 'x86_64']
-if (!(apkAbi == 'universal' || supportedAbis.contains(apkAbi))) throw new GradleException('Unsupported APK ABI')
 if (nfProbeLite && !nfProbeAar) throw new GradleException('Lite requires an explicit AAR')
 if (diagnosticProbe && (!nfProbeAar || nfProbeLite)) throw new GradleException('Diagnostic requires ordinary AAR')
 if (nfProbeAar && !nfProbeLite && !diagnosticProbe) throw new GradleException('Ordinary probe requires explicit diagnostic mode')
@@ -42,7 +39,7 @@ android {
     }
     defaultConfig {
         ndk {
-            abiFilters.addAll(apkAbi == 'universal' ? supportedAbis : [apkAbi])
+            abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64'
         }
     }
     sourceSets {

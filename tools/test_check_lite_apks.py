@@ -25,19 +25,24 @@ class ProbeAPKTest(unittest.TestCase):
                     z.writestr("assets/generator/licenses/nf-core-LICENSE.txt", b"license")
 
             build(ABIS)
-            verify(apks, aar, root / "out", "universal")
-            for abi in ABIS:
-                build({abi})
-                verify(apks, aar, root / "out", abi)
-            build(ABIS | {"x86"})
-            with self.assertRaisesRegex(ValueError, "Unexpected ABI set"):
-                verify(apks, aar, root / "out", "universal")
-            build({"arm64-v8a"}, wrong=True)
+            verify(apks, aar, root / "out")
+            self.assertEqual(apk.read_bytes(), (root / "out" / "universal.apk").read_bytes())
+            for abis in ({"arm64-v8a"}, ABIS - {"x86_64"}, ABIS | {"x86"}):
+                build(abis)
+                with self.assertRaisesRegex(ValueError, "Unexpected ABI set"):
+                    verify(apks, aar, root / "out")
+            build(ABIS, wrong=True)
             with self.assertRaisesRegex(ValueError, "Wrong probe library"):
-                verify(apks, aar, root / "out", "arm64-v8a")
-            build({"arm64-v8a"})
-            with self.assertRaisesRegex(ValueError, "Expected"):
-                verify(apks, aar, root / "out", "x86_64")
+                verify(apks, aar, root / "out")
+            build(ABIS)
+            extra = apks / "extra.apk"
+            extra.write_bytes(apk.read_bytes())
+            with self.assertRaisesRegex(ValueError, "Expected exactly one universal APK"):
+                verify(apks, aar, root / "out")
+            extra.unlink()
+            apk.unlink()
+            with self.assertRaisesRegex(ValueError, "Expected exactly one universal APK"):
+                verify(apks, aar, root / "out")
 
 
 if __name__ == "__main__":

@@ -273,7 +273,7 @@ jobs:
           set -euo pipefail
           apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
           python3 -m unittest discover -s tools -p test_check_lite_apks.py
-          python3 tools/check_lite_apks.py android/app/build/outputs/apk/release "$WPTOOLKIT_NF_PROBE_AAR" "$RUNNER_TEMP/main-apk-check" universal
+          python3 tools/check_lite_apks.py android/app/build/outputs/apk/release "$WPTOOLKIT_NF_PROBE_AAR" "$RUNNER_TEMP/main-apk-check"
           for abi in arm64-v8a armeabi-v7a x86_64; do
             unzip -p "$apk" "lib/$abi/libgojni.so" > "$RUNNER_TEMP/packaged-nf-probe-$abi.so"
             test -s "$RUNNER_TEMP/packaged-nf-probe-$abi.so"
@@ -302,51 +302,13 @@ jobs:
           aapt=$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)
           "$aapt" dump badging "$apk" > "$RUNNER_TEMP/main-badging.txt"
           grep -F "package: name='com.niefigger.wptoolkit'" "$RUNNER_TEMP/main-badging.txt"
+          python3 tools/package_sizes.py "$apk"
       - uses: actions/upload-artifact@v6
         with:
           name: WPToolkit-android
           path: WPToolkit-${{ env.APK_VERSION }}-android.apk
           if-no-files-found: error
   
-      - name: Build ABI-specific Lite Preview APKs
-        if: ${{ !inputs.release }}
-        run: |
-          set -euo pipefail
-          for abi in arm64-v8a armeabi-v7a x86_64; do
-            rm -rf android/app/build/outputs/apk/release
-            WPTOOLKIT_APK_ABI="$abi" python3 tools/gradle_ci.py android
-            python3 tools/check_lite_apks.py android/app/build/outputs/apk/release "$WPTOOLKIT_NF_PROBE_AAR" "$RUNNER_TEMP/lite-apks" "$abi"
-          done
-      - name: Sign and verify ABI-specific Preview APKs
-        if: ${{ !inputs.release }}
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
-          ALIAS_PASS: ${{ secrets.ALIAS_PASS }}
-        run: |
-          set -euo pipefail
-          : "${KEYSTORE_BASE64:?Missing KEYSTORE_BASE64}" "${KEYSTORE_PASS:?Missing KEYSTORE_PASS}" "${ALIAS_PASS:?Missing ALIAS_PASS}"
-          umask 077
-          keystore=$(mktemp "${RUNNER_TEMP}/signing.XXXXXX")
-          trap 'rm -f "$keystore"' EXIT
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
-          signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
-          aapt=$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)
-          mkdir -p "$RUNNER_TEMP/lite-signed"
-          for abi in arm64-v8a armeabi-v7a x86_64; do
-            apk="$RUNNER_TEMP/lite-signed/WPToolkit-$APK_VERSION-android-$abi.apk"
-            "$signer" sign --ks "$keystore" --ks-key-alias VladConvGen --ks-pass env:KEYSTORE_PASS --key-pass env:ALIAS_PASS --out "$apk" "$RUNNER_TEMP/lite-apks/$abi.apk"
-            "$signer" verify --verbose "$apk"
-            "$aapt" dump badging "$apk" > "$RUNNER_TEMP/lite-badging.txt"
-            grep -F "package: name='com.niefigger.wptoolkit'" "$RUNNER_TEMP/lite-badging.txt"
-            python3 tools/package_sizes.py "$apk"
-          done
-      - uses: actions/upload-artifact@v6
-        if: ${{ !inputs.release }}
-        with:
-          name: WPToolkit-android-abi
-          path: ${{ runner.temp }}/lite-signed/*.apk
-          if-no-files-found: error
       - name: Build optional ordinary Probe diagnostic APK
         if: ${{ inputs.diagnostic_probe }}
         env:
@@ -360,7 +322,7 @@ jobs:
           set -euo pipefail
           rm -rf android/app/build/outputs/apk/release
           python3 tools/gradle_ci.py android
-          python3 tools/check_lite_apks.py android/app/build/outputs/apk/release "$WPTOOLKIT_NF_PROBE_AAR" "$RUNNER_TEMP/diagnostic-apk" universal
+          python3 tools/check_lite_apks.py android/app/build/outputs/apk/release "$WPTOOLKIT_NF_PROBE_AAR" "$RUNNER_TEMP/diagnostic-apk"
           umask 077
           keystore=$(mktemp "${RUNNER_TEMP}/signing.XXXXXX")
           trap 'rm -f "$keystore"' EXIT
