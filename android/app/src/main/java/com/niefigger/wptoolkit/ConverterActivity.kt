@@ -34,6 +34,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
+import com.niefigger.wptoolkit.generator.common.ToolkitPreferences
 import com.niefigger.wptoolkit.generator.common.ToolkitPage
 import com.niefigger.wptoolkit.generator.common.ToolkitNavigation
 import com.niefigger.wptoolkit.generator.common.ToolkitLogs
@@ -78,13 +79,15 @@ class ConverterActivity : ComponentActivity() {
             super.onCleared()
         }
     }
+    private val preferenceStore by lazy { AndroidToolkitPreferences(applicationContext) }
     private val files by lazy { ViewModelProvider(this)[FileState::class.java] }
     private val warp by lazy { ViewModelProvider(this)[AndroidWarpViewModel::class.java].model }
     private val presets by lazy { ProtonPresets { name -> applicationContext.assets.open(name).bufferedReader().use { it.readText() } } }
     private val proton by lazy {
         files.proton ?: ProtonScreenState(presets.defaults(), awgSession = com.niefigger.wptoolkit.generator.proton.ProtonAwgPreparation.Session(
             { name -> applicationContext.assets.open(name).bufferedReader().use { it.readText() } }
-        ), chainProbe = com.niefigger.wptoolkit.generator.proton.AndroidNativeProbe.create()).also { files.proton = it }
+        ), chainProbe = com.niefigger.wptoolkit.generator.proton.AndroidNativeProbe.create(),
+            initialPreferences = preferenceStore.read()).also { files.proton = it }
     }
     private fun notify(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     private fun copy(text: String) {
@@ -251,7 +254,27 @@ class ConverterActivity : ComponentActivity() {
                 tab = target.ordinal
                 navigationScope.launch { drawer.close() }
             }
-            val dark = isSystemInDarkTheme()
+            var preferences by remember { mutableStateOf(preferenceStore.read()) }
+            fun changePreferences(next: ToolkitPreferences) {
+                val updated = next.normalized()
+                val warpChanged = updated.wireGuardRegistration != preferences.wireGuardRegistration ||
+                    updated.masqueRegistration != preferences.masqueRegistration
+                val protonChanged = updated.copy(theme = preferences.theme, followLogs = preferences.followLogs,
+                    wireGuardRegistration = preferences.wireGuardRegistration, masqueRegistration = preferences.masqueRegistration) != preferences
+                if ((warpChanged && (warp.state.value.busy || warp.state.value.resetRequested)) ||
+                    (protonChanged && (proton.busy || proton.resetRequested))) return
+                if (!preferenceStore.save(updated)) { notify("Cannot save settings"); return }
+                preferences = updated
+                if (warpChanged) warp.applyRegistrationDefaults(updated)
+                if (protonChanged) proton.applyPreferences(updated)
+            }
+            val systemDark = isSystemInDarkTheme()
+            val dark = when (preferences.theme) {
+                ToolkitPreferences.Theme.SYSTEM -> systemDark
+                ToolkitPreferences.Theme.LIGHT -> false
+                ToolkitPreferences.Theme.DARK -> true
+            }
+            val version = remember { packageManager.getPackageInfo(packageName, 0).versionName ?: "Unknown" }
             val context = LocalContext.current
             val configuration = LocalConfiguration.current
             val colors = remember(context, dark, configuration) {
@@ -270,8 +293,7 @@ class ConverterActivity : ComponentActivity() {
                         }
                     ) {
                         Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
-                            ToolkitTopBar(page, { navigationScope.launch { drawer.open() } },
-                                { navigate(ToolkitPage.LOGS) })
+                            ToolkitTopBar(page, { navigationScope.launch { drawer.open() } })
                             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                                 Box(Modifier.widthIn(max = 960.dp).fillMaxSize()) {
                                     stateHolder.SaveableStateProvider(page.name) {
@@ -279,7 +301,6 @@ class ConverterActivity : ComponentActivity() {
                                             ToolkitPage.WARP -> Column(Modifier.fillMaxSize()) {
                                                 Box(Modifier.weight(1f).fillMaxWidth()) {
                                                     WarpScreen(warp, ::copy, { saveOutputs(listOf(it.fileName to it.text)) }, ::share,
-                                                        dpiSettings = { dismiss -> WarpDpiSettingsDialog(dismiss) },
                                                         externalEditActions = true, onOpenLogs = { navigate(ToolkitPage.LOGS) })
                                                 }
                                                 if (warpState.canShowEditActions) WarpEditActionBar(warp, warpState)
@@ -305,9 +326,9 @@ class ConverterActivity : ComponentActivity() {
                                             }
                                             ToolkitPage.LOGS -> ToolkitLogs(warpLogs, proton.diagnosticLines, warpState.busy, proton.busy,
                                                 onCopy = ::copy, onSave = { saveOutputs(listOf("wptoolkit-diagnostics.txt" to it)) },
-                                                onClear = { warp.clearLogs(); proton.clearDiagnostics() })
-                                            ToolkitPage.SETTINGS -> ToolkitSettings { dpiOpen = true }
-                                            ToolkitPage.ABOUT -> ToolkitAbout()
+                                                onClear = { warp.clearLogs(); proton.clearDiagnostics() }, follow = preferences.followLogs)
+                                            ToolkitPage.SETTINGS -> ToolkitSettings(preferences, ::changePreferences, warp, proton) { dpiOpen = true }
+                                            ToolkitPage.ABOUT -> ToolkitAbout(version)
                                         }
                                     }
                                 }

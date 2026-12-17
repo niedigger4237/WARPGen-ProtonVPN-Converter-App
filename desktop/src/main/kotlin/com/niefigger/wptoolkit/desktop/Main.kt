@@ -29,6 +29,7 @@ import com.niefigger.wptoolkit.generator.warp.WindowsMasqueAccountStore
 import com.niefigger.wptoolkit.generator.warp.WindowsDpiSettingsDialog
 import java.nio.file.Path
 import kotlinx.coroutines.launch
+import com.niefigger.wptoolkit.generator.common.ToolkitPreferences
 import com.niefigger.wptoolkit.generator.common.ToolkitPage
 import com.niefigger.wptoolkit.generator.common.ToolkitNavigation
 import com.niefigger.wptoolkit.generator.common.ToolkitLogs
@@ -58,9 +59,13 @@ private fun launchApplication() = application {
         icon = icon,
         state = rememberWindowState(width = 1000.dp, height = 760.dp)) {
         val scope = rememberCoroutineScope()
-        val dpiSettings = remember { WindowsDpiSettings(PortableSettings.dataDirectory(System.getProperty("jpackage.app-path"), Path.of(System.getProperty("user.dir"))), ::asset) }
+        val dataDirectory = remember { PortableSettings.dataDirectory(System.getProperty("jpackage.app-path"), Path.of(System.getProperty("user.dir"))) }
+        val preferenceStore = remember { DesktopToolkitPreferences(dataDirectory) }
+        var preferences by remember { mutableStateOf(preferenceStore.read()) }
+        val dpiSettings = remember { WindowsDpiSettings(dataDirectory, ::asset) }
         val dpi = remember(dpiSettings) { WindowsDpiTransport(dpiSettings) }
-        val model = remember(scope, dpi) { WarpViewModel(::asset, scope, dpi::register, accountStore = WindowsWarpAccountStore(), masqueStore = WindowsMasqueAccountStore()) }
+        val model = remember(scope, dpi) { WarpViewModel(::asset, scope, dpi::register, accountStore = WindowsWarpAccountStore(),
+            masqueStore = WindowsMasqueAccountStore(), initialPreferences = preferences) }
         val warpState by model.state.collectAsState()
         DisposableEffect(model) {
             onDispose { model.dispose() }
@@ -69,7 +74,7 @@ private fun launchApplication() = application {
         val proton by remember { lazy {
             ProtonScreenState(presets.defaults(),
                 awgSession = com.niefigger.wptoolkit.generator.proton.ProtonAwgPreparation.Session(::asset),
-                chainProbe = WindowsNativeProbe.locate()?.let { runner -> runner::probe })
+                chainProbe = WindowsNativeProbe.locate()?.let { runner -> runner::probe }, initialPreferences = preferences)
         } }
         val stateHolder = rememberSaveableStateHolder()
         var page by remember { mutableStateOf(ToolkitPage.WARP) }
@@ -79,7 +84,26 @@ private fun launchApplication() = application {
         val warpLogs by model.logs.collectAsState()
         DisposableEffect(proton) { onDispose { proton.cancelWork() } }
         var message by remember { mutableStateOf("") }
-        val dark = isSystemInDarkTheme()
+        fun changePreferences(next: ToolkitPreferences) {
+            val updated = next.normalized()
+            val warpChanged = updated.wireGuardRegistration != preferences.wireGuardRegistration ||
+                updated.masqueRegistration != preferences.masqueRegistration
+            val protonChanged = updated.copy(theme = preferences.theme, followLogs = preferences.followLogs,
+                wireGuardRegistration = preferences.wireGuardRegistration, masqueRegistration = preferences.masqueRegistration) != preferences
+            if ((warpChanged && (model.state.value.busy || model.state.value.resetRequested)) ||
+                (protonChanged && (proton.busy || proton.resetRequested))) return
+            if (!preferenceStore.save(updated)) { message = "Cannot save settings"; return }
+            preferences = updated
+            if (warpChanged) model.applyRegistrationDefaults(updated)
+            if (protonChanged) proton.applyPreferences(updated)
+        }
+        val systemDark = isSystemInDarkTheme()
+        val dark = when (preferences.theme) {
+            ToolkitPreferences.Theme.SYSTEM -> systemDark
+            ToolkitPreferences.Theme.LIGHT -> false
+            ToolkitPreferences.Theme.DARK -> true
+        }
+        val version = remember { runCatching { asset("wptoolkit-version.txt").trim() }.getOrDefault("Unknown") }
         val files = remember(window, scope) { DesktopFiles(window, scope, proton, { message = it }) }
         val colors = remember(dark) { if (dark) darkColorScheme() else lightColorScheme() }
         MaterialTheme(colorScheme = colors) {
@@ -143,7 +167,7 @@ private fun launchApplication() = application {
                             Column(Modifier.weight(1f).fillMaxHeight()) {
                                 ToolkitTopBar(page, {
                                     if (compact) scope.launch { drawer.open() } else expanded = !expanded
-                                }, { navigate(ToolkitPage.LOGS) })
+                                })
                                 if (message.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Text(message, Modifier.weight(1f))
                                     TextButton(onClick = { message = "" }) { Text("Dismiss") }
@@ -154,7 +178,6 @@ private fun launchApplication() = application {
                                             when (page) {
                                                 ToolkitPage.WARP -> WarpScreen(model, files::copy,
                                                     { files.save(listOf(it.fileName to it.text)) }, files::copy,
-                                                    dpiSettings = { dismiss -> WindowsDpiSettingsDialog(dpiSettings, dismiss) },
                                                     externalEditActions = sidebar, onOpenLogs = { navigate(ToolkitPage.LOGS) })
                                                 ToolkitPage.PROTON -> ProtonScreen(presets, proton, { files.pick() }, files::copy,
                                                     { outputs -> files.save(outputs.map { it.fileName to it.text }) }, files::copy,
@@ -162,9 +185,9 @@ private fun launchApplication() = application {
                                                     scope = scope, onOpenLogs = { navigate(ToolkitPage.LOGS) })
                                                 ToolkitPage.LOGS -> ToolkitLogs(warpLogs, proton.diagnosticLines, warpState.busy, proton.busy,
                                                     onCopy = files::copy, onSave = { files.save(listOf("wptoolkit-diagnostics.txt" to it)) },
-                                                    onClear = { model.clearLogs(); proton.clearDiagnostics() })
-                                                ToolkitPage.SETTINGS -> ToolkitSettings { dpiOpen = true }
-                                                ToolkitPage.ABOUT -> ToolkitAbout()
+                                                    onClear = { model.clearLogs(); proton.clearDiagnostics() }, follow = preferences.followLogs)
+                                                ToolkitPage.SETTINGS -> ToolkitSettings(preferences, ::changePreferences, model, proton) { dpiOpen = true }
+                                                ToolkitPage.ABOUT -> ToolkitAbout(version)
                                             }
                                         }
                                     }

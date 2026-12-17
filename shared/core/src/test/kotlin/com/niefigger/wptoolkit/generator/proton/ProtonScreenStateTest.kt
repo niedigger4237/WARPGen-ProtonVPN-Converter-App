@@ -353,4 +353,22 @@ class ProtonScreenStateTest {
         assertTrue(state.diagnosticLines.isEmpty())
     }
 
+    @Test fun globalPreferencesSurviveResetAndDoNotInvalidateResult() {
+        val state = ProtonScreenState(ProtonConfExporter.Options(), chainProbe = { 1 })
+        val prefs = com.niefigger.wptoolkit.generator.common.ToolkitPreferences(
+            verifyChain = false, localProxy = true, autoAwg = false,
+            awgMode = ProtonAwgSelection.Mode.FIRST_VERIFIED, reuseAwg = false)
+        val before = state.revision
+        state.applyPreferences(prefs)
+        assertEquals(before, state.revision)
+        assertFalse(state.verifyChain)
+        assertTrue(state.masqueLocalProxy)
+        assertFalse(state.autoSelectAwg)
+        state.reset()
+        assertFalse(state.verifyChain)
+        assertTrue(state.masqueLocalProxy)
+        assertEquals(ProtonAwgSelection.Mode.FIRST_VERIFIED, state.awgSelectionMode)
+        assertFalse(state.reuseAwg)
+    }
+
 }

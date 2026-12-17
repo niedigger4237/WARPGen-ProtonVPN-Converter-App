@@ -99,31 +99,19 @@ internal fun ProtonScreen(
                     GeneratorToggle("Proton over WARP", state.overMasque, !busy, state::selectOverMasque)
                     if (state.overMasque) {
                         Text("One Proton configuration. WARP is registered on conversion and reused during this session.", style = MaterialTheme.typography.bodySmall)
-                        if (state.canVerifyChain) GeneratorToggle("Verify WARP and Proton connectivity", state.verifyChain, !busy, state::selectVerifyChain)
-                        else Text("Native probe unavailable in this build. Export is unverified.", style = MaterialTheme.typography.bodySmall)
-                        GeneratorToggle("Register WARP using local proxy", state.masqueLocalProxy, !busy, state::changeMasqueProxy)
                         if (state.canUseAwg) GeneratorToggle("Use WARP AmneziaWG (UDP)", state.warpAwg, !busy, state::selectWarpAwg)
                         if (state.warpAwg) {
                             Text("Requires UDP and a compatible WARP endpoint.", style = MaterialTheme.typography.bodySmall)
-                            if (state.verifyChain) {
-                                GeneratorToggle("Automatically select WARP AWG preset", state.autoSelectAwg, !busy, state::selectAutoAwg)
-                                if (state.autoSelectAwg) {
-                                    GeneratorChoice("AWG selection", ProtonAwgSelection.Mode.entries, state.awgSelectionMode,
-                                        !busy, state::selectAwgSelectionMode, Icons.Filled.Dns) { mode -> when (mode) {
-                                            ProtonAwgSelection.Mode.ADAPTIVE -> "Adaptive (recommended)"
-                                            ProtonAwgSelection.Mode.FIRST_VERIFIED -> "First verified"
-                                            ProtonAwgSelection.Mode.LOWEST_LATENCY -> "Full latency comparison"
-                                        } }
-                                    Text(when (state.awgSelectionMode) {
-                                        ProtonAwgSelection.Mode.ADAPTIVE -> "Compare QUIC presets first. Try SIP only if none passes both checks."
-                                        ProtonAwgSelection.Mode.FIRST_VERIFIED -> "Stop at the first preset passing both checks."
-                                        ProtonAwgSelection.Mode.LOWEST_LATENCY -> "Test every preset, even if a cached preset works."
-                                    }, style = MaterialTheme.typography.bodySmall)
-                                    GeneratorToggle("Try last verified preset first during this session", state.reuseAwg, !busy, state::selectReuseAwg)
-                                }
-                            }
                             state.awgAttempt?.let { (index, total) -> Text("Testing preset $index of up to $total") }
                         }
+                        val verification = if (!state.verifyChain) "Connectivity not verified" else if (state.warpAwg && state.autoSelectAwg)
+                            "Verification enabled · " + when (state.awgSelectionMode) {
+                                ProtonAwgSelection.Mode.ADAPTIVE -> "Adaptive"
+                                ProtonAwgSelection.Mode.FIRST_VERIFIED -> "First verified"
+                                ProtonAwgSelection.Mode.LOWEST_LATENCY -> "Full comparison"
+                            } else "Connectivity verification enabled"
+                        Text(verification, style = MaterialTheme.typography.bodySmall,
+                            color = if (state.verifyChain) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
                         if (!state.warpAwg) GeneratorChoice("HTTP transport", MasqueExporter.Http.entries, state.masqueHttp,
                             !busy, state::changeMasqueHttp, Icons.Filled.Dns) { http -> when (http) {
                                 MasqueExporter.Http.H2 -> "HTTP/2 (TCP)"

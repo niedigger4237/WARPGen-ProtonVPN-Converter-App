@@ -1,6 +1,7 @@
 package com.niefigger.wptoolkit.generator.warp
 
 import android.app.Application
+import com.niefigger.wptoolkit.AndroidToolkitPreferences
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 
@@ -11,7 +12,8 @@ internal class AndroidWarpViewModel(application: Application) : AndroidViewModel
         viewModelScope,
         dpi::register,
         accountStore = AndroidWarpAccountStore(application),
-        masqueStore = AndroidMasqueAccountStore(application)
+        masqueStore = AndroidMasqueAccountStore(application),
+        initialPreferences = AndroidToolkitPreferences(application).read()
     )
 
     override fun onCleared() {

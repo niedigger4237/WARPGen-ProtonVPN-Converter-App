@@ -6,7 +6,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.niefigger.wptoolkit.generator.warp.WarpViewModel
+import com.niefigger.wptoolkit.generator.proton.ProtonScreenState
+import com.niefigger.wptoolkit.generator.proton.ProtonAwgSelection
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -49,45 +53,132 @@ internal fun ToolkitNavigation(page: ToolkitPage, navigate: (ToolkitPage) -> Uni
                         CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 })
         }
-        Text("NF Probe Lite", Modifier.padding(16.dp), style = MaterialTheme.typography.labelSmall)
     }
 }
 
 @Composable
-internal fun ToolkitTopBar(page: ToolkitPage, onMenu: () -> Unit, onLogs: () -> Unit) {
+internal fun ToolkitTopBar(page: ToolkitPage, onMenu: () -> Unit) {
     Surface(tonalElevation = 2.dp) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onMenu) { Icon(Icons.Filled.Menu, "Navigation menu") }
             Text(page.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            if (page != ToolkitPage.LOGS) IconButton(onClick = onLogs) { Icon(Icons.Filled.List, "Open logs") }
         }
     }
 }
 
+private enum class SettingsSection(val title: String) {
+    HOME("Settings"), APPEARANCE("Appearance"), WARP("WARP Generator"), PROTON("Proton Converter"),
+    NETWORK("Network"), DIAGNOSTICS("Diagnostics")
+}
+
 @Composable
-internal fun ToolkitSettings(openDpi: () -> Unit) {
+internal fun ToolkitSettings(preferences: ToolkitPreferences, change: (ToolkitPreferences) -> Unit,
+                             warp: WarpViewModel, proton: ProtonScreenState, openDpi: () -> Unit) {
+    var sectionName by rememberSaveable { mutableStateOf(SettingsSection.HOME.name) }
+    val section = SettingsSection.valueOf(sectionName)
+    val warpState by warp.state.collectAsState()
+    val warpEditable = !warpState.busy && !warpState.resetRequested
+    val protonEditable = !proton.busy && !proton.resetRequested
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        GeneratorCard("Appearance") {
-            Text("Follows the system light or dark theme.")
+        if (section != SettingsSection.HOME) Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { sectionName = SettingsSection.HOME.name }) { Text("‹ Settings") }
+            Text(section.title, style = MaterialTheme.typography.titleMedium)
         }
-        GeneratorCard("Network tools") {
-            OutlinedButton(onClick = openDpi, modifier = Modifier.fillMaxWidth()) { Text("ByeDPI settings") }
-        }
-        GeneratorCard("Diagnostics") {
-            Text("Logs are kept in memory during this session. Export explicitly to keep a copy.")
+        when (section) {
+            SettingsSection.HOME -> {
+                listOf(
+                    Triple(SettingsSection.APPEARANCE, "Application theme", Icons.Filled.Settings),
+                    Triple(SettingsSection.WARP, "Account and registration", Icons.Filled.Cloud),
+                    Triple(SettingsSection.PROTON, "Connectivity and AWG selection", Icons.Filled.Security),
+                    Triple(SettingsSection.NETWORK, "ByeDPI settings", Icons.Filled.Dns),
+                    Triple(SettingsSection.DIAGNOSTICS, "Log display preferences", Icons.Filled.List)
+                ).forEach { (target, subtitle, icon) ->
+                    GeneratorTile(target.title, subtitle, icon, true) { sectionName = target.name }
+                }
+            }
+            SettingsSection.APPEARANCE -> GeneratorCard("Theme") {
+                GeneratorChoice("Application theme", ToolkitPreferences.Theme.entries, preferences.theme, true,
+                    { change(preferences.copy(theme = it)) }) { when (it) {
+                        ToolkitPreferences.Theme.SYSTEM -> "System default"
+                        ToolkitPreferences.Theme.LIGHT -> "Light"
+                        ToolkitPreferences.Theme.DARK -> "Dark"
+                    } }
+            }
+            SettingsSection.WARP -> {
+                GeneratorCard("Registration") {
+                    fun label(value: ToolkitPreferences.Registration) = when (value) {
+                        ToolkitPreferences.Registration.AUTO -> "Automatic"
+                        ToolkitPreferences.Registration.DIRECT -> "Direct / TLS"
+                        ToolkitPreferences.Registration.LOCAL_PROXY -> "Local proxy"
+                        ToolkitPreferences.Registration.BYEDPI -> "ByeDPI (automatic)"
+                    }
+                    val wgOptions = ToolkitPreferences.Registration.entries
+                    val masqueOptions = wgOptions.filter { it != ToolkitPreferences.Registration.BYEDPI }
+                    GeneratorChoice("WireGuard / AWG API connection", wgOptions, preferences.wireGuardRegistration,
+                        warpEditable, { change(preferences.copy(wireGuardRegistration = it)) }) { label(it) }
+                    GeneratorChoice("MASQUE API connection", masqueOptions, preferences.masqueRegistration,
+                        warpEditable, { change(preferences.copy(masqueRegistration = it)) }) { label(it) }
+                    Text("Applied to the next registration. Existing accounts and exports are unchanged.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                GeneratorCard("Account") {
+                    Text(if (warpState.protocol == WarpViewModel.Protocol.MASQUE) "MASQUE account" else "WireGuard / AWG account",
+                        style = MaterialTheme.typography.labelMedium)
+                    GeneratorToggle("Remember WARP account", warpState.rememberAccount,
+                        warpEditable && warp.canRememberAccount, warp::rememberAccount)
+                    Text("Controls the protocol currently selected in WARP Generator. Encrypted account saved on Generate; turning off deletes the saved copy.",
+                        style = MaterialTheme.typography.bodySmall)
+                    warpState.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                }
+            }
+            SettingsSection.PROTON -> {
+                GeneratorCard("Connectivity") {
+                    GeneratorToggle("Verify WARP and Proton connectivity", preferences.verifyChain,
+                        protonEditable && proton.canVerifyChain, { change(preferences.copy(verifyChain = it)) })
+                    if (!proton.canVerifyChain) Text("Native probe unavailable in this build.", style = MaterialTheme.typography.bodySmall)
+                    else if (!preferences.verifyChain) Text("Exports will not be connectivity verified.", color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall)
+                    GeneratorToggle("Register WARP using local proxy", preferences.localProxy, protonEditable,
+                        { change(preferences.copy(localProxy = it)) })
+                }
+                GeneratorCard("AWG selection") {
+                    val enabled = protonEditable && proton.canVerifyChain && proton.canUseAwg && preferences.verifyChain
+                    GeneratorToggle("Automatically select WARP AWG preset", preferences.autoAwg, enabled,
+                        { change(preferences.copy(autoAwg = it)) })
+                    GeneratorChoice("Selection mode", ProtonAwgSelection.Mode.entries, preferences.awgMode,
+                        enabled && preferences.autoAwg, { change(preferences.copy(awgMode = it)) }) { when (it) {
+                            ProtonAwgSelection.Mode.ADAPTIVE -> "Adaptive (recommended)"
+                            ProtonAwgSelection.Mode.FIRST_VERIFIED -> "First verified"
+                            ProtonAwgSelection.Mode.LOWEST_LATENCY -> "Full latency comparison"
+                        } }
+                    GeneratorToggle("Try last verified preset first", preferences.reuseAwg, enabled && preferences.autoAwg,
+                        { change(preferences.copy(reuseAwg = it)) })
+                    Text("Preferences survive restart. The verified candidate itself is session-only.", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            SettingsSection.NETWORK -> GeneratorCard("Network tools") {
+                OutlinedButton(onClick = openDpi, enabled = warpEditable && protonEditable,
+                    modifier = Modifier.fillMaxWidth()) { Text("ByeDPI settings") }
+            }
+            SettingsSection.DIAGNOSTICS -> GeneratorCard("Diagnostics") {
+                GeneratorToggle("Automatically follow new events", preferences.followLogs, true,
+                    { change(preferences.copy(followLogs = it)) })
+                Text("Up to 200 events per tool in memory. Export explicitly to keep a copy.", style = MaterialTheme.typography.bodySmall)
+            }
         }
     }
 }
 
 @Composable
-internal fun ToolkitAbout() {
+internal fun ToolkitAbout(version: String) {
     Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        verticalArrangement = Arrangement.Center) {
         Icon(Icons.Filled.Security, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.height(16.dp))
         Text("WP Toolkit", style = MaterialTheme.typography.headlineMedium)
-        Text("WARP Generator & Proton Converter")
-        Text("NF Probe Lite · WireGuard · AmneziaWG · MASQUE", style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(8.dp))
+        Text("Version $version", style = MaterialTheme.typography.bodyMedium)
     }
 }

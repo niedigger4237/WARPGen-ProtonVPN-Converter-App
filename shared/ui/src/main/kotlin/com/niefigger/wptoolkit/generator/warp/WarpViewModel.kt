@@ -1,5 +1,6 @@
 package com.niefigger.wptoolkit.generator.warp
 
+import com.niefigger.wptoolkit.generator.common.ToolkitPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CancellationException
@@ -20,7 +21,8 @@ internal class WarpViewModel(
     private val registerNetwork: suspend (WarpApi.Connection) -> WarpRegistration.Account = WarpApi::register,
     private val accountStore: WarpAccountStore? = null,
     private val masqueStore: MasqueAccountStore? = null,
-    private val registerMasqueNetwork: suspend (WarpApi.Connection) -> MasqueAccount = WarpApi::registerMasque
+    private val registerMasqueNetwork: suspend (WarpApi.Connection) -> MasqueAccount = WarpApi::registerMasque,
+    initialPreferences: ToolkitPreferences = ToolkitPreferences()
 ) {
     val availableTransports get() = if (registerDpi == null || state.value.protocol == Protocol.MASQUE)
         listOf(Transport.AUTO, Transport.DIRECT, Transport.LOCAL_PROXY) else Transport.entries.toList()
@@ -45,7 +47,13 @@ internal class WarpViewModel(
     private val generator = WarpGenerator(readAsset)
     val presets get() = generator.presets
     val canRememberAccount: Boolean get() = if (state.value.protocol == Protocol.MASQUE) masqueStore != null else accountStore != null
-    private val mutableState = MutableStateFlow(State(rememberAccount = accountStore?.exists() == true))
+    private fun registration(value: ToolkitPreferences.Registration, masque: Boolean): Transport {
+        val transport = Transport.valueOf(value.name)
+        return if (transport == Transport.BYEDPI && (masque || registerDpi == null)) Transport.AUTO else transport
+    }
+    private val mutableState = MutableStateFlow(State(
+        rememberAccount = accountStore?.exists() == true,
+        transport = registration(initialPreferences.wireGuardRegistration, false)))
     val state = mutableState.asStateFlow()
     private val mutableLogs = MutableStateFlow<List<String>>(emptyList())
     val logs = mutableLogs.asStateFlow()
@@ -85,8 +93,8 @@ internal class WarpViewModel(
     private var masqueAccount: MasqueAccount? = null
     private var rememberWg = accountStore?.exists() == true
     private var rememberMasque = masqueStore?.exists() == true
-    private var wgTransport = Transport.AUTO
-    private var masqueTransport = Transport.AUTO
+    private var wgTransport = registration(initialPreferences.wireGuardRegistration, false)
+    private var masqueTransport = registration(initialPreferences.masqueRegistration, true)
     private var seed: WarpPresets.Seed? = null
     private var appliedWg: WarpGenerator.Settings? = null
     private var originalWg: WarpGenerator.Settings? = null
@@ -136,6 +144,15 @@ internal class WarpViewModel(
         if (!disposed && !mutableState.value.busy && !mutableState.value.resetRequested &&
             mutableState.value.accountAddress == null && value in availableTransports)
             mutableState.value = mutableState.value.copy(transport = value)
+    }
+
+    /** Set registration defaults only; never discard the current account or generated output. */
+    fun applyRegistrationDefaults(preferences: ToolkitPreferences) {
+        val s = mutableState.value
+        if (disposed || s.busy || s.resetRequested) return
+        wgTransport = registration(preferences.wireGuardRegistration, false)
+        masqueTransport = registration(preferences.masqueRegistration, true)
+        mutableState.value = s.copy(transport = if (s.protocol == Protocol.MASQUE) masqueTransport else wgTransport)
     }
 
     /** Explicit opt-in; disabling removes the persisted copy immediately. */

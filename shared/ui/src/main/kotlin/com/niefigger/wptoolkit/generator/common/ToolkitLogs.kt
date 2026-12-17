@@ -20,10 +20,10 @@ import java.util.Locale
 
 @Composable
 internal fun ToolkitLogs(warp: List<String>, proton: List<String>, warpBusy: Boolean, protonBusy: Boolean,
-                         onCopy: (String) -> Unit, onSave: (String) -> Unit, onClear: () -> Unit) {
+                         onCopy: (String) -> Unit, onSave: (String) -> Unit, onClear: () -> Unit,
+                         follow: Boolean) {
     var filterName by rememberSaveable { mutableStateOf(GeneratorLog.Filter.ALL.name) }
     var query by rememberSaveable { mutableStateOf("") }
-    var follow by rememberSaveable { mutableStateOf(true) }
     var confirmClear by remember { mutableStateOf(false) }
     val filter = GeneratorLog.Filter.valueOf(filterName)
     val entries = remember(warp, proton) { GeneratorLog.merge(warp, proton) }
@@ -62,8 +62,7 @@ internal fun ToolkitLogs(warp: List<String>, proton: List<String>, warpBusy: Boo
             label = { Text("Search logs") }, leadingIcon = { Icon(Icons.Filled.Search, null) })
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("${visible.size} events", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
-            Text("Follow", style = MaterialTheme.typography.labelMedium)
-            Switch(checked = follow, onCheckedChange = { follow = it })
+            if (follow) Text("Following", style = MaterialTheme.typography.labelMedium)
         }
         if (visible.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             Text(if (entries.isEmpty()) "No log events yet" else "No matching events", style = MaterialTheme.typography.bodyMedium)

@@ -38,7 +38,6 @@ import kotlinx.coroutines.launch
 internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                         onSave: (WarpConfExporter.Output) -> Unit,
                         onImport: (String) -> Unit,
-                        dpiSettings: (@Composable (() -> Unit) -> Unit)? = null,
                         externalEditActions: Boolean = false,
                         onOpenLogs: () -> Unit) {
     val state by model.state.collectAsState()
@@ -61,14 +60,6 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
         GeneratorChoice("WARP Protocol", WarpViewModel.Protocol.entries, state.protocol,
             enabled && !state.resetRequested, model::protocol, Icons.Filled.Cloud) {
             if (it == WarpViewModel.Protocol.MASQUE) "MASQUE" else "WireGuard / AmneziaWG"
-        }
-        WarpTransportChoice(state.transport, enabled && state.accountAddress == null,
-            model.availableTransports, model::transport, dpiSettings)
-        if (model.canRememberAccount) {
-            GeneratorToggle("Remember WARP account", state.rememberAccount, enabled && !state.resetRequested,
-                model::rememberAccount)
-            Text("Optional encrypted storage on this device. Saved on Generate; turning off removes the saved copy.",
-                style = MaterialTheme.typography.bodySmall)
         }
         state.strategyProgress?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         if (state.protocol == WarpViewModel.Protocol.MASQUE) {
@@ -290,43 +281,3 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
     }
 }
 
-@Composable
-private fun WarpTransportChoice(value: WarpViewModel.Transport, enabled: Boolean, options: List<WarpViewModel.Transport>, change: (WarpViewModel.Transport) -> Unit, dpiSettings: (@Composable (() -> Unit) -> Unit)?) {
-    var expanded by remember { mutableStateOf(false) }
-    var settings by remember { mutableStateOf(false) }
-    LaunchedEffect(enabled) {
-        if (!enabled) {
-            expanded = false
-            settings = false
-        }
-    }
-    fun label(t: WarpViewModel.Transport) = when (t) {
-        WarpViewModel.Transport.AUTO -> "Automatic"
-        WarpViewModel.Transport.DIRECT -> "Direct / TLS"
-        WarpViewModel.Transport.LOCAL_PROXY -> "Local proxy"
-        WarpViewModel.Transport.BYEDPI -> "ByeDPI (automatic)"
-    }
-    Box {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { GeneratorTile("API Connection", label(value), Icons.Filled.AccountTree, enabled, expanded) { expanded = true } }
-            if (dpiSettings != null && (value == WarpViewModel.Transport.BYEDPI ||
-                (value == WarpViewModel.Transport.AUTO && WarpViewModel.Transport.BYEDPI in options))) IconButton(onClick = { settings = true }, enabled = enabled) {
-                Icon(Icons.Filled.Settings, contentDescription = "ByeDPI settings")
-            }
-        }
-        DropdownMenu(expanded && enabled, { expanded = false }) {
-            options.forEach { option ->
-                DropdownMenuItem(text = { Text(label(option)) },
-                    onClick = { expanded = false; change(option) },
-                    trailingIcon = if (option == WarpViewModel.Transport.BYEDPI) {
-                        {
-                            IconButton(onClick = { expanded = false; settings = true }) {
-                                Icon(Icons.Filled.Settings, contentDescription = "ByeDPI settings")
-                            }
-                        }
-                    } else null)
-            }
-        }
-    }
-    if (settings && enabled) dpiSettings?.invoke { settings = false }
-}

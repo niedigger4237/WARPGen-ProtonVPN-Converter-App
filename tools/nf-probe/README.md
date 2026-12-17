@@ -208,3 +208,15 @@ The WARP generator logs registration/rendering only, not tunnel validation.
 No new persistent logs or raw credentials. Settings opens existing ByeDPI
 settings; appearance follows system. No core, transport or package pin change.
 Previous universal-only CI 49989729290 succeeded; user confirmed Adaptive.
+
+## S9.11: settings and UI cleanup
+Remove the top-bar Logs shortcut and technical labels in navigation/About.
+About shows the installed Android version or build-generated Windows version.
+Shared Settings categories hold theme, per-protocol WARP API defaults, Proton
+verification/proxy/AWG ranking preferences and log following. Non-secret
+preferences use Android SharedPreferences or portable data JSON. Account
+retention uses the original encrypted storage and current protocol, unchanged.
+Network changes are blocked during corresponding work/reset and do not clear
+completed outputs; Proton reset retains global preferences. MASQUE never
+selects native ByeDPI. Protocol, format and actual export fields stay in the
+editor. Existing probe, timeout, registration and package signing unchanged.

@@ -14,6 +14,24 @@ kotlin {
 }
 sourceSets.main { resources.srcDir("../shared/core/src/main/resources") }
 
+// Same build version used for the portable artifact, not a hard-coded About label.
+val displayVersion = providers.environmentVariable("DESKTOP_VERSION")
+    .orElse(providers.environmentVariable("DESKTOP_PACKAGE_VERSION")).orElse("1.0.0")
+val versionResource = layout.buildDirectory.file("generated/toolkit-version/wptoolkit-version.txt")
+val generateVersionResource = tasks.register("generateVersionResource") {
+    inputs.property("displayVersion", displayVersion)
+    outputs.file(versionResource)
+    doLast {
+        val file = versionResource.get().asFile
+        file.parentFile.mkdirs()
+        file.writeText(displayVersion.get())
+    }
+}
+tasks.named<org.gradle.language.jvm.tasks.ProcessResources>("processResources") {
+    dependsOn(generateVersionResource)
+    from(versionResource)
+}
+
 dependencies {
     implementation(compose.desktop.currentOs)
     implementation("net.java.dev.jna:jna-platform:5.17.0")

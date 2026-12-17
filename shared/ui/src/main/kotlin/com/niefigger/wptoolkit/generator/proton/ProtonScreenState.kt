@@ -1,5 +1,6 @@
 package com.niefigger.wptoolkit.generator.proton
 
+import com.niefigger.wptoolkit.generator.common.ToolkitPreferences
 import com.niefigger.wptoolkit.generator.warp.WarpApi
 import com.niefigger.wptoolkit.generator.warp.MasqueExporter
 import androidx.compose.runtime.getValue
@@ -28,7 +29,8 @@ internal class ProtonScreenState(
                 val context = currentCoroutineContext()
                 ProtonStructuredExporter.convert(input, options) { context.ensureActive() }
             }
-        }
+        },
+    initialPreferences: ToolkitPreferences = ToolkitPreferences()
 ) {
     var diagnosticLines by mutableStateOf<List<String>>(emptyList())
         private set
@@ -50,9 +52,9 @@ internal class ProtonScreenState(
     val canUseAwg: Boolean get() = awgSession != null
     val canVerifyChain: Boolean get() = chainProbe != null
     private var preferredAwg: ProtonAwgSelection.Candidate? = null
-    var awgSelectionMode by mutableStateOf(ProtonAwgSelection.Mode.ADAPTIVE)
+    var awgSelectionMode by mutableStateOf(initialPreferences.awgMode)
         private set
-    var reuseAwg by mutableStateOf(true)
+    var reuseAwg by mutableStateOf(initialPreferences.reuseAwg)
         private set
     fun selectAwgSelectionMode(value: ProtonAwgSelection.Mode) {
         if (busy || resetRequested || !autoSelectAwg || !warpAwg || !verifyChain) return
@@ -65,7 +67,7 @@ internal class ProtonScreenState(
         if (!value) preferredAwg = null
         invalidate()
     }
-    var autoSelectAwg by mutableStateOf(true)
+    var autoSelectAwg by mutableStateOf(initialPreferences.autoAwg)
         private set
     var awgAttempt by mutableStateOf<Pair<Int, Int>?>(null)
         private set
@@ -76,7 +78,7 @@ internal class ProtonScreenState(
         autoSelectAwg = value
         invalidate()
     }
-    var verifyChain by mutableStateOf(chainProbe != null)
+    var verifyChain by mutableStateOf(chainProbe != null && initialPreferences.verifyChain)
         private set
     var probeResult by mutableStateOf<ProtonMasqueChain.ProbeResult?>(null)
         private set
@@ -92,10 +94,21 @@ internal class ProtonScreenState(
         warpAwg = value
         invalidate()
     }
-    var masqueLocalProxy by mutableStateOf(false)
+    var masqueLocalProxy by mutableStateOf(initialPreferences.localProxy)
         private set
     var masqueHttp by mutableStateOf(MasqueExporter.Http.H2)
         private set
+
+    /** Preferences affect future conversions, not completed outputs or in-flight operations. */
+    fun applyPreferences(value: ToolkitPreferences) {
+        if (busy || resetRequested) return
+        verifyChain = value.verifyChain && canVerifyChain
+        autoSelectAwg = value.autoAwg
+        awgSelectionMode = value.awgMode
+        reuseAwg = value.reuseAwg
+        if (!reuseAwg) preferredAwg = null
+        masqueLocalProxy = value.localProxy
+    }
 
     fun selectOverMasque(value: Boolean) {
         if (busy || resetRequested || nativeTransport != ProtonEndpointCatalog.Transport.UDP || overMasque == value) return
@@ -304,12 +317,7 @@ internal class ProtonScreenState(
         nativePort = ""
         overMasque = false
         warpAwg = false
-        verifyChain = canVerifyChain
-        autoSelectAwg = true
-        awgSelectionMode = ProtonAwgSelection.Mode.ADAPTIVE
-        reuseAwg = true
         preferredAwg = null
-        masqueLocalProxy = false
         masqueHttp = MasqueExporter.Http.H2
         previousResult = null
         previousOptions = null
