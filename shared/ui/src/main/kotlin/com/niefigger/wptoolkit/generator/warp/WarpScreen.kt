@@ -21,7 +21,6 @@ import com.niefigger.wptoolkit.generator.common.GeneratorSectionTile
 import com.niefigger.wptoolkit.generator.common.GeneratorTile
 import com.niefigger.wptoolkit.generator.common.GeneratorToggle
 import kotlin.random.Random
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -40,10 +39,9 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                         onSave: (WarpConfExporter.Output) -> Unit,
                         onImport: (String) -> Unit,
                         dpiSettings: (@Composable (() -> Unit) -> Unit)? = null,
-                        externalEditActions: Boolean = false) {
+                        externalEditActions: Boolean = false,
+                        onOpenLogs: () -> Unit) {
     val state by model.state.collectAsState()
-    val logs by model.logs.collectAsState()
-    var logsOpen by rememberSaveable { mutableStateOf(false) }
     val s = state.settings
     val enabled = !state.busy
     val useExternalActions = externalEditActions && state.canShowEditActions
@@ -55,19 +53,6 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
     Column(Modifier.fillMaxSize().verticalScroll(scrollState).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         GeneratorHeader("WARP Generator", "Generate a Cloudflare WARP configuration", Icons.Filled.Cloud)
-        TabRow(selectedTabIndex = if (logsOpen) 1 else 0) {
-            Tab(selected = !logsOpen, onClick = { logsOpen = false }, text = { Text("Configuration") })
-            Tab(selected = logsOpen, onClick = { logsOpen = true }, text = { Text("Logs") })
-        }
-        if (logsOpen) {
-            Text("Generation diagnostics only. No tunnel connectivity test or private keys. Last 200 events in memory.", style = MaterialTheme.typography.bodySmall)
-            GeneratorActions {
-                TextButton(enabled = logs.isNotEmpty(), onClick = { onCopy(model.logsText()) }) { Text("Copy") }
-                TextButton(enabled = logs.isNotEmpty() && !state.busy, onClick = model::clearLogs) { Text("Clear") }
-            }
-            if (logs.isEmpty()) Text("No log events yet.")
-            else SelectionContainer { Text(logs.joinToString("\n"), style = MaterialTheme.typography.bodySmall) }
-        } else {
         if (state.accountAddress != null) {
             Text("Using the existing WARP account. No new registration is needed.",
                 style = MaterialTheme.typography.bodySmall)
@@ -251,6 +236,9 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                     Icon(Icons.Filled.CheckCircle, null); Spacer(Modifier.width(12.dp)); Column(Modifier.weight(1f)) { Text("Configuration generated", style = MaterialTheme.typography.titleMedium); Text("Ready to use") }
                 }
             }
+            OutlinedButton(onClick = onOpenLogs, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Filled.List, null); Spacer(Modifier.width(8.dp)); Text("View logs")
+            }
             GeneratorCard("Configuration") {
                 Text(output.fileName)
                 var revealKey by remember(output) { mutableStateOf(false) }
@@ -282,7 +270,6 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                 Text("Reset account")
             }
-        }
         }
     }
     if (state.resetRequested) {

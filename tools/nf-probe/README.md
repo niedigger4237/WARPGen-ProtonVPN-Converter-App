@@ -192,3 +192,19 @@ wrong probe bytes and zero/multiple APKs. Keep the original application ID,
 Lite default, signing and release naming. Ordinary diagnostics remain an
 explicitly requested separate universal package, never a standard artifact.
 Windows packaging, native transport and core pin are unchanged.
+
+## S9.10: navigation and unified diagnostics
+Android uses a shared Material 3 modal navigation drawer; Windows uses a
+collapsible permanent sidebar and modal drawer at compact dimensions.
+WARP, Proton, Logs, Settings and About share destinations. Existing editor
+state remains in its session model; Android Proton work uses FileState's
+ViewModel scope and Windows uses the window scope, not the visible screen.
+Explicit cancel and session destruction still cancel work. The shared Logs
+screen merges existing bounded redacted streams by epoch timestamp, filters
+by source/issue and search, follows live events and copies/saves the visible
+selection. Clear is confirmed and disabled while either tool is busy.
+Ordinary Proton conversion now logs typed begin/result/cancel events as well.
+The WARP generator logs registration/rendering only, not tunnel validation.
+No new persistent logs or raw credentials. Settings opens existing ByeDPI
+settings; appearance follows system. No core, transport or package pin change.
+Previous universal-only CI 49989729290 succeeded; user confirmed Adaptive.

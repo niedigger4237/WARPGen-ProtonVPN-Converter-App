@@ -332,4 +332,25 @@ class ProtonScreenStateTest {
         assertFalse(state.canConvert)
     }
 
+    @Test fun ordinaryConversionHasSessionDiagnosticsAndExplicitCancellation() = runBlocking {
+        val entered = CompletableDeferred<Unit>()
+        val state = ProtonScreenState(ProtonConfExporter.Options(), convertBatch = { _, _ ->
+            entered.complete(Unit)
+            awaitCancellation()
+        })
+        state.updateSources(listOf(ProtonParser.Source("test.conf", "private source text")))
+        state.convert(this)
+        entered.await()
+        assertTrue(state.busy)
+        assertTrue(state.diagnosticsText().contains("BEGIN"))
+        assertFalse(state.diagnosticsText().contains("private source text"))
+        state.clearDiagnostics()
+        assertTrue(state.diagnosticsText().contains("BEGIN"))
+        state.cancelOperation()
+        assertFalse(state.busy)
+        assertTrue(state.diagnosticsText().contains("CANCELLED"))
+        state.clearDiagnostics()
+        assertTrue(state.diagnosticLines.isEmpty())
+    }
+
 }

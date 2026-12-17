@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.niefigger.wptoolkit.generator.proton.ProtonConfExporter as Conf
+import kotlinx.coroutines.CoroutineScope
 
 @Composable
 internal fun ProtonScreen(
@@ -41,17 +42,14 @@ internal fun ProtonScreen(
     onSave: (List<Conf.Output>) -> Unit,
     onImport: (String) -> Unit,
     externalEditActions: Boolean = false,
-    onPickCatalog: () -> Unit = {}
+    onPickCatalog: () -> Unit = {},
+    scope: CoroutineScope,
+    onOpenLogs: () -> Unit
 ) {
-    var diagnostics by remember { mutableStateOf(false) }
     var paste by remember { mutableStateOf(false) }
     var domainDialog by remember { mutableStateOf(false) }
     // Shared operation state drives both editor and platform action panel.
     val busy = state.busy
-    val scope = rememberCoroutineScope()
-    DisposableEffect(state) {
-        onDispose { state.cancelOperation(); state.dismissReset() }
-    }
     val s = state.options
     val sources = state.sources
     val advanced = state.advanced
@@ -59,12 +57,11 @@ internal fun ProtonScreen(
     val batch = state.result
     val reset = state::requestReset
     if (batch != null && batch.outputs.isNotEmpty()) {
-        ProtonResults(batch, s.format, state.nativeTransport != null, state.overMasque, state.probeResult, state.selectedAwg, onCopy, onSave, onImport, state::editConfiguration, reset, { diagnostics = true }, state.diagnosticLines.isNotEmpty())
+        ProtonResults(batch, s.format, state.nativeTransport != null, state.overMasque, state.probeResult, state.selectedAwg, onCopy, onSave, onImport, state::editConfiguration, reset, onOpenLogs, state.diagnosticLines.isNotEmpty())
     } else {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         GeneratorHeader("ProtonVPN Converter", "Convert Proton WireGuard configurations", Icons.Filled.Security)
-        if (state.diagnosticLines.isNotEmpty()) OutlinedButton(onClick = { diagnostics = true }) { Text("Diagnostics") }
         GeneratorCard("Source configuration", Icons.Filled.FolderOpen) {
             GeneratorActions {
                 FilledTonalButton(onClick = onPick, enabled = !busy) { Icon(Icons.Filled.FolderOpen, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Select files") }
@@ -258,18 +255,6 @@ internal fun ProtonScreen(
         }
     }
     }
-    if (diagnostics) {
-        AlertDialog(onDismissRequest = { diagnostics = false }, title = { Text("Proton diagnostics") },
-            text = { Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
-                Text(state.diagnosticsText(), style = MaterialTheme.typography.bodySmall)
-            } },
-            confirmButton = { TextButton(onClick = { onCopy(state.diagnosticsText()) }) { Text("Copy log") } },
-            dismissButton = { Row {
-                TextButton(onClick = { onSave(listOf(Conf.Output("proton-diagnostics.txt", state.diagnosticsText()))) }) { Text("Save") }
-                TextButton(enabled = !busy, onClick = { state.clearDiagnostics(); diagnostics = false }) { Text("Clear") }
-                TextButton(onClick = { diagnostics = false }) { Text("Close") }
-            } })
-    }
     if (paste) ProtonTextDialog("Paste configuration", "WireGuard configuration", true, { paste = false }) { value ->
         try {
             state.updateSources(ProtonImport.append(sources, ProtonParser.Source("pasted_${sources.size + 1}.conf", value)))
@@ -335,7 +320,11 @@ private fun ProtonResults(
                 }
             }
         }
-        if (hasDiagnostics) item(key = "diagnostics") { OutlinedButton(onClick = openDiagnostics) { Text("Diagnostics") } }
+        if (hasDiagnostics) item(key = "diagnostics") {
+            OutlinedButton(onClick = openDiagnostics, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Filled.List, null); Spacer(Modifier.width(8.dp)); Text("View logs")
+            }
+        }
         item(key = "actions") {
             GeneratorCard("Generated configurations (${batch.outputs.size})") {
                 if (batch.outputs.size > 1) {

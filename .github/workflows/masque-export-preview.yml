@@ -28,6 +28,8 @@ on:
       - 'android/app/src/main/java/com/niefigger/wptoolkit/ConverterActivity.kt'
       - 'desktop/src/main/kotlin/com/niefigger/wptoolkit/desktop/**'
       - 'shared/ui/src/main/kotlin/com/niefigger/wptoolkit/generator/**'
+      - 'shared/core/src/main/kotlin/com/niefigger/wptoolkit/generator/common/**'
+      - 'shared/core/src/test/kotlin/com/niefigger/wptoolkit/generator/common/**'
       - 'shared/core/src/test/kotlin/com/niefigger/wptoolkit/generator/proton/**'
       - 'shared/core/src/test/kotlin/com/niefigger/wptoolkit/generator/warp/WarpViewModelTest.kt'
 

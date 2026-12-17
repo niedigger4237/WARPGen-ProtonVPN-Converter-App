@@ -28,6 +28,13 @@ import com.niefigger.wptoolkit.generator.warp.WindowsWarpAccountStore
 import com.niefigger.wptoolkit.generator.warp.WindowsMasqueAccountStore
 import com.niefigger.wptoolkit.generator.warp.WindowsDpiSettingsDialog
 import java.nio.file.Path
+import kotlinx.coroutines.launch
+import com.niefigger.wptoolkit.generator.common.ToolkitPage
+import com.niefigger.wptoolkit.generator.common.ToolkitNavigation
+import com.niefigger.wptoolkit.generator.common.ToolkitLogs
+import com.niefigger.wptoolkit.generator.common.ToolkitTopBar
+import com.niefigger.wptoolkit.generator.common.ToolkitSettings
+import com.niefigger.wptoolkit.generator.common.ToolkitAbout
 
 private object Assets
 private fun asset(name: String): String =
@@ -65,7 +72,12 @@ private fun launchApplication() = application {
                 chainProbe = WindowsNativeProbe.locate()?.let { runner -> runner::probe })
         } }
         val stateHolder = rememberSaveableStateHolder()
-        var tab by remember { mutableStateOf(0) }
+        var page by remember { mutableStateOf(ToolkitPage.WARP) }
+        var expanded by remember { mutableStateOf(true) }
+        var dpiOpen by remember { mutableStateOf(false) }
+        val drawer = rememberDrawerState(DrawerValue.Closed)
+        val warpLogs by model.logs.collectAsState()
+        DisposableEffect(proton) { onDispose { proton.cancelWork() } }
         var message by remember { mutableStateOf("") }
         val dark = isSystemInDarkTheme()
         val files = remember(window, scope) { DesktopFiles(window, scope, proton, { message = it }) }
@@ -73,22 +85,26 @@ private fun launchApplication() = application {
         MaterialTheme(colorScheme = colors) {
             Surface(Modifier.fillMaxSize()) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
-                    // A short window cannot reliably fit both navigation and edit actions.
                     val compact = maxWidth < 720.dp || maxHeight < 480.dp
-                    Column(Modifier.fillMaxSize()) {
-                        if (compact) {
-                            TabRow(selectedTabIndex = tab) {
-                                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("WARP Generator") })
-                                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("ProtonVPN Converter") })
+                    val sidebar = !compact && expanded
+                    fun navigate(target: ToolkitPage) {
+                        page = target
+                        scope.launch { drawer.close() }
+                    }
+                    ModalNavigationDrawer(
+                        drawerState = drawer, gesturesEnabled = compact,
+                        drawerContent = {
+                            ModalDrawerSheet(Modifier.widthIn(max = 320.dp)) {
+                                ToolkitNavigation(page, ::navigate, warpState.busy, proton.busy)
                             }
                         }
-                        Row(Modifier.weight(1f).fillMaxWidth()) {
-                            if (!compact) {
-                                Column(Modifier.width(230.dp).fillMaxHeight().padding(12.dp),
+                    ) {
+                        Row(Modifier.fillMaxSize()) {
+                            if (sidebar) {
+                                Column(Modifier.width(244.dp).fillMaxHeight().padding(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    NavigationDrawerItem(label = { Text("WARP Generator") }, selected = tab == 0, onClick = { tab = 0 })
-                                    NavigationDrawerItem(label = { Text("ProtonVPN Converter") }, selected = tab == 1, onClick = { tab = 1 })
-                                    if (tab == 0 && warpState.canShowEditActions) {
+                                    ToolkitNavigation(page, ::navigate, warpState.busy, proton.busy)
+                                    if (page == ToolkitPage.WARP && warpState.canShowEditActions) {
                                         Spacer(Modifier.weight(1f))
                                         HorizontalDivider()
                                         Text("Configuration", style = MaterialTheme.typography.labelLarge,
@@ -114,7 +130,7 @@ private fun launchApplication() = application {
                                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                                             Text("Reset account")
                                         }
-                                    } else if (tab == 1 && proton.isEditing) {
+                                    } else if (page == ToolkitPage.PROTON && proton.isEditing) {
                                         Spacer(Modifier.weight(1f))
                                         HorizontalDivider()
                                         Text("Configuration", style = MaterialTheme.typography.labelLarge,
@@ -125,25 +141,38 @@ private fun launchApplication() = application {
                                 VerticalDivider()
                             }
                             Column(Modifier.weight(1f).fillMaxHeight()) {
+                                ToolkitTopBar(page, {
+                                    if (compact) scope.launch { drawer.open() } else expanded = !expanded
+                                }, { navigate(ToolkitPage.LOGS) })
                                 if (message.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Text(message, Modifier.weight(1f))
                                     TextButton(onClick = { message = "" }) { Text("Dismiss") }
                                 }
-                                // Keep the screen at the same composition location when
-                                // resizing; only navigation changes at the breakpoint.
                                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                                     Box(Modifier.widthIn(max = 960.dp).fillMaxSize()) {
-                                        stateHolder.SaveableStateProvider(tab) {
-                                            if (tab == 0) WarpScreen(model, files::copy, { files.save(listOf(it.fileName to it.text)) }, files::copy, dpiSettings = { dismiss -> WindowsDpiSettingsDialog(dpiSettings, dismiss) }, externalEditActions = !compact)
-                                            else ProtonScreen(presets, proton, { files.pick() }, files::copy,
-                                                { outputs -> files.save(outputs.map { it.fileName to it.text }) }, files::copy,
-                                                externalEditActions = !compact, onPickCatalog = { files.pick(true) })
+                                        stateHolder.SaveableStateProvider(page.name) {
+                                            when (page) {
+                                                ToolkitPage.WARP -> WarpScreen(model, files::copy,
+                                                    { files.save(listOf(it.fileName to it.text)) }, files::copy,
+                                                    dpiSettings = { dismiss -> WindowsDpiSettingsDialog(dpiSettings, dismiss) },
+                                                    externalEditActions = sidebar, onOpenLogs = { navigate(ToolkitPage.LOGS) })
+                                                ToolkitPage.PROTON -> ProtonScreen(presets, proton, { files.pick() }, files::copy,
+                                                    { outputs -> files.save(outputs.map { it.fileName to it.text }) }, files::copy,
+                                                    externalEditActions = sidebar, onPickCatalog = { files.pick(true) },
+                                                    scope = scope, onOpenLogs = { navigate(ToolkitPage.LOGS) })
+                                                ToolkitPage.LOGS -> ToolkitLogs(warpLogs, proton.diagnosticLines, warpState.busy, proton.busy,
+                                                    onCopy = files::copy, onSave = { files.save(listOf("wptoolkit-diagnostics.txt" to it)) },
+                                                    onClear = { model.clearLogs(); proton.clearDiagnostics() })
+                                                ToolkitPage.SETTINGS -> ToolkitSettings { dpiOpen = true }
+                                                ToolkitPage.ABOUT -> ToolkitAbout()
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     }
+                    if (dpiOpen) WindowsDpiSettingsDialog(dpiSettings) { dpiOpen = false }
                 }
             }
         }

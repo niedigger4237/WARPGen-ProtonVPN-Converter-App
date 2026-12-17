@@ -316,9 +316,12 @@ internal class ProtonScreenState(
         invalidate()
     }
 
-    /** Owned by the visible screen; cancel when leaving its composition. */
+    // Conversion belongs to the app session, not a destination composition.
+    private var conversionDiagnosticActive = false
+
     fun cancelOperation() {
-        if (operationBusy && overMasque) recordDiagnostic(ProtonDiagnostics.Entry(ProtonDiagnostics.Event.CANCELLED))
+        if (operationBusy && conversionDiagnosticActive) recordDiagnostic(ProtonDiagnostics.Entry(ProtonDiagnostics.Event.CANCELLED))
+        conversionDiagnosticActive = false
         operationId++
         val active = operation
         operation = null
@@ -342,6 +345,7 @@ internal class ProtonScreenState(
             finally {
                 if (id == operationId) {
                     operationBusy = false
+                    conversionDiagnosticActive = false
                     awgAttempt = null
                     operation = null
                 }
@@ -369,9 +373,10 @@ internal class ProtonScreenState(
         val expected = beginConversion()
         launchOperation(scope) { id ->
             val report: (ProtonDiagnostics.Entry) -> Unit = { entry ->
-                if (chain && id == operationId && revision == expected) recordDiagnostic(entry)
+                if (id == operationId && revision == expected) recordDiagnostic(entry)
             }
-            if (chain) report(ProtonDiagnostics.Entry(ProtonDiagnostics.Event.BEGIN))
+            conversionDiagnosticActive = true
+            report(ProtonDiagnostics.Entry(ProtonDiagnostics.Event.BEGIN))
             try {
                 var measured: ProtonMasqueChain.ProbeResult? = null
                 var selected: ProtonAwgSelection.Candidate? = null
@@ -422,7 +427,11 @@ internal class ProtonScreenState(
                     probeResult = measured
                     selectedAwg = selected
                     if (autoAwg && remember) preferredAwg = selected
-                    report(ProtonDiagnostics.Entry(ProtonDiagnostics.Event.SUCCESS))
+                    report(ProtonDiagnostics.Entry(when {
+                        converted.outputs.isEmpty() -> ProtonDiagnostics.Event.FAILURE
+                        converted.errors.isNotEmpty() -> ProtonDiagnostics.Event.PARTIAL_SUCCESS
+                        else -> ProtonDiagnostics.Event.SUCCESS
+                    }))
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {

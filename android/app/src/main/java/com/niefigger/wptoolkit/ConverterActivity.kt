@@ -33,6 +33,13 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.viewModelScope
+import com.niefigger.wptoolkit.generator.common.ToolkitPage
+import com.niefigger.wptoolkit.generator.common.ToolkitNavigation
+import com.niefigger.wptoolkit.generator.common.ToolkitLogs
+import com.niefigger.wptoolkit.generator.common.ToolkitTopBar
+import com.niefigger.wptoolkit.generator.common.ToolkitSettings
+import com.niefigger.wptoolkit.generator.common.ToolkitAbout
 import com.niefigger.wptoolkit.generator.proton.ProtonImport
 import com.niefigger.wptoolkit.generator.proton.ProtonParser
 import com.niefigger.wptoolkit.generator.proton.ProtonPresets
@@ -232,6 +239,18 @@ class ConverterActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             var tab by rememberSaveable { mutableStateOf(0) }
+            val page = ToolkitPage.entries.getOrElse(tab) { ToolkitPage.WARP }
+            val drawer = rememberDrawerState(DrawerValue.Closed)
+            val navigationScope = rememberCoroutineScope()
+            val protonScope = files.viewModelScope
+            val warpState by warp.state.collectAsState()
+            val warpLogs by warp.logs.collectAsState()
+            val stateHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+            var dpiOpen by remember { mutableStateOf(false) }
+            fun navigate(target: ToolkitPage) {
+                tab = target.ordinal
+                navigationScope.launch { drawer.close() }
+            }
             val dark = isSystemInDarkTheme()
             val context = LocalContext.current
             val configuration = LocalConfiguration.current
@@ -242,54 +261,60 @@ class ConverterActivity : ComponentActivity() {
             }
             MaterialTheme(colorScheme = colors) {
                 Surface(Modifier.fillMaxSize()) {
-                    Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
-                        TabRow(selectedTabIndex = tab) {
-                            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("WARP Generator") })
-                            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("ProtonVPN Converter") })
+                    ModalNavigationDrawer(
+                        drawerState = drawer,
+                        drawerContent = {
+                            ModalDrawerSheet(Modifier.widthIn(max = 320.dp)) {
+                                ToolkitNavigation(page, ::navigate, warpState.busy, proton.busy)
+                            }
                         }
-                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                            Box(Modifier.widthIn(max = 960.dp).fillMaxSize()) {
-                                val stateHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-                                stateHolder.SaveableStateProvider(tab) {
-                                    if (tab == 0) {
-                                        val warpState by warp.state.collectAsState()
-                                        Column(Modifier.fillMaxSize()) {
-                                            // Reserve space for the action bar instead of overlaying
-                                            // the scrollable editor. Root already consumes bar/IME insets.
-                                            Box(Modifier.weight(1f).fillMaxWidth()) {
-                                                WarpScreen(warp, ::copy, { saveOutputs(listOf(it.fileName to it.text)) }, ::share,
-                                                    dpiSettings = { dismiss -> WarpDpiSettingsDialog(dismiss) },
-                                                    externalEditActions = true)
+                    ) {
+                        Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+                            ToolkitTopBar(page, { navigationScope.launch { drawer.open() } },
+                                { navigate(ToolkitPage.LOGS) })
+                            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                                Box(Modifier.widthIn(max = 960.dp).fillMaxSize()) {
+                                    stateHolder.SaveableStateProvider(page.name) {
+                                        when (page) {
+                                            ToolkitPage.WARP -> Column(Modifier.fillMaxSize()) {
+                                                Box(Modifier.weight(1f).fillMaxWidth()) {
+                                                    WarpScreen(warp, ::copy, { saveOutputs(listOf(it.fileName to it.text)) }, ::share,
+                                                        dpiSettings = { dismiss -> WarpDpiSettingsDialog(dismiss) },
+                                                        externalEditActions = true, onOpenLogs = { navigate(ToolkitPage.LOGS) })
+                                                }
+                                                if (warpState.canShowEditActions) WarpEditActionBar(warp, warpState)
                                             }
-                                            if (warpState.canShowEditActions) {
-                                                WarpEditActionBar(warp, warpState)
-                                            }
-                                        }
-                                    } else {
-                                        val protonScope = rememberCoroutineScope()
-                                        Column(Modifier.fillMaxSize()) {
-                                            Box(Modifier.weight(1f).fillMaxWidth()) {
-                                                ProtonScreen(presets, proton,
-                                                    onPick = { pickSources() }, onPickCatalog = { pickSources(true) }, onCopy = ::copy,
-                                                    onSave = { outputs -> saveOutputs(outputs.map { it.fileName to it.text }) },
-                                                    onImport = ::share, externalEditActions = true)
-                                            }
-                                            if (proton.isEditing) {
-                                                Surface(Modifier.fillMaxWidth(), tonalElevation = 3.dp) {
-                                                    Column {
-                                                        HorizontalDivider()
-                                                        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                                                            ProtonEditActions(proton, horizontal = true, scope = protonScope)
+                                            ToolkitPage.PROTON -> Column(Modifier.fillMaxSize()) {
+                                                Box(Modifier.weight(1f).fillMaxWidth()) {
+                                                    ProtonScreen(presets, proton,
+                                                        onPick = { pickSources() }, onPickCatalog = { pickSources(true) }, onCopy = ::copy,
+                                                        onSave = { outputs -> saveOutputs(outputs.map { it.fileName to it.text }) },
+                                                        onImport = ::share, externalEditActions = true,
+                                                        scope = protonScope, onOpenLogs = { navigate(ToolkitPage.LOGS) })
+                                                }
+                                                if (proton.isEditing) {
+                                                    Surface(Modifier.fillMaxWidth(), tonalElevation = 3.dp) {
+                                                        Column {
+                                                            HorizontalDivider()
+                                                            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                                                ProtonEditActions(proton, horizontal = true, scope = protonScope)
+                                                            }
                                                         }
                                                     }
                                                 }
                                             }
+                                            ToolkitPage.LOGS -> ToolkitLogs(warpLogs, proton.diagnosticLines, warpState.busy, proton.busy,
+                                                onCopy = ::copy, onSave = { saveOutputs(listOf("wptoolkit-diagnostics.txt" to it)) },
+                                                onClear = { warp.clearLogs(); proton.clearDiagnostics() })
+                                            ToolkitPage.SETTINGS -> ToolkitSettings { dpiOpen = true }
+                                            ToolkitPage.ABOUT -> ToolkitAbout()
                                         }
                                     }
                                 }
                             }
                         }
                     }
+                    if (dpiOpen) WarpDpiSettingsDialog { dpiOpen = false }
                 }
             }
         }
