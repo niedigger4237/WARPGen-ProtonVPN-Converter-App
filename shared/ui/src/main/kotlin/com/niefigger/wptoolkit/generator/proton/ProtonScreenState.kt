@@ -50,13 +50,13 @@ internal class ProtonScreenState(
     val canUseAwg: Boolean get() = awgSession != null
     val canVerifyChain: Boolean get() = chainProbe != null
     private var preferredAwg: ProtonAwgSelection.Candidate? = null
-    var rankAwg by mutableStateOf(true)
+    var awgSelectionMode by mutableStateOf(ProtonAwgSelection.Mode.ADAPTIVE)
         private set
     var reuseAwg by mutableStateOf(true)
         private set
-    fun selectRankAwg(value: Boolean) {
+    fun selectAwgSelectionMode(value: ProtonAwgSelection.Mode) {
         if (busy || resetRequested || !autoSelectAwg || !warpAwg || !verifyChain) return
-        rankAwg = value
+        awgSelectionMode = value
         invalidate()
     }
     fun selectReuseAwg(value: Boolean) {
@@ -306,7 +306,7 @@ internal class ProtonScreenState(
         warpAwg = false
         verifyChain = canVerifyChain
         autoSelectAwg = true
-        rankAwg = true
+        awgSelectionMode = ProtonAwgSelection.Mode.ADAPTIVE
         reuseAwg = true
         preferredAwg = null
         masqueLocalProxy = false
@@ -361,7 +361,7 @@ internal class ProtonScreenState(
         val awg = warpAwg
         val verify = chain && verifyChain
         val autoAwg = awg && verify && autoSelectAwg
-        val mode = if (rankAwg) ProtonAwgSelection.Mode.LOWEST_LATENCY else ProtonAwgSelection.Mode.FIRST_VERIFIED
+        val mode = awgSelectionMode
         val preferred = preferredAwg.takeIf { reuseAwg }
         val remember = reuseAwg
         val connection = if (masqueLocalProxy) WarpApi.Connection.LocalProxy else WarpApi.Connection.Direct

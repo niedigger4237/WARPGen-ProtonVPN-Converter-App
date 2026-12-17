@@ -111,11 +111,21 @@ internal fun ProtonScreen(
                             if (state.verifyChain) {
                                 GeneratorToggle("Automatically select WARP AWG preset", state.autoSelectAwg, !busy, state::selectAutoAwg)
                                 if (state.autoSelectAwg) {
-                                    GeneratorToggle("Compare latency of verified presets", state.rankAwg, !busy, state::selectRankAwg)
-                                    GeneratorToggle("Reuse verified preset during this session", state.reuseAwg, !busy, state::selectReuseAwg)
+                                    GeneratorChoice("AWG selection", ProtonAwgSelection.Mode.entries, state.awgSelectionMode,
+                                        !busy, state::selectAwgSelectionMode, Icons.Filled.Dns) { mode -> when (mode) {
+                                            ProtonAwgSelection.Mode.ADAPTIVE -> "Adaptive (recommended)"
+                                            ProtonAwgSelection.Mode.FIRST_VERIFIED -> "First verified"
+                                            ProtonAwgSelection.Mode.LOWEST_LATENCY -> "Full latency comparison"
+                                        } }
+                                    Text(when (state.awgSelectionMode) {
+                                        ProtonAwgSelection.Mode.ADAPTIVE -> "Compare QUIC presets first. Try SIP only if none passes both checks."
+                                        ProtonAwgSelection.Mode.FIRST_VERIFIED -> "Stop at the first preset passing both checks."
+                                        ProtonAwgSelection.Mode.LOWEST_LATENCY -> "Test every preset, even if a cached preset works."
+                                    }, style = MaterialTheme.typography.bodySmall)
+                                    GeneratorToggle("Try last verified preset first during this session", state.reuseAwg, !busy, state::selectReuseAwg)
                                 }
                             }
-                            state.awgAttempt?.let { (index, total) -> Text("Testing preset $index of $total") }
+                            state.awgAttempt?.let { (index, total) -> Text("Testing preset $index of up to $total") }
                         }
                         if (!state.warpAwg) GeneratorChoice("HTTP transport", MasqueExporter.Http.entries, state.masqueHttp,
                             !busy, state::changeMasqueHttp, Icons.Filled.Dns) { http -> when (http) {

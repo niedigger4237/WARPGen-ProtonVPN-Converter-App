@@ -167,3 +167,17 @@ Gradle without an AAR remains a no-probe developer build; supplying an AAR
 selects Lite unless explicit diagnostic mode is set. All transport tests and
 Kotlin parser fixtures remain gates. Device/provider and trust-store parity
 are still unverified. No main merge or stable release performed.
+
+## S9.9: Adaptive AWG selection
+Live user diagnostics on the primary Lite preview: one MASQUE chain passed
+both probes, and AWG selected QUIC preset 3 (WARP 288 ms, Proton 524 ms).
+The exhaustive AWG search took 44.942 s, including roughly 40 s in failed
+probes. The first two fully verified QUIC candidates completed before the
+three SIP timeouts. Default UI policy is now Adaptive: reverify a cached
+candidate first; otherwise compare QUIC and use SIP only if no QUIC candidate
+passes both checks. The explicit full comparison tests every candidate even
+when the cache works; first-verified remains available. Reuse is session-only.
+No timeout, MTU, transport, key, registration or concurrency changes.
+The regression fixture reproduces the observed ranking and tests fallback,
+cache handling, full scan, actual attempt counts and cancellation. The
+estimated reduction for that run is about 30 seconds, not a new live result.
