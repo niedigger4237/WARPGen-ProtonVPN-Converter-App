@@ -235,3 +235,14 @@ Regression tests cover WARP per-protocol defaults, preservation of completed
 output/account, MASQUE ByeDPI rejection and busy Proton preference guards.
 These checks do not replace real Windows provider testing; no production
 network algorithms, core pin or shrink flags changed.
+
+## S9.12.1: platform Back navigation
+CI 50005635101 succeeded; user verified the updated UI. Android uses the
+Activity Compose BackHandler, not custom touch interception. Open drawer
+closes first, nested settings return to Settings, Logs/Settings/About return
+to the last tool, Proton returns to WARP, WARP root delegates to Android.
+Drawer opens via menu button (closed drawer no longer intercepts edge swipes).
+Shared settings top bar uses a back arrow on both platforms. Android saves
+only navigation names and leaves active operation scopes unchanged. Native
+IME, dialogs and popups retain normal back handling. Unit-test navigation
+policy; real gesture and predictive animation behavior require device check.

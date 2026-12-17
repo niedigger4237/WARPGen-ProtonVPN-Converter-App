@@ -13,6 +13,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -36,6 +37,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
 import com.niefigger.wptoolkit.generator.common.ToolkitPreferences
 import com.niefigger.wptoolkit.generator.common.ToolkitPage
+import com.niefigger.wptoolkit.generator.common.SettingsSection
+import com.niefigger.wptoolkit.generator.common.ToolkitBackPolicy
 import com.niefigger.wptoolkit.generator.common.ToolkitNavigation
 import com.niefigger.wptoolkit.generator.common.ToolkitLogs
 import com.niefigger.wptoolkit.generator.common.ToolkitTopBar
@@ -243,6 +246,10 @@ class ConverterActivity : ComponentActivity() {
         setContent {
             var tab by rememberSaveable { mutableStateOf(0) }
             val page = ToolkitPage.entries.getOrElse(tab) { ToolkitPage.WARP }
+            var sectionName by rememberSaveable { mutableStateOf(SettingsSection.HOME.name) }
+            val section = SettingsSection.entries.firstOrNull { it.name == sectionName } ?: SettingsSection.HOME
+            var lastToolName by rememberSaveable { mutableStateOf(ToolkitPage.WARP.name) }
+            val lastTool = if (lastToolName == ToolkitPage.PROTON.name) ToolkitPage.PROTON else ToolkitPage.WARP
             val drawer = rememberDrawerState(DrawerValue.Closed)
             val navigationScope = rememberCoroutineScope()
             val protonScope = files.viewModelScope
@@ -251,8 +258,23 @@ class ConverterActivity : ComponentActivity() {
             val stateHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
             var dpiOpen by remember { mutableStateOf(false) }
             fun navigate(target: ToolkitPage) {
+                lastToolName = ToolkitBackPolicy.lastTool(lastTool, target).name
+                sectionName = SettingsSection.HOME.name
                 tab = target.ordinal
                 navigationScope.launch { drawer.close() }
+            }
+            val drawerOpen = drawer.currentValue == DrawerValue.Open || drawer.targetValue == DrawerValue.Open
+            val backAction = ToolkitBackPolicy.resolve(page, section, drawerOpen)
+            // The system dispatches both edge gestures and three-button Back here.
+            // Native dialogs, popup menus and the IME retain their own Back handling.
+            BackHandler(enabled = !dpiOpen && backAction != ToolkitBackPolicy.Action.SYSTEM) {
+                when (backAction) {
+                    ToolkitBackPolicy.Action.CLOSE_DRAWER -> navigationScope.launch { drawer.close() }
+                    ToolkitBackPolicy.Action.SETTINGS_HOME -> sectionName = SettingsSection.HOME.name
+                    ToolkitBackPolicy.Action.RETURN_TO_TOOL -> navigate(lastTool)
+                    ToolkitBackPolicy.Action.RETURN_TO_WARP -> navigate(ToolkitPage.WARP)
+                    ToolkitBackPolicy.Action.SYSTEM -> Unit
+                }
             }
             var preferences by remember { mutableStateOf(preferenceStore.read()) }
             fun changePreferences(next: ToolkitPreferences) {
@@ -286,6 +308,8 @@ class ConverterActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize()) {
                     ModalNavigationDrawer(
                         drawerState = drawer,
+                        // Reserve closed-drawer edge swipes for Android system Back.
+                        gesturesEnabled = drawerOpen,
                         drawerContent = {
                             ModalDrawerSheet(Modifier.widthIn(max = 320.dp)) {
                                 ToolkitNavigation(page, ::navigate, warpState.busy, proton.busy)
@@ -293,7 +317,8 @@ class ConverterActivity : ComponentActivity() {
                         }
                     ) {
                         Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
-                            ToolkitTopBar(page, { navigationScope.launch { drawer.open() } })
+                            ToolkitTopBar(page, { navigationScope.launch { drawer.open() } },
+                                section = section, onSettingsBack = { sectionName = SettingsSection.HOME.name })
                             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                                 Box(Modifier.widthIn(max = 960.dp).fillMaxSize()) {
                                     stateHolder.SaveableStateProvider(page.name) {
@@ -327,7 +352,8 @@ class ConverterActivity : ComponentActivity() {
                                             ToolkitPage.LOGS -> ToolkitLogs(warpLogs, proton.diagnosticLines, warpState.busy, proton.busy,
                                                 onCopy = ::copy, onSave = { saveOutputs(listOf("wptoolkit-diagnostics.txt" to it)) },
                                                 onClear = { warp.clearLogs(); proton.clearDiagnostics() }, follow = preferences.followLogs)
-                                            ToolkitPage.SETTINGS -> ToolkitSettings(preferences, ::changePreferences, warp, proton) { dpiOpen = true }
+                                            ToolkitPage.SETTINGS -> ToolkitSettings(preferences, ::changePreferences, warp, proton,
+                                                section, { sectionName = it.name }) { dpiOpen = true }
                                             ToolkitPage.ABOUT -> ToolkitAbout(version)
                                         }
                                     }

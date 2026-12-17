@@ -4,10 +4,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import com.niefigger.wptoolkit.generator.warp.WarpViewModel
 import com.niefigger.wptoolkit.generator.proton.ProtonScreenState
 import com.niefigger.wptoolkit.generator.proton.ProtonAwgSelection
@@ -57,35 +57,36 @@ internal fun ToolkitNavigation(page: ToolkitPage, navigate: (ToolkitPage) -> Uni
 }
 
 @Composable
-internal fun ToolkitTopBar(page: ToolkitPage, onMenu: () -> Unit) {
+internal fun ToolkitTopBar(page: ToolkitPage, onMenu: () -> Unit,
+                           section: SettingsSection = SettingsSection.HOME, onSettingsBack: () -> Unit = {}) {
+    val nested = page == ToolkitPage.SETTINGS && section != SettingsSection.HOME
     Surface(tonalElevation = 2.dp) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onMenu) { Icon(Icons.Filled.Menu, "Navigation menu") }
-            Text(page.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            if (nested) IconButton(onClick = onSettingsBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to settings")
+            } else IconButton(onClick = onMenu) { Icon(Icons.Filled.Menu, "Navigation menu") }
+            Text(if (nested) section.title else page.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
         }
     }
 }
 
-private enum class SettingsSection(val title: String) {
+internal enum class SettingsSection(val title: String) {
     HOME("Settings"), APPEARANCE("Appearance"), WARP("WARP Generator"), PROTON("Proton Converter"),
     NETWORK("Network"), DIAGNOSTICS("Diagnostics")
 }
 
 @Composable
 internal fun ToolkitSettings(preferences: ToolkitPreferences, change: (ToolkitPreferences) -> Unit,
-                             warp: WarpViewModel, proton: ProtonScreenState, openDpi: () -> Unit) {
-    var sectionName by rememberSaveable { mutableStateOf(SettingsSection.HOME.name) }
-    val section = SettingsSection.valueOf(sectionName)
+                             warp: WarpViewModel, proton: ProtonScreenState,
+                             section: SettingsSection, onSectionChange: (SettingsSection) -> Unit,
+                             openDpi: () -> Unit) {
     val warpState by warp.state.collectAsState()
     val warpEditable = !warpState.busy && !warpState.resetRequested
     val protonEditable = !proton.busy && !proton.resetRequested
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+    val scroll = key(section) { rememberScrollState() }
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (section != SettingsSection.HOME) Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { sectionName = SettingsSection.HOME.name }) { Text("‹ Settings") }
-            Text(section.title, style = MaterialTheme.typography.titleMedium)
-        }
         when (section) {
             SettingsSection.HOME -> {
                 listOf(
@@ -95,7 +96,7 @@ internal fun ToolkitSettings(preferences: ToolkitPreferences, change: (ToolkitPr
                     Triple(SettingsSection.NETWORK, "ByeDPI settings", Icons.Filled.Dns),
                     Triple(SettingsSection.DIAGNOSTICS, "Log display preferences", Icons.Filled.List)
                 ).forEach { (target, subtitle, icon) ->
-                    GeneratorTile(target.title, subtitle, icon, true) { sectionName = target.name }
+                    GeneratorTile(target.title, subtitle, icon, true) { onSectionChange(target) }
                 }
             }
             SettingsSection.APPEARANCE -> GeneratorCard("Theme") {

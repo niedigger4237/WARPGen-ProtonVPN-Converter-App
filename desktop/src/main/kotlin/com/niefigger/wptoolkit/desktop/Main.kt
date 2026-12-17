@@ -31,6 +31,7 @@ import java.nio.file.Path
 import kotlinx.coroutines.launch
 import com.niefigger.wptoolkit.generator.common.ToolkitPreferences
 import com.niefigger.wptoolkit.generator.common.ToolkitPage
+import com.niefigger.wptoolkit.generator.common.SettingsSection
 import com.niefigger.wptoolkit.generator.common.ToolkitNavigation
 import com.niefigger.wptoolkit.generator.common.ToolkitLogs
 import com.niefigger.wptoolkit.generator.common.ToolkitTopBar
@@ -78,6 +79,7 @@ private fun launchApplication() = application {
         } }
         val stateHolder = rememberSaveableStateHolder()
         var page by remember { mutableStateOf(ToolkitPage.WARP) }
+        var section by remember { mutableStateOf(SettingsSection.HOME) }
         var expanded by remember { mutableStateOf(true) }
         var dpiOpen by remember { mutableStateOf(false) }
         val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -112,6 +114,7 @@ private fun launchApplication() = application {
                     val compact = maxWidth < 720.dp || maxHeight < 480.dp
                     val sidebar = !compact && expanded
                     fun navigate(target: ToolkitPage) {
+                        section = SettingsSection.HOME
                         page = target
                         scope.launch { drawer.close() }
                     }
@@ -167,7 +170,7 @@ private fun launchApplication() = application {
                             Column(Modifier.weight(1f).fillMaxHeight()) {
                                 ToolkitTopBar(page, {
                                     if (compact) scope.launch { drawer.open() } else expanded = !expanded
-                                })
+                                }, section = section, onSettingsBack = { section = SettingsSection.HOME })
                                 if (message.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Text(message, Modifier.weight(1f))
                                     TextButton(onClick = { message = "" }) { Text("Dismiss") }
@@ -186,7 +189,8 @@ private fun launchApplication() = application {
                                                 ToolkitPage.LOGS -> ToolkitLogs(warpLogs, proton.diagnosticLines, warpState.busy, proton.busy,
                                                     onCopy = files::copy, onSave = { files.save(listOf("wptoolkit-diagnostics.txt" to it)) },
                                                     onClear = { model.clearLogs(); proton.clearDiagnostics() }, follow = preferences.followLogs)
-                                                ToolkitPage.SETTINGS -> ToolkitSettings(preferences, ::changePreferences, model, proton) { dpiOpen = true }
+                                                ToolkitPage.SETTINGS -> ToolkitSettings(preferences, ::changePreferences, model, proton,
+                                                    section, { section = it }) { dpiOpen = true }
                                                 ToolkitPage.ABOUT -> ToolkitAbout(version)
                                             }
                                         }
