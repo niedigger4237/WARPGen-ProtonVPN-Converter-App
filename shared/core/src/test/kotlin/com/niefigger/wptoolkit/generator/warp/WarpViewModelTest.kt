@@ -478,4 +478,26 @@ class WarpViewModelTest {
         assertTrue(model.logs.value.isEmpty())
     }
 
+    @Test fun registrationPreferencesRemainSeparateAndPreserveExistingOutput() = runBlocking {
+        val model = WarpViewModel(::asset, this, registerNetwork = { account(1) },
+            initialPreferences = com.niefigger.wptoolkit.generator.common.ToolkitPreferences(
+                wireGuardRegistration = com.niefigger.wptoolkit.generator.common.ToolkitPreferences.Registration.DIRECT,
+                masqueRegistration = com.niefigger.wptoolkit.generator.common.ToolkitPreferences.Registration.LOCAL_PROXY))
+        assertEquals(WarpViewModel.Transport.DIRECT, model.state.value.transport)
+        model.generate()
+        val completed = idle(model)
+        assertNotNull(completed.output)
+        model.applyRegistrationDefaults(com.niefigger.wptoolkit.generator.common.ToolkitPreferences(
+            wireGuardRegistration = com.niefigger.wptoolkit.generator.common.ToolkitPreferences.Registration.LOCAL_PROXY,
+            masqueRegistration = com.niefigger.wptoolkit.generator.common.ToolkitPreferences.Registration.BYEDPI))
+        assertEquals(completed.output, model.state.value.output)
+        assertEquals(completed.accountAddress, model.state.value.accountAddress)
+        assertEquals(WarpViewModel.Transport.LOCAL_PROXY, model.state.value.transport)
+        model.protocol(WarpViewModel.Protocol.MASQUE)
+        assertEquals(WarpViewModel.Transport.AUTO, model.state.value.transport)
+        model.protocol(WarpViewModel.Protocol.WIREGUARD)
+        assertEquals(WarpViewModel.Transport.LOCAL_PROXY, model.state.value.transport)
+        model.dispose()
+    }
+
 }

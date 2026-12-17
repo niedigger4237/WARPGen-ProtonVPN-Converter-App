@@ -480,6 +480,11 @@ jobs:
           if (-not $zip) { throw "Missing portable ZIP" }
           $dir = Join-Path $env:RUNNER_TEMP "wptoolkit-smoke"
           Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dir -Force
+          $dll = Join-Path $dir 'app/ciadpi.dll'
+          if ((Get-FileHash $dll).Hash -ne (Get-FileHash 'desktop/build/ciadpi/ciadpi.dll').Hash) { throw 'Packaged ByeDPI DLL hash mismatch' }
+          $env:WPTOOLKIT_SMOKE_TLS_STORE = Join-Path $dir 'tls-fixture.p12'
+          & "$env:JAVA_HOME/bin/keytool.exe" -genkeypair -alias fixture -keyalg EC -groupname secp256r1 -dname 'CN=localhost' -ext 'SAN=dns:localhost' -validity 2 -storetype PKCS12 -keystore $env:WPTOOLKIT_SMOKE_TLS_STORE -storepass fixture-only -keypass fixture-only -noprompt
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot create ephemeral TLS fixture' }
           if ($env:WPTOOLKIT_NF_PROBE) {
             $helper = Join-Path $dir "app/nf-probe.exe"
             if (-not (Test-Path $helper)) { throw "Packaged NF Core probe missing" }
@@ -525,7 +530,12 @@ jobs:
           $zip = Get-ChildItem desktop/build/portable/*-diagnostic-preview-windows-x64.zip
           if (@($zip).Count -ne 1) { throw 'Expected exactly one Diagnostic ZIP' }
           $dir = Join-Path $env:RUNNER_TEMP 'wptoolkit-diagnostic-smoke'
-          Expand-Archive -DiagnosticralPath $zip.FullName -DestinationPath $dir -Force
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dir -Force
+          $dll = Join-Path $dir 'app/ciadpi.dll'
+          if ((Get-FileHash $dll).Hash -ne (Get-FileHash 'desktop/build/ciadpi/ciadpi.dll').Hash) { throw 'Packaged ByeDPI DLL hash mismatch' }
+          $env:WPTOOLKIT_SMOKE_TLS_STORE = Join-Path $dir 'tls-fixture.p12'
+          & "$env:JAVA_HOME/bin/keytool.exe" -genkeypair -alias fixture -keyalg EC -groupname secp256r1 -dname 'CN=localhost' -ext 'SAN=dns:localhost' -validity 2 -storetype PKCS12 -keystore $env:WPTOOLKIT_SMOKE_TLS_STORE -storepass fixture-only -keypass fixture-only -noprompt
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot create ephemeral TLS fixture' }
           $helper = Join-Path $dir 'app/nf-probe.exe'
           if ((Get-FileHash $helper).Hash -ne (Get-FileHash $env:WPTOOLKIT_NF_PROBE).Hash) { throw 'Diagnostic helper hash mismatch' }
           if (-not (Test-Path (Join-Path $dir 'licenses/NFCore/LICENSE'))) { throw 'NF Core license missing' }

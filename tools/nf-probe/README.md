@@ -220,3 +220,18 @@ Network changes are blocked during corresponding work/reset and do not clear
 completed outputs; Proton reset retains global preferences. MASQUE never
 selects native ByeDPI. Protocol, format and actual export fields stay in the
 editor. Existing probe, timeout, registration and package signing unchanged.
+
+## S9.12: packaged Windows and preferences audit
+CI 50000374951 passed Android and Windows after the trailing-lambda fix.
+Compare packaged ciadpi DLL bytes with the build output (SHA-256), alongside
+existing NF Probe EXE identity check. Exercise the actual Kotlin native
+bridge in the optimized packaged JVM with invalid JSON and typed error
+response, plus strict synthetic positive-response parsing. Exercise local
+TLS 1.3 via Conscrypt/OkHttp using an ephemeral CI localhost certificate:
+trusted hostname succeeds, IP mismatch fails. No external network access.
+Verify packaged preference persistence in an isolated temporary directory
+and version resource. Fix optional diagnostic Expand-Archive argument typo.
+Regression tests cover WARP per-protocol defaults, preservation of completed
+output/account, MASQUE ByeDPI rejection and busy Proton preference guards.
+These checks do not replace real Windows provider testing; no production
+network algorithms, core pin or shrink flags changed.

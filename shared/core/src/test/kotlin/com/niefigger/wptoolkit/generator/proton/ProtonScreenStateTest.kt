@@ -371,4 +371,23 @@ class ProtonScreenStateTest {
         assertFalse(state.reuseAwg)
     }
 
+    @Test fun activeConversionRejectsPreferenceChanges() = runBlocking {
+        val entered = CompletableDeferred<Unit>()
+        val state = ProtonScreenState(ProtonConfExporter.Options(), chainProbe = { 1 }, convertBatch = { _, _ ->
+            entered.complete(Unit)
+            awaitCancellation()
+        })
+        state.updateSources(listOf(ProtonParser.Source("test.conf", "test")))
+        state.convert(this)
+        entered.await()
+        val before = state.revision
+        state.applyPreferences(com.niefigger.wptoolkit.generator.common.ToolkitPreferences(
+            verifyChain = false, localProxy = true, autoAwg = false))
+        assertTrue(state.verifyChain)
+        assertFalse(state.masqueLocalProxy)
+        assertTrue(state.autoSelectAwg)
+        assertEquals(before, state.revision)
+        state.cancelOperation()
+    }
+
 }
