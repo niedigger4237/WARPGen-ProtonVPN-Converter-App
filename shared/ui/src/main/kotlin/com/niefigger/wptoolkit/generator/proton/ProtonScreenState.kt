@@ -23,14 +23,14 @@ internal class ProtonScreenState(
     private val masqueSession: ProtonMasquePreparation.Session = ProtonMasquePreparation.Session(),
     private val awgSession: ProtonAwgPreparation.Session? = null,
     private val chainProbe: (suspend (String) -> Int)? = null,
+    initialPreferences: ToolkitPreferences = ToolkitPreferences(),
     private val convertBatch: suspend (List<ProtonParser.Source>, ProtonConfExporter.Options) -> ProtonStructuredExporter.Batch =
         { input, options ->
             withContext(Dispatchers.Default) {
                 val context = currentCoroutineContext()
                 ProtonStructuredExporter.convert(input, options) { context.ensureActive() }
             }
-        },
-    initialPreferences: ToolkitPreferences = ToolkitPreferences()
+        }
 ) {
     var diagnosticLines by mutableStateOf<List<String>>(emptyList())
         private set
