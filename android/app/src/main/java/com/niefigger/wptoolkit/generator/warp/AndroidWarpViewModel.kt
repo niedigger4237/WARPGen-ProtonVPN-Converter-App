@@ -11,6 +11,8 @@ internal class AndroidWarpViewModel(application: Application) : AndroidViewModel
         { name -> application.assets.open(name).bufferedReader().use { it.readText() } },
         viewModelScope,
         dpi::register,
+        probe = com.niefigger.wptoolkit.generator.proton.AndroidNativeProbe.create(),
+        network = { com.niefigger.wptoolkit.physicalNetwork(application) },
         accountStore = AndroidWarpAccountStore(application),
         masqueStore = AndroidMasqueAccountStore(application),
         initialPreferences = AndroidToolkitPreferences(application).read()

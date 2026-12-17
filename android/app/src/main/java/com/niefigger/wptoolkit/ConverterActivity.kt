@@ -87,9 +87,11 @@ class ConverterActivity : ComponentActivity() {
     private val warp by lazy { ViewModelProvider(this)[AndroidWarpViewModel::class.java].model }
     private val presets by lazy { ProtonPresets { name -> applicationContext.assets.open(name).bufferedReader().use { it.readText() } } }
     private val proton by lazy {
+        val app = applicationContext
         files.proton ?: ProtonScreenState(presets.defaults(), awgSession = com.niefigger.wptoolkit.generator.proton.ProtonAwgPreparation.Session(
-            { name -> applicationContext.assets.open(name).bufferedReader().use { it.readText() } }
+            { name -> app.assets.open(name).bufferedReader().use { it.readText() } }
         ), chainProbe = com.niefigger.wptoolkit.generator.proton.AndroidNativeProbe.create(),
+            network = { physicalNetwork(app) },
             initialPreferences = preferenceStore.read()).also { files.proton = it }
     }
     private fun notify(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()

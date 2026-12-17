@@ -65,8 +65,9 @@ private fun launchApplication() = application {
         var preferences by remember { mutableStateOf(preferenceStore.read()) }
         val dpiSettings = remember { WindowsDpiSettings(dataDirectory, ::asset) }
         val dpi = remember(dpiSettings) { WindowsDpiTransport(dpiSettings) }
+        val nativeProbe = remember { WindowsNativeProbe.locate()?.let { runner -> runner::probe } }
         val model = remember(scope, dpi) { WarpViewModel(::asset, scope, dpi::register, accountStore = WindowsWarpAccountStore(),
-            masqueStore = WindowsMasqueAccountStore(), initialPreferences = preferences) }
+            masqueStore = WindowsMasqueAccountStore(), probe = nativeProbe, network = ::windowsPhysicalNetwork, initialPreferences = preferences) }
         val warpState by model.state.collectAsState()
         DisposableEffect(model) {
             onDispose { model.dispose() }
@@ -75,7 +76,7 @@ private fun launchApplication() = application {
         val proton by remember { lazy {
             ProtonScreenState(presets.defaults(),
                 awgSession = com.niefigger.wptoolkit.generator.proton.ProtonAwgPreparation.Session(::asset),
-                chainProbe = WindowsNativeProbe.locate()?.let { runner -> runner::probe }, initialPreferences = preferences)
+                chainProbe = nativeProbe, network = ::windowsPhysicalNetwork, initialPreferences = preferences)
         } }
         val stateHolder = rememberSaveableStateHolder()
         var page by remember { mutableStateOf(ToolkitPage.WARP) }

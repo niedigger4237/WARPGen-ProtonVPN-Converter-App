@@ -10,7 +10,7 @@ internal data class ToolkitPreferences(
     val masqueRegistration: Registration = Registration.AUTO,
     val verifyChain: Boolean = true,
     val localProxy: Boolean = false,
-    val autoAwg: Boolean = true,
+    val autoAwg: Boolean = false,
     val awgMode: ProtonAwgSelection.Mode = ProtonAwgSelection.Mode.ADAPTIVE,
     val reuseAwg: Boolean = true,
     val followLogs: Boolean = true
@@ -42,7 +42,7 @@ internal data class ToolkitPreferences(
                     masqueRegistration = choice(json, "masque_registration", Registration.AUTO),
                     verifyChain = json.optBoolean("verify_chain", true),
                     localProxy = json.optBoolean("local_proxy", false),
-                    autoAwg = json.optBoolean("auto_awg", true),
+                    autoAwg = json.optBoolean("auto_awg", false),
                     awgMode = choice(json, "awg_mode", ProtonAwgSelection.Mode.ADAPTIVE),
                     reuseAwg = json.optBoolean("reuse_awg", true),
                     followLogs = json.optBoolean("follow_logs", true)

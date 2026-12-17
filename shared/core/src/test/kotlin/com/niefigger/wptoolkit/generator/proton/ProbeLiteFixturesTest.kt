@@ -40,5 +40,9 @@ class ProbeLiteFixturesTest {
             WarpRegistration.Account(key(1), key(2), "172.16.0.2/32", "2001:db8::2/128")
         }
         emit("awg", session.prepare(proton))
+        for (candidate in session.candidates(null).distinctBy { it.nativeProfile }) {
+            val profile = candidate.nativeProfile ?: continue
+            emit("awg-" + profile.name, session.prepare(proton, candidate = candidate))
+        }
     }
 }

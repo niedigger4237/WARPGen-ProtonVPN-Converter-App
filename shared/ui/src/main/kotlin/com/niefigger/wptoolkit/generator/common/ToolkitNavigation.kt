@@ -1,5 +1,7 @@
 package com.niefigger.wptoolkit.generator.common
 
+import com.niefigger.wptoolkit.generator.warp.awgText
+import com.niefigger.wptoolkit.generator.warp.awgModeLabel
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -92,7 +94,7 @@ internal fun ToolkitSettings(preferences: ToolkitPreferences, change: (ToolkitPr
                 listOf(
                     Triple(SettingsSection.APPEARANCE, "Application theme", Icons.Filled.Settings),
                     Triple(SettingsSection.WARP, "Account and registration", Icons.Filled.Cloud),
-                    Triple(SettingsSection.PROTON, "Connectivity and AWG selection", Icons.Filled.Security),
+                    Triple(SettingsSection.PROTON, awgText("Connectivity and AWG selection", "Подключение и подбор AWG"), Icons.Filled.Security),
                     Triple(SettingsSection.NETWORK, "ByeDPI settings", Icons.Filled.Dns),
                     Triple(SettingsSection.DIAGNOSTICS, "Log display preferences", Icons.Filled.List)
                 ).forEach { (target, subtitle, icon) ->
@@ -136,7 +138,7 @@ internal fun ToolkitSettings(preferences: ToolkitPreferences, change: (ToolkitPr
             }
             SettingsSection.PROTON -> {
                 GeneratorCard("Connectivity") {
-                    GeneratorToggle("Verify WARP and Proton connectivity", preferences.verifyChain,
+                    GeneratorToggle(awgText("Verify WARP and Proton connectivity", "Проверять подключение WARP и Proton"), preferences.verifyChain,
                         protonEditable && proton.canVerifyChain, { change(preferences.copy(verifyChain = it)) })
                     if (!proton.canVerifyChain) Text("Native probe unavailable in this build.", style = MaterialTheme.typography.bodySmall)
                     else if (!preferences.verifyChain) Text("Exports will not be connectivity verified.", color = MaterialTheme.colorScheme.error,
@@ -144,19 +146,15 @@ internal fun ToolkitSettings(preferences: ToolkitPreferences, change: (ToolkitPr
                     GeneratorToggle("Register WARP using local proxy", preferences.localProxy, protonEditable,
                         { change(preferences.copy(localProxy = it)) })
                 }
-                GeneratorCard("AWG selection") {
+                GeneratorCard(awgText("AWG selection", "Подбор AWG")) {
                     val enabled = protonEditable && proton.canVerifyChain && proton.canUseAwg && preferences.verifyChain
-                    GeneratorToggle("Automatically select WARP AWG preset", preferences.autoAwg, enabled,
+                    GeneratorToggle(awgText("Automatically select WARP AWG preset", "Автоматический подбор WARP AWG"), preferences.autoAwg, enabled,
                         { change(preferences.copy(autoAwg = it)) })
-                    GeneratorChoice("Selection mode", ProtonAwgSelection.Mode.entries, preferences.awgMode,
-                        enabled && preferences.autoAwg, { change(preferences.copy(awgMode = it)) }) { when (it) {
-                            ProtonAwgSelection.Mode.ADAPTIVE -> "Adaptive (recommended)"
-                            ProtonAwgSelection.Mode.FIRST_VERIFIED -> "First verified"
-                            ProtonAwgSelection.Mode.LOWEST_LATENCY -> "Full latency comparison"
-                        } }
-                    GeneratorToggle("Try last verified preset first", preferences.reuseAwg, enabled && preferences.autoAwg,
+                    GeneratorChoice(awgText("Selection mode", "Режим подбора"), ProtonAwgSelection.Mode.entries, preferences.awgMode,
+                        enabled && preferences.autoAwg, { change(preferences.copy(awgMode = it)) }, display = ::awgModeLabel)
+                    GeneratorToggle(awgText("Try last verified preset first", "Сначала повторно проверять последний успешный профиль"), preferences.reuseAwg, enabled && preferences.autoAwg,
                         { change(preferences.copy(reuseAwg = it)) })
-                    Text("Preferences survive restart. The verified candidate itself is session-only.", style = MaterialTheme.typography.bodySmall)
+                    Text(awgText("Preferences survive restart. The verified candidate itself is session-only.", "Настройки сохраняются. Проверенные профили хранятся только в текущем сеансе."), style = MaterialTheme.typography.bodySmall)
                 }
             }
             SettingsSection.NETWORK -> GeneratorCard("Network tools") {

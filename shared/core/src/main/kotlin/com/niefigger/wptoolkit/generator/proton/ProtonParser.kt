@@ -26,7 +26,7 @@ internal object ProtonParser {
     }
     private val awgKeys = listOf("jc", "jmin", "jmax", "s1", "s2", "s3", "s4",
         "h1", "h2", "h3", "h4", "i1", "i2", "i3", "i4", "i5",
-        "headerprotectionkey", "randomtrailers", "ip", "id", "ib")
+        "headerprotectionkey", "randomtrailers", "disablecookies", "ip", "id", "ib")
 
     private val fieldName = Regex("[a-z][a-z0-9_-]*")
     private val unsignedNumber = Regex("[0-9]{1,5}")

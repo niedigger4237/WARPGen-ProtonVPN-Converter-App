@@ -1,5 +1,7 @@
 package com.niefigger.wptoolkit.generator.proton
 
+import com.niefigger.wptoolkit.generator.warp.awgText
+import com.niefigger.wptoolkit.generator.warp.awgModeLabel
 import com.niefigger.wptoolkit.generator.warp.MasqueExporter
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -99,17 +101,13 @@ internal fun ProtonScreen(
                     GeneratorToggle("Proton over WARP", state.overMasque, !busy, state::selectOverMasque)
                     if (state.overMasque) {
                         Text("One Proton configuration. WARP is registered on conversion and reused during this session.", style = MaterialTheme.typography.bodySmall)
-                        if (state.canUseAwg) GeneratorToggle("Use WARP AmneziaWG (UDP)", state.warpAwg, !busy, state::selectWarpAwg)
+                        if (state.canUseAwg) GeneratorToggle(awgText("Use WARP AmneziaWG (UDP)", "Использовать WARP AmneziaWG (UDP)"), state.warpAwg, !busy, state::selectWarpAwg)
                         if (state.warpAwg) {
                             Text("Requires UDP and a compatible WARP endpoint.", style = MaterialTheme.typography.bodySmall)
-                            state.awgAttempt?.let { (index, total) -> Text("Testing preset $index of up to $total") }
+                            state.awgAttempt?.let { (index, total) -> Text(awgText("Testing preset $index of up to $total", "Проверка профиля $index из $total")) }
                         }
-                        val verification = if (!state.verifyChain) "Connectivity not verified" else if (state.warpAwg && state.autoSelectAwg)
-                            "Verification enabled · " + when (state.awgSelectionMode) {
-                                ProtonAwgSelection.Mode.ADAPTIVE -> "Adaptive"
-                                ProtonAwgSelection.Mode.FIRST_VERIFIED -> "First verified"
-                                ProtonAwgSelection.Mode.LOWEST_LATENCY -> "Full comparison"
-                            } else "Connectivity verification enabled"
+                        val verification = if (!state.verifyChain) awgText("Connectivity not verified", "Подключение не проверено") else if (state.warpAwg && state.autoSelectAwg)
+                            awgText("Verification enabled", "Проверка включена") + " · " + awgModeLabel(state.awgSelectionMode) else awgText("Connectivity verification enabled", "Проверка подключения включена")
                         Text(verification, style = MaterialTheme.typography.bodySmall,
                             color = if (state.verifyChain) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
                         if (!state.warpAwg) GeneratorChoice("HTTP transport", MasqueExporter.Http.entries, state.masqueHttp,
@@ -301,9 +299,9 @@ private fun ProtonResults(
                     Icon(Icons.Filled.CheckCircle, null, Modifier.size(30.dp))
                     Column(Modifier.weight(1f)) {
                         Text("Configuration generated", style = MaterialTheme.typography.titleMedium)
-                        Text(if (overMasque && probeResult != null) "Both connectivity checks passed" else if (overMasque) "Chain prepared — connectivity not verified" else if (batch.errors.isEmpty()) "Ready to use" else "Some files failed")
+                        Text(if (overMasque && probeResult != null) awgText("Both connectivity checks passed", "Обе проверки подключения пройдены") else if (overMasque) "Chain prepared — connectivity not verified" else if (batch.errors.isEmpty()) "Ready to use" else "Some files failed")
                         if (probeResult != null) Text("WARP: ${probeResult.outerMs} ms · Proton: ${probeResult.endToEndMs} ms")
-                        if (selectedAwg != null) Text("Verified WARP: ${selectedAwg.endpoint} · ${selectedAwg.variant.name}")
+                        if (selectedAwg != null) Text(awgText("Verified WARP", "WARP проверен") + " · ${selectedAwg.endpoint} · ${selectedAwg.strategyLabel}")
                     }
                 }
             }

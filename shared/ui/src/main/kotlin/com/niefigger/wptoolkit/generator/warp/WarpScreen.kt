@@ -21,6 +21,7 @@ import com.niefigger.wptoolkit.generator.common.GeneratorSectionTile
 import com.niefigger.wptoolkit.generator.common.GeneratorTile
 import com.niefigger.wptoolkit.generator.common.GeneratorToggle
 import com.niefigger.wptoolkit.generator.proton.ProtonNativeAwg
+import com.niefigger.wptoolkit.generator.proton.ProtonAwgSelection
 import kotlin.random.Random
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -106,6 +107,11 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                     WarpGenerator.Format.CLASH -> "Clash / Mihomo (.yaml)"
                     WarpGenerator.Format.XRAY -> "Xray (.json)"
                 } })
+        if (s.format == WarpGenerator.Format.AWG && model.canProbe) {
+            GeneratorChoice(awgText("AWG selection", "Подбор AWG"),
+                listOf<ProtonAwgSelection.Mode?>(null) + ProtonAwgSelection.Mode.entries,
+                state.mode, enabled, model::mode, display = ::awgModeLabel)
+        }
         GeneratorChoice("Endpoint", WarpPresets.EndpointMode.entries, s.endpointMode, enabled,
                 { model.settings(s.copy(endpointMode = it)) }, Icons.Filled.Dns)
             if (s.endpointMode == WarpPresets.EndpointMode.CUSTOM)
@@ -260,6 +266,7 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
             }
             GeneratorCard("Configuration") {
                 Text(output.fileName)
+                state.verification?.let { Text(awgText("Verified", "Проверено") + " · " + it) }
                 var revealKey by remember(output) { mutableStateOf(false) }
                 GeneratorToggle("Show private key", revealKey, true) { revealKey = it }
                 ConfigurationPreview(output.previewText(revealKey))

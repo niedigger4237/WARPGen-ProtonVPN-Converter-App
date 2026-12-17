@@ -23,6 +23,9 @@ internal object ProtonAwgPreparation {
         private val mutex = Mutex()
         private var account: WarpRegistration.Account? = null
 
+        fun candidates(preferred: ProtonAwgSelection.Candidate?) =
+            ProtonAwgSelection.pooledCandidates(generator.presets.nativeAwgDomains(), preferred)
+
         suspend fun prepare(proton: ProtonNativeExporter.Output,
                             connection: WarpApi.Connection = WarpApi.Connection.Direct,
                             candidate: ProtonAwgSelection.Candidate = ProtonAwgSelection.DEFAULT,
@@ -30,7 +33,8 @@ internal object ProtonAwgPreparation {
             mutex.withLock {
                 validateInner(proton)
                 val settings = WarpGenerator.Settings(endpointMode = WarpPresets.EndpointMode.CUSTOM,
-                    customEndpoint = candidate.endpoint, variant = candidate.variant)
+                    customEndpoint = candidate.endpoint, variant = candidate.variant,
+                    nativeProfile = candidate.nativeProfile, domain = candidate.nativeDomain.orEmpty())
                 withContext(Dispatchers.Default) { generator.validate(settings) }
                 currentCoroutineContext().ensureActive()
                 val enrolled = account?.also { report(ProtonDiagnostics.Entry(ProtonDiagnostics.Event.WARP_REUSED)) }
@@ -65,25 +69,51 @@ internal object ProtonAwgPreparation {
 
     fun compose(proton: ProtonNativeExporter.Output, warp: ProtonParser.Config): ProtonMasqueChain.Prepared {
         val inner = validateInner(proton)
+        val outer = endpoint(warp)
+        return chain(proton, inner, outer)
+    }
+
+    fun standalone(output: WarpConfExporter.Output): String {
+        val warp = ProtonParser.parse(ProtonParser.Source(output.fileName, output.text))
+        val node = endpoint(warp).put("tag", ProtonMasqueChain.EXIT)
+        val servers = JSONArray()
+        require(warp.dns.isNotEmpty())
+        warp.dns.forEachIndexed { i, address ->
+            servers.put(JSONObject().put("type", "udp").put("tag", "dns-$i")
+                .put("server", address).put("detour", ProtonMasqueChain.EXIT))
+        }
+        val root = JSONObject().put("endpoints", JSONArray().put(node))
+            .put("dns", JSONObject().put("servers", servers).put("final", "dns-0"))
+            .put("route", JSONObject().put("final", ProtonMasqueChain.EXIT))
+        return ProtonWarpProbe.config(root.toString(), ProtonWarpProbe.Stage.WARP)
+    }
+
+    private fun endpoint(warp: ProtonParser.Config): JSONObject {
+        require(warp.presharedKey == null)
+        ProtonNetwork.dns(warp.host)
         require(warp.allowedIps.contains("0.0.0.0/0") && warp.allowedIps.contains("::/0"))
         require(warp.awg.isNotEmpty()) { "WARP AWG configuration required" }
         // The default generator only emits the supported fields below. Refuse
         // unfamiliar fields rather than silently changing a generated profile.
         val numeric = setOf("jc", "jmin", "jmax", "s1", "s2", "s3", "s4")
-        val strings = setOf("h1", "h2", "h3", "h4", "i1", "i2", "i3", "i4", "i5")
+        val strings = setOf("h1", "h2", "h3", "h4", "i1", "i2", "i3", "i4", "i5", "ip", "id", "ib")
         require(warp.awg.keys.all { it in numeric || it in strings })
         val amnezia = JSONObject()
         warp.awg.forEach { (key, value) ->
             if (key in numeric) amnezia.put(key, value.toInt().also { require(it >= 0) })
             else amnezia.put(key, value)
         }
-        val outer = JSONObject().put("type", "wireguard").put("tag", ProtonMasqueChain.OUTER)
+        ProtonNativeAwg.validate(amnezia)
+        return JSONObject().put("type", "wireguard").put("tag", ProtonMasqueChain.OUTER)
             .put("address", JSONArray(warp.addresses)).put("private_key", warp.privateKey)
             .put("mtu", warp.mtu ?: 1280).put("amnezia", amnezia)
             .put("peers", JSONArray().put(JSONObject().put("address", warp.host)
                 .put("port", warp.port).put("public_key", warp.publicKey)
                 .put("allowed_ips", JSONArray(warp.allowedIps))
                 .put("persistent_keepalive_interval", warp.keepalive ?: 0)))
+    }
+
+    private fun chain(proton: ProtonNativeExporter.Output, inner: JSONObject, outer: JSONObject): ProtonMasqueChain.Prepared {
         inner.put("tag", ProtonMasqueChain.EXIT).put("detour", ProtonMasqueChain.OUTER)
         val chain = JSONObject(proton.configFragment())
             .put("endpoints", JSONArray().put(outer).put(inner))

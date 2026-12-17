@@ -73,6 +73,9 @@ internal object ProtonConfExporter {
         require(p.awg["headerprotectionkey"].isNullOrBlank()) {
             "Source HeaderProtectionKey is not supported by this converter"
         }
+        require(p.awg["disablecookies"]?.lowercase(java.util.Locale.ROOT) in listOf(null, "off", "false", "0")) {
+            "Source DisableCookies cannot be converted"
+        }
         require(p.awg["randomtrailers"].isNullOrBlank() ||
             p.awg["randomtrailers"]?.lowercase(java.util.Locale.ROOT) in listOf("off", "false", "0")) {
             "Source RandomTrailers requires matching server support and cannot be converted"

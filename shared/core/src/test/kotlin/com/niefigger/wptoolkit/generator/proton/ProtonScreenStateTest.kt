@@ -373,7 +373,8 @@ class ProtonScreenStateTest {
 
     @Test fun activeConversionRejectsPreferenceChanges() = runBlocking {
         val entered = CompletableDeferred<Unit>()
-        val state = ProtonScreenState(ProtonConfExporter.Options(), chainProbe = { 1 }, convertBatch = { _, _ ->
+        val state = ProtonScreenState(ProtonConfExporter.Options(), chainProbe = { 1 },
+            initialPreferences = com.niefigger.wptoolkit.generator.common.ToolkitPreferences(autoAwg = true), convertBatch = { _, _ ->
             entered.complete(Unit)
             awaitCancellation()
         })
