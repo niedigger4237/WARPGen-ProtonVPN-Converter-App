@@ -1,5 +1,9 @@
 package com.niefigger.wptoolkit.generator.proton
 
+import com.niefigger.wptoolkit.generator.common.ToolkitPreferences
+import com.niefigger.wptoolkit.generator.warp.WarpApi
+import com.niefigger.wptoolkit.generator.warp.awgText
+import com.niefigger.wptoolkit.generator.warp.MasqueExporter
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -17,6 +21,11 @@ import kotlinx.coroutines.withContext
 /** Session-only screen data. Never put credentials or exports in saveable state. */
 internal class ProtonScreenState(
     initial: ProtonConfExporter.Options,
+    private val masqueSession: ProtonMasquePreparation.Session = ProtonMasquePreparation.Session(),
+    private val awgSession: ProtonAwgPreparation.Session? = null,
+    private val chainProbe: (suspend (String) -> Int)? = null,
+    private val network: () -> Any? = { null },
+    initialPreferences: ToolkitPreferences = ToolkitPreferences(),
     private val convertBatch: suspend (List<ProtonParser.Source>, ProtonConfExporter.Options) -> ProtonStructuredExporter.Batch =
         { input, options ->
             withContext(Dispatchers.Default) {
@@ -25,6 +34,140 @@ internal class ProtonScreenState(
             }
         }
 ) {
+    var diagnosticLines by mutableStateOf<List<String>>(emptyList())
+        private set
+    private fun recordDiagnostic(entry: ProtonDiagnostics.Entry) {
+        val line = "${System.currentTimeMillis()} ${entry.line()}"
+        diagnosticLines = (diagnosticLines + line).takeLast(200)
+    }
+    fun clearDiagnostics() { if (!busy) diagnosticLines = emptyList() }
+    fun diagnosticsText(): String = "WP Toolkit Proton diagnostics v1 (epoch milliseconds)\n" + diagnosticLines.joinToString("\n")
+    var catalog by mutableStateOf<List<ProtonEndpointCatalog.Record>>(emptyList())
+        private set
+    var nativeTransport by mutableStateOf<ProtonEndpointCatalog.Transport?>(null)
+        private set
+    var nativePort by mutableStateOf("")
+        private set
+    private var catalogImportToken: Long? = null
+    var overMasque by mutableStateOf(false)
+        private set
+    val canUseAwg: Boolean get() = awgSession != null
+    val canVerifyChain: Boolean get() = chainProbe != null
+    private val standaloneHints = StrategyCache<AwgScope, ProtonStandalone.Candidate>({ System.nanoTime() / 1_000_000 })
+    var standaloneVerification by mutableStateOf<String?>(null)
+        private set
+    private val hints = ProtonAwgNetworkCache<AwgScope>({ System.nanoTime() / 1_000_000 })
+    var awgSelectionMode by mutableStateOf(initialPreferences.awgMode)
+        private set
+    var reuseAwg by mutableStateOf(initialPreferences.reuseAwg)
+        private set
+    fun selectAwgSelectionMode(value: ProtonAwgSelection.Mode) {
+        if (busy || resetRequested || !autoSelectAwg || !warpAwg || !verifyChain) return
+        awgSelectionMode = value
+        invalidate()
+    }
+    fun selectReuseAwg(value: Boolean) {
+        if (busy || resetRequested || !autoSelectAwg || !warpAwg || !verifyChain) return
+        reuseAwg = value
+        if (!value) { hints.clear(); standaloneHints.clear() }
+        invalidate()
+    }
+    var autoSelectAwg by mutableStateOf(initialPreferences.autoAwg)
+        private set
+    var awgAttempt by mutableStateOf<Pair<Int, Int>?>(null)
+        private set
+    var selectedAwg by mutableStateOf<ProtonAwgSelection.Candidate?>(null)
+        private set
+    fun selectAutoAwg(value: Boolean) {
+        if (busy || resetRequested || !overMasque || !warpAwg || !verifyChain) return
+        autoSelectAwg = value
+        invalidate()
+    }
+    var verifyChain by mutableStateOf(chainProbe != null && initialPreferences.verifyChain)
+        private set
+    var probeResult by mutableStateOf<ProtonMasqueChain.ProbeResult?>(null)
+        private set
+    fun selectVerifyChain(value: Boolean) {
+        if (busy || resetRequested || !overMasque || (value && !canVerifyChain)) return
+        verifyChain = value
+        invalidate()
+    }
+    var warpAwg by mutableStateOf(false)
+        private set
+    fun selectWarpAwg(value: Boolean) {
+        if (busy || resetRequested || !overMasque || (value && !canUseAwg)) return
+        warpAwg = value
+        invalidate()
+    }
+    var masqueLocalProxy by mutableStateOf(initialPreferences.localProxy)
+        private set
+    var masqueHttp by mutableStateOf(MasqueExporter.Http.H2)
+        private set
+
+    /** Preferences affect future conversions, not completed outputs or in-flight operations. */
+    fun applyPreferences(value: ToolkitPreferences) {
+        if (busy || resetRequested) return
+        verifyChain = value.verifyChain && canVerifyChain
+        autoSelectAwg = value.autoAwg
+        awgSelectionMode = value.awgMode
+        reuseAwg = value.reuseAwg
+        if (!reuseAwg) { hints.clear(); standaloneHints.clear() }
+        masqueLocalProxy = value.localProxy
+    }
+
+    fun selectOverMasque(value: Boolean) {
+        if (busy || resetRequested || nativeTransport != ProtonEndpointCatalog.Transport.UDP || overMasque == value) return
+        overMasque = value
+        previousResult = null; previousOptions = null
+        invalidate()
+    }
+
+    fun changeMasqueProxy(value: Boolean) {
+        if (busy || resetRequested || !overMasque) return
+        masqueLocalProxy = value
+        invalidate()
+    }
+
+    fun changeMasqueHttp(value: MasqueExporter.Http) {
+        if (busy || resetRequested || !overMasque) return
+        masqueHttp = value
+        invalidate()
+    }
+
+    fun selectNativeTransport(value: ProtonEndpointCatalog.Transport?) {
+        if (busy || resetRequested || nativeTransport == value) return
+        nativeTransport = value
+        if (value != ProtonEndpointCatalog.Transport.UDP) overMasque = false
+        nativePort = ""
+        previousResult = null; previousOptions = null
+        invalidate()
+    }
+
+    fun changeNativePort(value: String) {
+        if (busy || resetRequested || value.length > 5 || value.any { it !in '0'..'9' }) return
+        nativePort = value
+        previousResult = null; previousOptions = null
+        invalidate()
+    }
+
+    fun clearCatalog() {
+        if (busy || resetRequested) return
+        catalog = emptyList()
+        previousResult = null; previousOptions = null
+        invalidate()
+    }
+
+    fun isCatalogImport(token: Long) = isImportCurrent(token) && catalogImportToken == token
+
+    fun publishCatalog(token: Long, records: List<ProtonEndpointCatalog.Record>): Boolean {
+        if (!isCatalogImport(token)) return false
+        finishImport(token)
+        catalog = records.toList()
+        previousResult = null; previousOptions = null
+        invalidate()
+        return true
+    }
+
     var options by mutableStateOf(initial)
         private set
     var sources by mutableStateOf<List<ProtonParser.Source>>(emptyList())
@@ -43,11 +186,16 @@ internal class ProtonScreenState(
     val importing: Boolean get() = importToken != null
     val busy: Boolean get() = operationBusy || importing
     val canReset: Boolean get() = !operationBusy && !resetRequested &&
-        (importing || sources.isNotEmpty() || result != null || error != null)
+        (importing || sources.isNotEmpty() || result != null || error != null || catalog.isNotEmpty() || nativeTransport != null)
     var resetRequested by mutableStateOf(false)
         private set
     val isEditing: Boolean get() = result?.outputs.isNullOrEmpty()
-    val canConvert: Boolean get() = isEditing && !busy && !resetRequested && sources.isNotEmpty()
+    val canConvert: Boolean get() = isEditing && !busy && !resetRequested && sources.isNotEmpty() &&
+        (!overMasque || sources.size == 1) &&
+        (nativeTransport != null || options.format != ProtonConfExporter.Format.NF_AWG ||
+            options.nfMode == null || sources.size == 1 && canVerifyChain) &&
+        (nativeTransport == null || ((overMasque || catalog.isNotEmpty()) && sources.size <= ProtonImport.MAX_FILES &&
+            (nativePort.isBlank() || nativePort.toIntOrNull()?.let { it in 1..65535 } == true)))
     private var operation: Job? = null
     private var operationId = 0L
 
@@ -59,6 +207,10 @@ internal class ProtonScreenState(
     private fun invalidate() {
         revision++
         result = null
+        probeResult = null
+        selectedAwg = null
+        standaloneVerification = null
+        awgAttempt = null
         error = null
     }
 
@@ -79,10 +231,11 @@ internal class ProtonScreenState(
     }
 
     /** Allocate a unique token before opening a native picker, not after reading. */
-    fun beginImport(): Long? {
+    fun beginImport(catalogMode: Boolean = false): Long? {
         if (busy || resetRequested || !isEditing) return null
         val token = ++sourceRevision
         importToken = token
+        catalogImportToken = token.takeIf { catalogMode }
         return token
     }
 
@@ -104,12 +257,15 @@ internal class ProtonScreenState(
     }
 
     fun finishImport(token: Long) {
-        if (importToken == token) importToken = null
+        if (importToken == token) {
+            importToken = null
+            catalogImportToken = null
+        }
     }
 
     /** Ignore stale native picker/read callbacks, including after cancellation. */
     fun publishImport(token: Long, next: List<ProtonParser.Source>): Boolean {
-        if (!isImportCurrent(token)) return false
+        if (!isImportCurrent(token) || isCatalogImport(token)) return false
         finishImport(token)
         if (next.isNotEmpty()) updateSources(next)
         return true
@@ -118,6 +274,7 @@ internal class ProtonScreenState(
     fun cancelImport() {
         if (importing) {
             importToken = null
+            catalogImportToken = null
             sourceRevision++
             val activeRead = importRead
             importRead = null
@@ -129,8 +286,8 @@ internal class ProtonScreenState(
     fun editConfiguration() {
         if (busy || resetRequested) return
         val completed = result?.takeIf { it.outputs.isNotEmpty() } ?: return
-        previousResult = completed
-        previousOptions = options
+        previousResult = completed.takeIf { nativeTransport == null && standaloneVerification == null }
+        previousOptions = options.takeIf { nativeTransport == null }
         options = completed.editorOptions ?: options
         advanced = true
         invalidate()
@@ -163,18 +320,31 @@ internal class ProtonScreenState(
         resetRequested = false
         sourceRevision++
         sources = emptyList()
+        catalog = emptyList()
+        nativeTransport = null
+        nativePort = ""
+        overMasque = false
+        warpAwg = false
+        hints.clear()
+        standaloneHints.clear()
+        masqueHttp = MasqueExporter.Http.H2
         previousResult = null
         previousOptions = null
         invalidate()
     }
 
-    /** Owned by the visible screen; cancel when leaving its composition. */
+    // Conversion belongs to the app session, not a destination composition.
+    private var conversionDiagnosticActive = false
+
     fun cancelOperation() {
+        if (operationBusy && conversionDiagnosticActive) recordDiagnostic(ProtonDiagnostics.Entry(ProtonDiagnostics.Event.CANCELLED))
+        conversionDiagnosticActive = false
         operationId++
         val active = operation
         operation = null
         if (operationBusy) revision++
         operationBusy = false
+        awgAttempt = null
         active?.cancel()
     }
 
@@ -192,6 +362,8 @@ internal class ProtonScreenState(
             finally {
                 if (id == operationId) {
                     operationBusy = false
+                    conversionDiagnosticActive = false
+                    awgAttempt = null
                     operation = null
                 }
             }
@@ -201,17 +373,144 @@ internal class ProtonScreenState(
 
     fun convert(scope: CoroutineScope) {
         if (!canConvert) return
-        val snapshot = options
+        val transport = nativeTransport
+        val standalone = transport == null && options.format == ProtonConfExporter.Format.NF_AWG
+        // Legacy controls remain in the editor, but cannot change a standalone peer.
+        val snapshot = if (standalone) ProtonConfExporter.Options(format = options.format,
+            nfProfile = options.nfProfile, nfDomain = options.nfDomain, nfMode = options.nfMode,
+            nfJunkOverride = options.nfJunkOverride, junk = options.junk, jc = options.jc,
+            nfCpsOverride = options.nfCpsOverride, nfCpsSizes = options.nfCpsSizes.toList(),
+            jmin = options.jmin, jmax = options.jmax, noJunk = options.noJunk,
+            awg3 = options.awg3, ranges = options.ranges) else options
         val input = sources
+        val records = catalog
+        val port = nativePort.toIntOrNull()
+        val chain = overMasque
+        val awg = warpAwg
+        val verify = chain && verifyChain
+        val autoAwg = awg && verify && autoSelectAwg
+        val mode = awgSelectionMode
+        val remember = reuseAwg
+        val connection = if (masqueLocalProxy) WarpApi.Connection.LocalProxy else WarpApi.Connection.Direct
+        val masqueSettings = MasqueExporter.Settings(http = masqueHttp)
         val expected = beginConversion()
         launchOperation(scope) { id ->
+            val report: (ProtonDiagnostics.Entry) -> Unit = { entry ->
+                if (id == operationId && revision == expected) recordDiagnostic(entry)
+            }
+            var key: AwgScope? = null
+            conversionDiagnosticActive = true
+            report(ProtonDiagnostics.Entry(ProtonDiagnostics.Event.BEGIN))
             try {
-                val converted = convertBatch(input, snapshot)
+                var measured: ProtonMasqueChain.ProbeResult? = null
+                var selected: ProtonAwgSelection.Candidate? = null
+                var verified: ProtonAwgSelection.StandaloneSelected<ProtonStandalone.Attempt, ProtonConfExporter.Output>? = null
+                val converted = if (standalone && snapshot.nfMode != null) {
+                    require(input.size == 1 && chainProbe != null)
+                    val source = withContext(Dispatchers.Default) {
+                        ProtonImport.size(input.single().text)
+                        ProtonParser.parse(input.single(), nativeAwg = true)
+                    }
+                    report(ProtonDiagnostics.Entry(ProtonDiagnostics.Event.SOURCE_READY))
+                    val context = ProtonStandalone.scope(source, snapshot)
+                    key = networkScope(network, context)
+                    val winner = ProtonStandalone.select(source, snapshot,
+                        if (remember) standaloneHints.get(key) else null,
+                        onAttempt = { index, total ->
+                            if (id == operationId && revision == expected) awgAttempt = index to total
+                        }, report = report, domains = withContext(Dispatchers.Default) { awgSession?.standaloneDomains().orEmpty() },
+                        probe = { raw ->
+                            if (key != null && key != networkScope(network, context)) throw ProtonDiagnostics.NetworkChanged()
+                            val latency = chainProbe(raw)
+                            if (key != null && key != networkScope(network, context)) throw ProtonDiagnostics.NetworkChanged()
+                            latency
+                        })
+                    if (key != null && key != networkScope(network, context)) throw ProtonDiagnostics.NetworkChanged()
+                    verified = winner
+                    ProtonStructuredExporter.Batch(listOf(winner.prepared), emptyList())
+                } else if (chain) {
+                    // Resolve the Proton peer before making a registration request.
+                    val proton = withContext(Dispatchers.Default) {
+                        val source = ProtonParser.parse(input.single())
+                        ProtonNativeExporter.exportForWarpChain(source, records, selectedPort = port)
+                    }
+                    report(ProtonDiagnostics.Entry(ProtonDiagnostics.Event.SOURCE_READY))
+                    val prepared = if (autoAwg) {
+                        key = networkScope(network, connection.javaClass.name)
+                        val preferred = if (remember) hints.get(key) else null
+                        val choices = withContext(Dispatchers.Default) { requireNotNull(awgSession).candidates(preferred) }
+                        val choice = ProtonAwgSelection.select(
+                            choices = choices,
+                            mode = mode,
+                            preferred = preferred,
+                            onAttempt = { index, total ->
+                                if (id == operationId && revision == expected) awgAttempt = index to total
+                            },
+                            prepare = { candidate ->
+                                report(ProtonDiagnostics.Entry(ProtonDiagnostics.Event.CANDIDATE, candidate = candidate.diagnosticIndex))
+                                requireNotNull(awgSession).prepare(proton, connection, candidate, report)
+                            },
+                            verify = { item -> ProtonWarpProbe.verify(item, report) { raw ->
+                                if (key != null && key != networkScope(network, connection.javaClass.name)) throw ProtonDiagnostics.NetworkChanged()
+                                val latency = requireNotNull(chainProbe)(raw)
+                                if (key != null && key != networkScope(network, connection.javaClass.name)) throw ProtonDiagnostics.NetworkChanged()
+                                latency
+                            } }
+                        )
+                        if (key != null && key != networkScope(network, connection.javaClass.name)) throw ProtonDiagnostics.NetworkChanged()
+                        measured = choice.latency
+                        selected = choice.candidate
+                        report(ProtonDiagnostics.Entry(ProtonDiagnostics.Event.SELECTED, candidate = choice.candidate.diagnosticIndex))
+                        choice.prepared
+                    } else {
+                        val item = if (awg) requireNotNull(awgSession).prepare(proton, connection, report = report)
+                            else masqueSession.prepare(proton, masqueSettings, connection, report)
+                        report(ProtonDiagnostics.Entry(ProtonDiagnostics.Event.PREPARED))
+                        if (verify) measured = ProtonWarpProbe.verify(item, report, requireNotNull(chainProbe))
+                        if (awg && measured != null) selected = ProtonAwgSelection.DEFAULT
+                        item
+                    }
+                    val base = if (awg) "proton-over-amneziawg" else "proton-over-masque"
+                    val suffix = if (measured != null) "-verified.json" else "-unverified.json"
+                    ProtonStructuredExporter.Batch(listOf(ProtonConfExporter.Output(base + suffix,
+                        prepared.chainJson)), emptyList())
+                } else if (standalone) convertBatch(input, snapshot).copy(editorOptions = null)
+                else if (transport == null) convertBatch(input, snapshot) else
+                    withContext(Dispatchers.Default) {
+                        val context = currentCoroutineContext()
+                        ProtonNativeExporter.convert(input, records, transport, port) { context.ensureActive() }
+                    }
                 currentCoroutineContext().ensureActive()
-                if (id == operationId) publish(expected, converted)
+                if (id == operationId && revision == expected) {
+                    publish(expected, converted)
+                    verified?.let { winner ->
+                        if (remember) standaloneHints.remember(key, winner.candidate.candidate)
+                        standaloneVerification = "${winner.candidate.candidate.profile.name} · ${winner.latencyMs} ms"
+                        report(ProtonDiagnostics.Entry(ProtonDiagnostics.Event.SELECTED,
+                            ms = winner.latencyMs, cached = winner.reused,
+                            candidate = ProtonAwgSelection.diagnosticCandidates.indexOfFirst {
+                                it.nativeProfile == winner.candidate.candidate.profile
+                            }))
+                    }
+                    probeResult = measured
+                    selectedAwg = selected
+                    if (autoAwg && remember && selected != null) hints.remember(key, selected)
+                    report(ProtonDiagnostics.Entry(when {
+                        converted.outputs.isEmpty() -> ProtonDiagnostics.Event.FAILURE
+                        converted.errors.isNotEmpty() -> ProtonDiagnostics.Event.PARTIAL_SUCCESS
+                        else -> ProtonDiagnostics.Event.SUCCESS
+                    }))
+                }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                if (id == operationId) fail(expected, e.message ?: "Conversion failed")
+                if (id == operationId && revision == expected) {
+                    if (standalone && e is ProtonAwgSelection.StandaloneExhausted) standaloneHints.forget(key)
+                    if (autoAwg && e is ProtonAwgSelection.Exhausted) hints.forget(key)
+                    report(ProtonDiagnostics.Entry(ProtonDiagnostics.Event.FAILURE, ProtonDiagnostics.classify(e)))
+                    fail(expected, if (standalone) awgText("NF Core AWG conversion failed. Check the input and diagnostics.",
+                        "Не удалось создать NF Core AWG. Проверьте исходный файл и диагностику.")
+                        else if (chain) "Conversion failed — see diagnostics (${ProtonDiagnostics.classify(e).name})" else e.message ?: "Conversion failed")
+                }
             }
         }
     }

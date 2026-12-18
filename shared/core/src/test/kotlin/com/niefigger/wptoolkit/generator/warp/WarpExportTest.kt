@@ -1,5 +1,8 @@
 package com.niefigger.wptoolkit.generator.warp
 
+import com.niefigger.wptoolkit.generator.proton.ProtonConfExporter
+import com.niefigger.wptoolkit.generator.proton.ProtonNativeAwg
+import com.niefigger.wptoolkit.generator.proton.ProtonParser
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -24,6 +27,54 @@ class WarpExportTest {
         randomTrailers = true,
         disableCookies = true
     )
+
+    @Test fun nativeStrategiesRoundTripAndPreserveManualSecondarySignatures() {
+        val realAccount = WarpRegistration.Account("AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+            "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=", "192.0.2.2", "2001:db8::2")
+        for (profile in ProtonNativeAwg.Profile.entries) {
+            val selected = settings.copy(nativeProfile = profile, domain = "example.com",
+                i = listOf("", "<b 0xaabb>", "", "", "<r 10>"))
+            val result = generator.renderForEdit(realAccount, seed, selected)
+            val out = result.output
+            assertTrue(out.fileName.startsWith("WARP-NF-"))
+            assertFalse(out.text.contains("I1 ="))
+            assertTrue(out.text.contains("I2 = <b 0xaabb>"))
+            assertTrue(out.text.contains("I5 = <r 10>"))
+            assertTrue(out.text.contains("RandomTrailers = true"))
+            assertTrue(out.text.contains("DisableCookies = true"))
+            assertFalse(out.previewText().contains(realAccount.privateKey))
+            val parsed = ProtonParser.parse(ProtonParser.Source(out.fileName, out.text))
+            assertEquals(profile.protocol, parsed.awg["ip"])
+            assertEquals(profile.browser.takeIf { it.isNotEmpty() }, parsed.awg["ib"])
+            assertEquals(if (profile == ProtonNativeAwg.Profile.STUN) null else "example.com", parsed.awg["id"])
+            assertEquals("<b 0xaabb>", parsed.awg["i2"])
+            assertEquals("<r 10>", parsed.awg["i5"])
+            assertThrows(IllegalArgumentException::class.java) {
+                ProtonConfExporter.awg(parsed, ProtonConfExporter.Options(defaultI1 = "<b 0xaabb>"))
+            }
+            assertEquals(out.text, generator.render(realAccount, seed, result.editorSettings).text)
+        }
+    }
+
+    @Test fun nativeStrategiesRejectManualI1AndIncompatibleFormats() {
+        val selected = settings.copy(nativeProfile = ProtonNativeAwg.Profile.CHROME, domain = "example.com")
+        assertThrows(IllegalArgumentException::class.java) {
+            generator.validate(selected.copy(i = listOf("<b 0xaabb>", "", "", "", "")))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            generator.validate(selected.copy(format = WarpGenerator.Format.XRAY))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            generator.validate(selected.copy(domain = "192.0.2.1"))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            generator.validate(selected.copy(domain = "bad_domain"))
+        }
+        val stun = generator.render(account, seed, selected.copy(nativeProfile = ProtonNativeAwg.Profile.STUN,
+            variant = WarpConfExporter.Variant.DOMAIN, domain = "ignored invalid domain")).text
+        assertTrue(stun.contains("Ip = stun"))
+        assertFalse(stun.contains("Id ="))
+    }
 
     @Test fun awgPreservesSelectedNetworkAndObfuscationOptions() {
         for (variant in WarpConfExporter.Variant.entries) {

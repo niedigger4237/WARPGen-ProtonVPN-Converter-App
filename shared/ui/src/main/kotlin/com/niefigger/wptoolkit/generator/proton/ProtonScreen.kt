@@ -1,9 +1,14 @@
 package com.niefigger.wptoolkit.generator.proton
 
+import com.niefigger.wptoolkit.generator.warp.awgText
+import com.niefigger.wptoolkit.generator.warp.awgModeLabel
+import com.niefigger.wptoolkit.generator.warp.MasqueExporter
 import androidx.compose.foundation.layout.*
+import com.niefigger.wptoolkit.generator.common.GeneratorField
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Input
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -30,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.niefigger.wptoolkit.generator.proton.ProtonConfExporter as Conf
+import kotlinx.coroutines.CoroutineScope
 
 @Composable
 internal fun ProtonScreen(
@@ -39,16 +45,15 @@ internal fun ProtonScreen(
     onCopy: (String) -> Unit,
     onSave: (List<Conf.Output>) -> Unit,
     onImport: (String) -> Unit,
-    externalEditActions: Boolean = false
+    externalEditActions: Boolean = false,
+    onPickCatalog: () -> Unit = {},
+    scope: CoroutineScope,
+    onOpenLogs: () -> Unit
 ) {
     var paste by remember { mutableStateOf(false) }
     var domainDialog by remember { mutableStateOf(false) }
     // Shared operation state drives both editor and platform action panel.
     val busy = state.busy
-    val scope = rememberCoroutineScope()
-    DisposableEffect(state) {
-        onDispose { state.cancelOperation(); state.dismissReset() }
-    }
     val s = state.options
     val sources = state.sources
     val advanced = state.advanced
@@ -56,32 +61,169 @@ internal fun ProtonScreen(
     val batch = state.result
     val reset = state::requestReset
     if (batch != null && batch.outputs.isNotEmpty()) {
-        ProtonResults(batch, s.format, onCopy, onSave, onImport, state::editConfiguration, reset)
+        ProtonResults(batch, s.format, state.nativeTransport != null, state.overMasque, state.probeResult, state.selectedAwg, state.standaloneVerification, onCopy, onSave, onImport, state::editConfiguration, reset, onOpenLogs, state.diagnosticLines.isNotEmpty())
     } else {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        GeneratorHeader("ProtonVPN Converter", "Convert Proton WireGuard configurations", Icons.Filled.Security)
-        GeneratorCard("Source configuration", Icons.Filled.FolderOpen) {
+        GeneratorHeader("ProtonVPN Converter", awgText("Convert Proton WireGuard configurations", "Преобразование конфигураций Proton WireGuard"), Icons.Filled.Security)
+        GeneratorCard(awgText("Source configuration", "Исходная конфигурация"), Icons.Filled.FolderOpen) {
             GeneratorActions {
-                FilledTonalButton(onClick = onPick, enabled = !busy) { Icon(Icons.Filled.FolderOpen, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Select files") }
-                OutlinedButton(onClick = { paste = true }, enabled = !busy) { Icon(Icons.Filled.ContentPaste, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Paste text") }
+                FilledTonalButton(onClick = onPick, enabled = !busy) { Icon(Icons.Filled.FolderOpen, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(awgText("Select files", "Выбрать файлы")) }
+                OutlinedButton(onClick = { paste = true }, enabled = !busy) { Icon(Icons.Filled.ContentPaste, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(awgText("Paste text", "Вставить текст")) }
             }
-            if (sources.isEmpty()) Text("No configuration files selected", style = MaterialTheme.typography.bodySmall)
+            if (sources.isEmpty()) Text(awgText("No configuration files selected", "Файлы конфигурации не выбраны"), style = MaterialTheme.typography.bodySmall)
             sources.forEachIndexed { index, source ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(source.name, Modifier.weight(1f))
-                    TextButton(onClick = { state.updateSources(sources.filterIndexed { i, _ -> i != index }) }, enabled = !busy) { Text("Remove") }
+                    TextButton(onClick = { state.updateSources(sources.filterIndexed { i, _ -> i != index }) }, enabled = !busy) { Text(awgText("Remove", "Убрать")) }
                 }
             }
         }
-        GeneratorChoice("Config Format", Conf.Format.entries, s.format, !busy, { change(presets.selectFormat(s, it)) }, Icons.Filled.Description) {
+        GeneratorCard("Native NF Core", Icons.Filled.Dns) {
+            GeneratorToggle(awgText("Native Proton export", "Нативный экспорт Proton"), state.nativeTransport != null, !busy) {
+                state.selectNativeTransport(if (it) ProtonEndpointCatalog.Transport.UDP else null)
+            }
+            if (state.nativeTransport != null) {
+                FilledTonalButton(onClick = onPickCatalog, enabled = !busy) {
+                    Text("Select catalog JSON")
+                }
+                Text("Catalog records: ${state.catalog.size}", style = MaterialTheme.typography.bodySmall)
+                if (state.catalog.isNotEmpty()) TextButton(onClick = state::clearCatalog, enabled = !busy) {
+                    Text(awgText("Remove", "Убрать"))
+                }
+                GeneratorChoice("Transport", ProtonEndpointCatalog.Transport.values().toList(),
+                    state.nativeTransport ?: ProtonEndpointCatalog.Transport.UDP, !busy, state::selectNativeTransport, Icons.Filled.Dns) {
+                    when (it) {
+                        ProtonEndpointCatalog.Transport.UDP -> "WireGuard UDP"
+                        ProtonEndpointCatalog.Transport.TCP -> "Proton TCP"
+                        ProtonEndpointCatalog.Transport.STEALTH -> "Proton Stealth"
+                    }
+                }
+                if (state.nativeTransport == ProtonEndpointCatalog.Transport.UDP) {
+                    GeneratorToggle("Proton over WARP", state.overMasque, !busy, state::selectOverMasque)
+                    if (state.overMasque) {
+                        Text("One Proton configuration. WARP is registered on conversion and reused during this session.", style = MaterialTheme.typography.bodySmall)
+                        if (state.canUseAwg) GeneratorToggle(awgText("Use WARP AmneziaWG (UDP)", "Использовать WARP AmneziaWG (UDP)"), state.warpAwg, !busy, state::selectWarpAwg)
+                        if (state.warpAwg) {
+                            Text("Requires UDP and a compatible WARP endpoint.", style = MaterialTheme.typography.bodySmall)
+                            state.awgAttempt?.let { (index, total) -> Text(awgText("Testing preset $index of up to $total", "Проверка профиля $index из $total")) }
+                        }
+                        val verification = if (!state.verifyChain) awgText("Connectivity not verified", "Подключение не проверено") else if (state.warpAwg && state.autoSelectAwg)
+                            awgText("Verification enabled", "Проверка включена") + " · " + awgModeLabel(state.awgSelectionMode) else awgText("Connectivity verification enabled", "Проверка подключения включена")
+                        Text(verification, style = MaterialTheme.typography.bodySmall,
+                            color = if (state.verifyChain) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
+                        if (!state.warpAwg) GeneratorChoice("HTTP transport", MasqueExporter.Http.entries, state.masqueHttp,
+                            !busy, state::changeMasqueHttp, Icons.Filled.Dns) { http -> when (http) {
+                                MasqueExporter.Http.H2 -> "HTTP/2 (TCP)"
+                                MasqueExporter.Http.H3 -> "HTTP/3 (QUIC)"
+                                MasqueExporter.Http.AUTO -> "Auto (HTTP/3 → HTTP/2)"
+                            } }
+                    }
+                }
+                OutlinedTextField(state.nativePort, state::changeNativePort, Modifier.fillMaxWidth(),
+                    enabled = !busy, singleLine = true, label = { Text(if (state.overMasque && state.catalog.isEmpty()) "Proton port (blank = original port)" else "Port (optional if catalog has one)") })
+                Text(if (state.overMasque) "Catalog is optional for Proton over WARP. Without it the original WireGuard endpoint and port are used. A supplied catalog must match the profile." else "Select .conf files and a decoded catalog JSON. Choose a port if the catalog does not specify a single port. DNS is exported in a config fragment.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (state.nativeTransport == null) {
+        GeneratorChoice(awgText("Config Format", "Формат конфигурации"), Conf.Format.entries, s.format, !busy, { change(presets.selectFormat(s, it)) }, Icons.Filled.Description) {
                 when (it) {
+                    Conf.Format.NF_AWG -> "NF Core AWG (.conf)"
                     Conf.Format.AWG -> "AmneziaWG (.conf)"
                     Conf.Format.WIRESOCK -> "WireSock (.conf)"
                     Conf.Format.CLASH -> "Clash / Mihomo (.yaml)"
                     Conf.Format.XRAY -> "Xray (.json)"
                 }
             }
+        if (s.format == Conf.Format.NF_AWG) {
+            GeneratorCard("NF Core AWG") {
+                GeneratorChoice(awgText("Selection mode", "Режим подбора"),
+                    listOf<ProtonAwgSelection.Mode?>(null) + ProtonAwgSelection.Mode.entries,
+                    s.nfMode, !busy && state.canVerifyChain, { change(s.copy(nfMode = it)) },
+                    display = ::awgModeLabel)
+                if (!state.canVerifyChain) Text(awgText("Automatic modes require NF Probe Lite.",
+                    "Для автоподбора нужен NF Probe Lite."))
+                if (s.nfMode == null) {
+                    GeneratorChoice(awgText("Native profile", "Нативный профиль"),
+                        listOf<ProtonNativeAwg.Profile?>(null) + ProtonNativeAwg.Profile.entries,
+                        s.nfProfile, !busy, { change(s.copy(nfProfile = it)) },
+                        display = { when (it) {
+                            ProtonNativeAwg.Profile.CHROME -> "Chrome QUIC"
+                            ProtonNativeAwg.Profile.FIREFOX -> "Firefox QUIC"
+                            null -> awgText("From file or QUIC", "Из файла или QUIC")
+                            else -> it.name
+                        } })
+                } else {
+                    Text(awgText("Select one file with a numeric peer, DNS and a default route. Up to 20 attempts. Blank domain may use the bundled catalog; explicit or imported domain is kept.",
+                        "Выберите один файл с IP-адресом сервера, DNS и маршрутом по умолчанию. До 20 попыток. Если домен не задан, используется каталог; заданный или импортированный домен сохраняется."))
+                    state.awgAttempt?.let { (i, n) -> Text(awgText("Testing $i of $n", "Проверка $i из $n")) }
+                }
+                if (s.nfMode != null || s.nfProfile != ProtonNativeAwg.Profile.STUN)
+                    GeneratorField(awgText("Domain (blank = source or apteka.ru)", "Домен (пусто = из файла или apteka.ru)"),
+                        s.nfDomain, !busy) { change(s.copy(nfDomain = it)) }
+                Text(awgText("Keeps the Proton server and port. Explicit I1 is incompatible.",
+                    "Сервер и порт Proton сохраняются. Явный I1 несовместим."))
+                GeneratorToggle(awgText("Generate extra CPS I2–I5", "Генерировать дополнительные CPS I2–I5"),
+                    s.nfCpsOverride, !busy) { change(s.copy(nfCpsOverride = it)) }
+                if (s.nfCpsOverride) {
+                    Text(awgText("Replaces imported I2–I5 for this conversion. Experimental; not a verified masking strategy.",
+                        "Заменяет импортированные I2–I5 при этой конвертации. Экспериментальная функция."))
+                    GeneratorChoice(awgText("Packet count", "Число пакетов"), (1..4).toList(),
+                        s.nfCpsSizes.size, !busy, { count ->
+                            change(s.copy(nfCpsSizes = List(count) { s.nfCpsSizes.getOrElse(it) { 32 } }))
+                        }, Icons.Filled.Description) { it.toString() }
+                    s.nfCpsSizes.forEachIndexed { index, size ->
+                        GeneratorNumberField(awgText("I${index + 2} size (bytes)", "Размер I${index + 2} (байты)"),
+                            size, !busy) { value ->
+                            change(s.copy(nfCpsSizes = s.nfCpsSizes.toMutableList().apply { set(index, value) }))
+                        }
+                    }
+                    Text(awgText("Allowed size: 1–512 bytes.", "Допустимый размер: 1–512 байт."))
+                    TextButton(onClick = { change(presets.randomCps(s)) }, enabled = !busy) {
+                        Text(awgText("Randomize sizes", "Случайные размеры"))
+                    }
+                } else Text(awgText("I2–I5 are preserved from the source.", "I2–I5 сохраняются из исходного файла."))
+                GeneratorToggle(awgText("Override junk packets", "Настроить мусорные пакеты"),
+                    s.nfJunkOverride, !busy) { change(s.copy(nfJunkOverride = it)) }
+                if (s.nfJunkOverride) {
+                    GeneratorToggle(awgText("Disable junk packets", "Отключить мусорные пакеты"),
+                        s.noJunk, !busy) { change(s.copy(noJunk = it)) }
+                    if (!s.noJunk) {
+                        GeneratorChoice(awgText("Preset", "Профиль"), Conf.Junk.entries, s.junk, !busy,
+                            { change(s.copy(junk = it)) }, Icons.Filled.Description) { it.name }
+                        val values = when (s.junk) {
+                            Conf.Junk.LIGHT -> listOf(3, 1, 3)
+                            Conf.Junk.HEAVY -> listOf(30, 10, 30)
+                            Conf.Junk.CUSTOM -> listOf(s.jc, s.jmin, s.jmax)
+                        }
+                        listOf("Jc", "Jmin", "Jmax").forEachIndexed { index, label ->
+                            GeneratorNumberField(label, values[index], !busy && s.junk == Conf.Junk.CUSTOM) { value ->
+                                change(when (index) {
+                                    0 -> s.copy(jc = value)
+                                    1 -> s.copy(jmin = value)
+                                    else -> s.copy(jmax = value)
+                                })
+                            }
+                        }
+                        TextButton(onClick = { change(presets.randomJunk(s)) }, enabled = !busy) {
+                            Text(awgText("Randomize", "Случайные значения"))
+                        }
+                    }
+                } else Text(awgText("Junk settings are preserved from the source.",
+                    "Мусорные пакеты сохраняются из исходного файла."))
+                AwgAdvancedEditor(s.awg3, s.ranges, !busy,
+                    { change(s.copy(awg3 = it)) }, { change(s.copy(ranges = it)) },
+                    onRandomize = { change(presets.randomAwg3(s)) },
+                    note = awgText("AWG 3.0 overrides are experimental; server compatibility is not guaranteed. When off, source ranges are preserved.",
+                        "Параметры AWG 3.0 экспериментальные. Совместимость с сервером не гарантируется. Если выключено, диапазоны исходного файла сохраняются.")) {
+                    Text(awgText("AWG 3.1 is not supported in this mode.", "AWG 3.1 не поддерживается в этом режиме."))
+                }
+                if (state.diagnosticLines.isNotEmpty()) TextButton(onClick = onOpenLogs) {
+                    Text(awgText("View diagnostics", "Открыть диагностику"))
+                }
+            }
+        } else {
         GeneratorChoice("Endpoint", (listOf<Int?>(null) + Conf.ports + listOfNotNull(s.port)).distinct(), s.port, !busy, { change(s.copy(port = it)) }, Icons.Filled.Dns) {
             it?.let { port -> "Port: $port" } ?: "Original port"
         }
@@ -159,14 +301,16 @@ internal fun ProtonScreen(
                 }
             }
         }
+        }
+        }
         if (!externalEditActions) {
             if (busy) {
                 OutlinedButton(onClick = state::cancelWork, enabled = !state.resetRequested,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Cancel") }
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(awgText("Cancel", "Отмена")) }
             } else {
                 Button(enabled = state.canConvert, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                     onClick = { state.convert(scope) }) {
-                    Icon(Icons.Filled.PlayArrow, null); Spacer(Modifier.width(8.dp)); Text(if (state.canRestoreResult) "Apply Configuration" else "Convert Configuration")
+                    Icon(Icons.Filled.PlayArrow, null); Spacer(Modifier.width(8.dp)); Text(if (state.canRestoreResult) awgText("Apply Configuration", "Применить настройки") else awgText("Convert Configuration", "Преобразовать конфигурацию"))
                 }
             }
         }
@@ -179,17 +323,17 @@ internal fun ProtonScreen(
         if (!externalEditActions) {
             if (busy) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text(if (state.importing) "Importing configurations…" else "Working…")
+                Text(if (state.importing) awgText("Importing configurations…", "Импорт конфигураций…") else awgText("Working…", "Выполняется…"))
             }
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             batch?.errors?.forEach { Text(it, color = MaterialTheme.colorScheme.error) }
             OutlinedButton(enabled = state.canReset, modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                onClick = reset) { Icon(Icons.Filled.Refresh, null); Spacer(Modifier.width(8.dp)); Text("Reset Configuration") }
+                onClick = reset) { Icon(Icons.Filled.Refresh, null); Spacer(Modifier.width(8.dp)); Text(awgText("Reset Configuration", "Сбросить конфигурацию")) }
         }
     }
     }
-    if (paste) ProtonTextDialog("Paste configuration", "WireGuard configuration", true, { paste = false }) { value ->
+    if (paste) ProtonTextDialog(awgText("Paste configuration", "Вставить конфигурацию"), awgText("WireGuard configuration", "Конфигурация WireGuard"), true, { paste = false }) { value ->
         try {
             state.updateSources(ProtonImport.append(sources, ProtonParser.Source("pasted_${sources.size + 1}.conf", value)))
         } catch (e: IllegalArgumentException) {
@@ -203,15 +347,15 @@ internal fun ProtonScreen(
     }
     if (state.resetRequested) {
         AlertDialog(onDismissRequest = state::dismissReset,
-            title = { Text("Reset configuration?") },
-            text = { Text("Imported configurations and conversion results will be cleared. Editor settings and saved files will be kept.") },
+            title = { Text(awgText("Reset configuration?", "Сбросить конфигурацию?")) },
+            text = { Text(awgText("Imported configurations and conversion results will be cleared. Editor settings and saved files will be kept.", "Импортированные конфигурации и результаты будут удалены. Настройки редактора и файлы сохранятся.")) },
             confirmButton = {
                 TextButton(onClick = state::confirmReset,
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                    Text("Reset Configuration")
+                    Text(awgText("Reset Configuration", "Сбросить конфигурацию"))
                 }
             },
-            dismissButton = { TextButton(onClick = state::dismissReset) { Text("Cancel") } })
+            dismissButton = { TextButton(onClick = state::dismissReset) { Text(awgText("Cancel", "Отмена")) } })
     }
 }
 
@@ -219,18 +363,25 @@ internal fun ProtonScreen(
 private fun ProtonResults(
     batch: ProtonStructuredExporter.Batch,
     format: Conf.Format,
+    native: Boolean,
+    overMasque: Boolean,
+    probeResult: ProtonMasqueChain.ProbeResult?,
+    selectedAwg: ProtonAwgSelection.Candidate?,
+    standaloneVerification: String?,
     onCopy: (String) -> Unit,
     onSave: (List<Conf.Output>) -> Unit,
     onImport: (String) -> Unit,
     editConfiguration: () -> Unit,
-    reset: () -> Unit
+    reset: () -> Unit,
+    openDiagnostics: () -> Unit,
+    hasDiagnostics: Boolean
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item(key = "header") { GeneratorHeader("ProtonVPN Converter", "Convert Proton WireGuard configurations", Icons.Filled.Security) }
+        item(key = "header") { GeneratorHeader("ProtonVPN Converter", awgText("Convert Proton WireGuard configurations", "Преобразование конфигураций Proton WireGuard"), Icons.Filled.Security) }
         items(batch.errors.size, key = { "error-$it" }) { index ->
             Text(batch.errors[index], color = MaterialTheme.colorScheme.error)
         }
@@ -240,42 +391,61 @@ private fun ProtonResults(
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.CheckCircle, null, Modifier.size(30.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("Configuration generated", style = MaterialTheme.typography.titleMedium)
-                        Text(if (batch.errors.isEmpty()) "Ready to use" else "Some files failed")
+                        Text(awgText("Configuration generated", "Конфигурация создана"), style = MaterialTheme.typography.titleMedium)
+                        if (!native && format == Conf.Format.NF_AWG) {
+                            Text(standaloneVerification?.let { awgText("Verified Proton", "Proton проверен") + " · " + it }
+                                ?: awgText("Manual export, connectivity unverified", "Ручной экспорт без проверки связи"))
+                        } else Text(if (overMasque && probeResult != null) awgText("Both connectivity checks passed", "Обе проверки подключения пройдены") else if (overMasque) "Chain prepared — connectivity not verified" else if (batch.errors.isEmpty()) "Ready to use" else "Some files failed")
+                        if (probeResult != null) Text("WARP: ${probeResult.outerMs} ms · Proton: ${probeResult.endToEndMs} ms")
+                        if (selectedAwg != null) Text(awgText("Verified WARP", "WARP проверен") + " · ${selectedAwg.endpoint} · ${selectedAwg.strategyLabel}")
                     }
                 }
             }
         }
+        if (hasDiagnostics) item(key = "diagnostics") {
+            OutlinedButton(onClick = openDiagnostics, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.AutoMirrored.Filled.List, null); Spacer(Modifier.width(8.dp)); Text(awgText("View logs", "Открыть журнал"))
+            }
+        }
         item(key = "actions") {
-            GeneratorCard("Generated configurations (${batch.outputs.size})") {
+            GeneratorCard(awgText("Generated configurations (${batch.outputs.size})", "Готовые конфигурации (${batch.outputs.size})")) {
                 if (batch.outputs.size > 1) {
                     GeneratorActions {
-                        TextButton(onClick = { onCopy(batch.outputs.joinToString("\n") { "### ${it.fileName}\n${it.text}" }) }) { Text("Copy all") }
-                        TextButton(onClick = { onSave(batch.outputs) }) { Text("Save all") }
+                        TextButton(onClick = { onCopy(batch.outputs.joinToString("\n") { "### ${it.fileName}\n${it.text}" }) }) { Text(awgText("Copy all", "Копировать всё")) }
+                        TextButton(onClick = { onSave(batch.outputs) }) { Text(awgText("Save all", "Сохранить всё")) }
                     }
                 }
             }
         }
         items(batch.outputs, key = { "output:${it.fileName}" }) { output ->
             GeneratorCard(output.fileName) {
-                ConfigurationPreview(output.text)
+                if (overMasque || !native && format == Conf.Format.NF_AWG) {
+                    var reveal by remember(output) { mutableStateOf(false) }
+                    GeneratorToggle(awgText("Show private key", "Показать закрытый ключ"), reveal, true) { reveal = it }
+                    Text(awgText("Configuration contains private keys. Copy and save include the original keys.", "Конфигурация содержит закрытые ключи. При копировании и сохранении ключи включаются в файл."), style = MaterialTheme.typography.bodySmall)
+                    ConfigurationPreview(when {
+                        reveal -> output.text
+                        overMasque -> redactChainKeys(output.text)
+                        else -> ProtonStandalone.redact(output.text)
+                    })
+                } else ConfigurationPreview(output.text)
                 GeneratorActions {
-                    FilledTonalButton(onClick = { onCopy(output.text) }) { Icon(Icons.Filled.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Copy") }
-                    FilledTonalButton(onClick = { onSave(listOf(output)) }) { Icon(Icons.Filled.FileDownload, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Save") }
-                    if (format == Conf.Format.AWG || format == Conf.Format.WIRESOCK)
-                        FilledTonalButton(onClick = { onImport(output.text) }) { Icon(Icons.AutoMirrored.Filled.Input, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Share") }
+                    FilledTonalButton(onClick = { onCopy(output.text) }) { Icon(Icons.Filled.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(awgText("Copy", "Копировать")) }
+                    FilledTonalButton(onClick = { onSave(listOf(output)) }) { Icon(Icons.Filled.FileDownload, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(awgText("Save", "Сохранить")) }
+                    if (!native && format in setOf(Conf.Format.AWG, Conf.Format.WIRESOCK, Conf.Format.NF_AWG))
+                        FilledTonalButton(onClick = { onImport(output.text) }) { Icon(Icons.AutoMirrored.Filled.Input, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(awgText("Share", "Поделиться")) }
                 }
             }
         }
         item(key = "edit") {
             OutlinedButton(onClick = editConfiguration, modifier = Modifier.fillMaxWidth()) {
-                Text("Edit configuration")
+                Text(awgText("Edit configuration", "Изменить конфигурацию"))
             }
         }
         item(key = "reset") {
             OutlinedButton(onClick = reset, modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                Icon(Icons.Filled.Refresh, null); Spacer(Modifier.width(8.dp)); Text("Reset Configuration")
+                Icon(Icons.Filled.Refresh, null); Spacer(Modifier.width(8.dp)); Text(awgText("Reset Configuration", "Сбросить конфигурацию"))
             }
         }
     }
@@ -284,7 +454,21 @@ private fun ProtonResults(
 @Composable private fun ProtonTextDialog(title: String, label: String, multiline: Boolean, dismiss: () -> Unit, submit: (String) -> Unit) {
     var value by remember { mutableStateOf("") }
     AlertDialog(onDismissRequest = dismiss, title = { Text(title) }, text = {
-        OutlinedTextField(value, { value = it }, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = !multiline, minLines = if (multiline) 5 else 1, maxLines = if (multiline) 10 else 1)
-    }, confirmButton = { TextButton(onClick = { submit(value.trim()) }, enabled = value.isNotBlank()) { Text("Confirm") } },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            OutlinedTextField(value, { value = it }, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = !multiline, minLines = 1, maxLines = if (multiline) 6 else 1)
+        }
+    }, confirmButton = { TextButton(onClick = { submit(value.trim()) }, enabled = value.isNotBlank()) { Text(awgText("Confirm", "Подтвердить")) } },
+        dismissButton = { TextButton(onClick = dismiss) { Text(awgText("Cancel", "Отмена")) } })
 }
+
+private fun redactChainKeys(text: String): String = try {
+    fun redact(node: Any?) {
+        when (node) {
+            is org.json.JSONObject -> node.keys().asSequence().toList().forEach { key ->
+                if (key in setOf("private_key", "pre_shared_key")) node.put(key, "<hidden>") else redact(node.opt(key))
+            }
+            is org.json.JSONArray -> for (i in 0 until node.length()) redact(node.opt(i))
+        }
+    }
+    org.json.JSONObject(text).also(::redact).toString(2)
+} catch (_: Exception) { "<hidden>" }

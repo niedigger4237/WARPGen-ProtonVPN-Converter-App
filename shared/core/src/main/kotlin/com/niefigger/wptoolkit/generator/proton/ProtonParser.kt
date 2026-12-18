@@ -26,7 +26,7 @@ internal object ProtonParser {
     }
     private val awgKeys = listOf("jc", "jmin", "jmax", "s1", "s2", "s3", "s4",
         "h1", "h2", "h3", "h4", "i1", "i2", "i3", "i4", "i5",
-        "headerprotectionkey", "randomtrailers")
+        "headerprotectionkey", "randomtrailers", "disablecookies", "ip", "id", "ib")
 
     private val fieldName = Regex("[a-z][a-z0-9_-]*")
     private val unsignedNumber = Regex("[0-9]{1,5}")
@@ -39,7 +39,8 @@ internal object ProtonParser {
     private val interfaceFields = interfaceLists + setOf("privatekey", "mtu", "listenport", "table")
     private val peerFields = peerLists + setOf("publickey", "presharedkey", "endpoint", "persistentkeepalive")
 
-    fun parse(source: Source): Config {
+    fun parse(source: Source, nativeAwg: Boolean = false): Config {
+        val awgKeys = if (nativeAwg) this.awgKeys + ProtonStandalone.rangeNames.keys.map { it.lowercase(Locale.ROOT) } else this.awgKeys
         val iface = linkedMapOf<String, String>()
         val peer = linkedMapOf<String, String>()
         var section = ""
@@ -91,6 +92,14 @@ internal object ProtonParser {
             val fields = if (section == "interface") interfaceFields else peerFields
             val misplaced = if (section == "interface") peerFields else interfaceFields
             require(key !in misplaced) { "Field in wrong section at line $lineNumber" }
+            if (nativeAwg) {
+                // Fail closed for extensions that cannot be round-tripped by this dialect.
+                require(key in fields || key in awgKeys) { "Unsupported NF Core field at line $lineNumber" }
+                require(key !in awgKeys || section == "interface" && value.isNotEmpty()) {
+                    "Invalid AWG field at line $lineNumber"
+                }
+                require(key !in setOf("table", "listenport")) { "Unsupported routing option at line $lineNumber" }
+            }
             // Unknown wg-quick/extensions are never executed or copied.
             if (key !in fields && key !in awgKeys) continue
             if (key in lists && target.containsKey(key)) {

@@ -50,12 +50,15 @@ def run(args, work):
     print(f"PASS: {Path(args[0]).name} {Path(args[-1]).name}", flush=True)
 
 
-def main(fixtures):
+def main(fixtures, nf_core):
     expected = {f"warp-masque-{mode}-{core}.{ext}"
                 for mode in ("h2", "h3")
                 for core, ext in (("mihomo", "yaml"), ("xray", "json"))}
+    expected.update(f"warp-masque-{mode}-nf-core.json" for mode in ("h2", "h3", "auto"))
     if {p.name for p in fixtures.iterdir() if p.is_file()} != expected:
-        raise RuntimeError("Expected exactly four Kotlin-generated MASQUE fixtures")
+        raise RuntimeError("Expected exactly seven Kotlin-generated MASQUE fixtures")
+    if not nf_core.is_file():
+        raise RuntimeError("Pinned NF Core parser is missing")
     with tempfile.TemporaryDirectory(prefix="masque-parser-") as tmp:
         work = Path(tmp)
         mh_archive = work / "mihomo.gz"
@@ -71,6 +74,12 @@ def main(fixtures):
                 shutil.copyfileobj(src, out)
         for binary in (mh, xr):
             binary.chmod(0o700)
+        for mode in ("h2", "h3", "auto"):
+            config = work / f"nf-core-{mode}.json"
+            node = json.loads((fixtures / f"warp-masque-{mode}-nf-core.json").read_text(encoding="utf-8"))
+            config.write_text(json.dumps({"log": {"disabled": True}, "outbounds": [node]}),
+                              encoding="utf-8")
+            run([nf_core, "check", "-c", config], work)
         for mode in ("h2", "h3"):
             mh_config = work / f"mihomo-{mode}.yaml"
             fragment = (fixtures / f"warp-masque-{mode}-mihomo.yaml").read_text(encoding="utf-8")
@@ -86,6 +95,6 @@ def main(fixtures):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("Usage: check_masque_exports.py FIXTURE_DIRECTORY")
-    main(Path(sys.argv[1]).resolve())
+    if len(sys.argv) != 3:
+        raise SystemExit("Usage: check_masque_exports.py FIXTURE_DIRECTORY NF_CORE_BINARY")
+    main(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve())

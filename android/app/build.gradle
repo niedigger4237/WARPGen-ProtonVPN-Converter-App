@@ -11,11 +11,20 @@ def localVersion = providers.exec {
     commandLine(System.getProperty('os.name').startsWith('Windows') ? 'python' : 'python3', 'tools/version.py', '--json')
 }.standardOutput.asText.map { new groovy.json.JsonSlurper().parseText(it) }
 
+def nfProbeAar = providers.environmentVariable('WPTOOLKIT_NF_PROBE_AAR').orNull
+def nfProbeAssets = providers.environmentVariable('WPTOOLKIT_NF_PROBE_ASSETS').orNull
+def nfProbeLite = providers.environmentVariable('WPTOOLKIT_NF_PROBE_LITE').orElse(nfProbeAar ? 'true' : 'false').get().toBoolean()
+def diagnosticProbe = providers.environmentVariable('WPTOOLKIT_NF_PROBE_DIAGNOSTIC').orElse('false').get().toBoolean()
+if (nfProbeLite && !nfProbeAar) throw new GradleException('Lite requires an explicit AAR')
+if (diagnosticProbe && (!nfProbeAar || nfProbeLite)) throw new GradleException('Diagnostic requires ordinary AAR')
+if (nfProbeAar && !nfProbeLite && !diagnosticProbe) throw new GradleException('Ordinary probe requires explicit diagnostic mode')
+
 android {
     namespace 'com.niefigger.wptoolkit'
     compileSdk 35
     defaultConfig {
-        applicationId 'com.niefigger.wptoolkit'
+        applicationId diagnosticProbe ? 'com.niefigger.wptoolkit.diagnostic' : 'com.niefigger.wptoolkit'
+        manifestPlaceholders = [appLabel: diagnosticProbe ? 'WP Toolkit Diagnostic' : 'WP Toolkit']
         minSdk 23
         targetSdk 35
         versionName taggedName.orElse(localVersion.map { it.name }).get()
@@ -29,11 +38,15 @@ android {
         }
     }
     defaultConfig {
-        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64'
+        }
     }
     sourceSets {
         main.java.srcDirs '../../shared/core/src/main/kotlin', '../../shared/ui/src/main/kotlin'
         main.assets.srcDir '../../shared/core/src/main/resources'
+        main.java.srcDir(nfProbeLite ? 'src/nfprobelite/kotlin' : (nfProbeAar ? 'src/nfprobe/kotlin' : 'src/noNfprobe/kotlin'))
+        if (nfProbeAssets) main.assets.srcDir nfProbeAssets
         test.java.srcDir '../../shared/core/src/test/kotlin'
         test.resources.srcDir '../../shared/core/src/main/resources'
     }
@@ -53,9 +66,14 @@ android {
     }
     kotlinOptions { jvmTarget = '17' }
     packagingOptions.jniLibs.useLegacyPackaging = true
+    if (nfProbeAar) packagingOptions.jniLibs.keepDebugSymbols.add('**/libgojni.so')
 }
 
 dependencies {
+    if (nfProbeAar) {
+        if (!file(nfProbeAar).isFile()) throw new GradleException('NF Core probe AAR missing')
+        implementation files(nfProbeAar)
+    }
     implementation 'androidx.core:core:1.15.0'
     implementation 'androidx.appcompat:appcompat:1.7.0'
     implementation platform('androidx.compose:compose-bom:2024.09.03')

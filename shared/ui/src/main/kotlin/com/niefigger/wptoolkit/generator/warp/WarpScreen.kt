@@ -20,6 +20,8 @@ import com.niefigger.wptoolkit.generator.common.GeneratorHeader
 import com.niefigger.wptoolkit.generator.common.GeneratorSectionTile
 import com.niefigger.wptoolkit.generator.common.GeneratorTile
 import com.niefigger.wptoolkit.generator.common.GeneratorToggle
+import com.niefigger.wptoolkit.generator.proton.ProtonNativeAwg
+import com.niefigger.wptoolkit.generator.proton.ProtonAwgSelection
 import kotlin.random.Random
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -38,8 +40,8 @@ import kotlinx.coroutines.launch
 internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                         onSave: (WarpConfExporter.Output) -> Unit,
                         onImport: (String) -> Unit,
-                        dpiSettings: (@Composable (() -> Unit) -> Unit)? = null,
-                        externalEditActions: Boolean = false) {
+                        externalEditActions: Boolean = false,
+                        onOpenLogs: () -> Unit) {
     val state by model.state.collectAsState()
     val s = state.settings
     val enabled = !state.busy
@@ -61,14 +63,6 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
             enabled && !state.resetRequested, model::protocol, Icons.Filled.Cloud) {
             if (it == WarpViewModel.Protocol.MASQUE) "MASQUE" else "WireGuard / AmneziaWG"
         }
-        WarpTransportChoice(state.transport, enabled && state.accountAddress == null,
-            model.availableTransports, model::transport, dpiSettings)
-        if (model.canRememberAccount) {
-            GeneratorToggle("Remember WARP account", state.rememberAccount, enabled && !state.resetRequested,
-                model::rememberAccount)
-            Text("Optional encrypted storage on this device. Saved on Generate; turning off removes the saved copy.",
-                style = MaterialTheme.typography.bodySmall)
-        }
         state.strategyProgress?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         if (state.protocol == WarpViewModel.Protocol.MASQUE) {
             val ms = state.masqueSettings
@@ -84,17 +78,40 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                 { model.masqueSettings(ms.copy(http = it)) }, Icons.Filled.Dns) { http -> when (http) {
                 MasqueExporter.Http.H3 -> "HTTP/3 (QUIC)"
                 MasqueExporter.Http.H2 -> "HTTP/2 (TCP)"
+                MasqueExporter.Http.AUTO -> "Auto (HTTP/3 → HTTP/2)"
             } }
-            Text("NF Core export is pending native MASQUE import support. Exported configurations contain a private key; keep it secret.",
+            GeneratorField("TLS server name (SNI)", ms.sni, enabled) {
+                model.masqueSettings(ms.copy(sni = it))
+            }
+            Text("Used for the MASQUE TLS handshake. The registered peer public key is retained.",
+                style = MaterialTheme.typography.bodySmall)
+            if (ms.format == MasqueExporter.Format.NF_CORE) {
+                if (ms.http != MasqueExporter.Http.H3) {
+                    GeneratorField("HTTP/2 endpoint", ms.http2Address, enabled) {
+                        model.masqueSettings(ms.copy(http2Address = it))
+                    }
+                    GeneratorField("HTTP/2 port", ms.http2Port, enabled) {
+                        model.masqueSettings(ms.copy(http2Port = it))
+                    }
+                }
+                Text("Requires an experimental NF Core with MASQUE static import (M5 or newer). Live Cloudflare connectivity is not verified.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            Text("Exported configurations contain a private key; keep it secret.",
                 style = MaterialTheme.typography.bodySmall)
         } else {
         GeneratorChoice("Config Format", WarpGenerator.Format.entries, s.format, enabled,
-                { model.settings(s.copy(format = it)) }, Icons.Filled.Description, { format -> when (format) {
+                { model.settings(s.copy(format = it, nativeProfile = if (it == WarpGenerator.Format.AWG) s.nativeProfile else null)) }, Icons.Filled.Description, { format -> when (format) {
                     WarpGenerator.Format.AWG -> "AmneziaWG (.conf)"
                     WarpGenerator.Format.WIRESOCK -> "WireSock (.conf)"
                     WarpGenerator.Format.CLASH -> "Clash / Mihomo (.yaml)"
                     WarpGenerator.Format.XRAY -> "Xray (.json)"
                 } })
+        if (s.format == WarpGenerator.Format.AWG && model.canProbe) {
+            GeneratorChoice(awgText("AWG selection", "Подбор AWG"),
+                listOf<ProtonAwgSelection.Mode?>(null) + ProtonAwgSelection.Mode.entries,
+                state.mode, enabled, model::mode, display = ::awgModeLabel)
+        }
         GeneratorChoice("Endpoint", WarpPresets.EndpointMode.entries, s.endpointMode, enabled,
                 { model.settings(s.copy(endpointMode = it)) }, Icons.Filled.Dns)
             if (s.endpointMode == WarpPresets.EndpointMode.CUSTOM)
@@ -103,10 +120,21 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
         GeneratorExpandable(advancedExpanded) {
         if (s.format == WarpGenerator.Format.AWG || s.format == WarpGenerator.Format.XRAY) {
             GeneratorCard("Configuration options") {
-                if (s.format == WarpGenerator.Format.AWG)
-                    GeneratorChoice("Variant", WarpConfExporter.Variant.entries, s.variant, enabled,
-                        { model.settings(s.copy(variant = it)) })
-                if (s.format == WarpGenerator.Format.XRAY || s.variant == WarpConfExporter.Variant.DOMAIN)
+                if (s.format == WarpGenerator.Format.AWG) {
+                    GeneratorChoice("I1 strategy", listOf<ProtonNativeAwg.Profile?>(null) + ProtonNativeAwg.Profile.entries,
+                        s.nativeProfile, enabled, { model.settings(s.copy(nativeProfile = it)) },
+                        display = { profile -> profile?.let { "NF Core · ${it.name}" } ?: "Legacy preset" })
+                    if (s.nativeProfile == null) {
+                        GeneratorChoice("Variant", WarpConfExporter.Variant.entries, s.variant, enabled,
+                            { model.settings(s.copy(variant = it)) })
+                    } else {
+                        Text("NF Core AWG profile; requires a compatible client. Not verified by this generator.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                if (s.format == WarpGenerator.Format.XRAY ||
+                    (s.nativeProfile != null && s.nativeProfile != ProtonNativeAwg.Profile.STUN) ||
+                    (s.nativeProfile == null && s.variant == WarpConfExporter.Variant.DOMAIN))
                     GeneratorField("Domain", s.domain, enabled) { model.settings(s.copy(domain = it)) }
             }
         }
@@ -144,6 +172,22 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                 listOf("QUIC", "DNS"), listOf("Chrome", "Firefox", "cURL"),
                 { model.settings(s.copy(domain = it)) }, { model.settings(s.copy(wireSockIp = it)) },
                 { model.settings(s.copy(wireSockIb = it)) })
+        } else if (s.nativeProfile != null) {
+            GeneratorCard("Protocol masking (I1–I5)") {
+                if (s.i.first().isNotBlank()) {
+                    Text("Clear the manual I1 before using the NF Core strategy.", color = MaterialTheme.colorScheme.error)
+                    TextButton(enabled = enabled, onClick = {
+                        model.settings(s.copy(i = s.i.toMutableList().apply { set(0, "") }))
+                    }) { Text("Clear I1") }
+                } else {
+                    Text("I1 is generated by NF Core. Optional I2–I5 are preserved.", style = MaterialTheme.typography.bodySmall)
+                }
+                (1..4).forEach { n ->
+                    GeneratorField("I${n + 1}", s.i[n], enabled, false) { value ->
+                        model.settings(s.copy(i = s.i.toMutableList().apply { set(n, value) }))
+                    }
+                }
+            }
         } else {
             SignatureEditor(s.i, s.format == WarpGenerator.Format.XRAY, enabled,
                 "Empty fields use the selected variant or bundled packet.",
@@ -217,8 +261,12 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                     Icon(Icons.Filled.CheckCircle, null); Spacer(Modifier.width(12.dp)); Column(Modifier.weight(1f)) { Text("Configuration generated", style = MaterialTheme.typography.titleMedium); Text("Ready to use") }
                 }
             }
+            OutlinedButton(onClick = onOpenLogs, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Filled.List, null); Spacer(Modifier.width(8.dp)); Text("View logs")
+            }
             GeneratorCard("Configuration") {
                 Text(output.fileName)
+                state.verification?.let { Text(awgText("Verified", "Проверено") + " · " + it) }
                 var revealKey by remember(output) { mutableStateOf(false) }
                 GeneratorToggle("Show private key", revealKey, true) { revealKey = it }
                 ConfigurationPreview(output.previewText(revealKey))
@@ -268,43 +316,3 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
     }
 }
 
-@Composable
-private fun WarpTransportChoice(value: WarpViewModel.Transport, enabled: Boolean, options: List<WarpViewModel.Transport>, change: (WarpViewModel.Transport) -> Unit, dpiSettings: (@Composable (() -> Unit) -> Unit)?) {
-    var expanded by remember { mutableStateOf(false) }
-    var settings by remember { mutableStateOf(false) }
-    LaunchedEffect(enabled) {
-        if (!enabled) {
-            expanded = false
-            settings = false
-        }
-    }
-    fun label(t: WarpViewModel.Transport) = when (t) {
-        WarpViewModel.Transport.AUTO -> "Automatic"
-        WarpViewModel.Transport.DIRECT -> "Direct / TLS"
-        WarpViewModel.Transport.LOCAL_PROXY -> "Local proxy"
-        WarpViewModel.Transport.BYEDPI -> "ByeDPI (automatic)"
-    }
-    Box {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { GeneratorTile("API Connection", label(value), Icons.Filled.AccountTree, enabled, expanded) { expanded = true } }
-            if (dpiSettings != null && (value == WarpViewModel.Transport.BYEDPI ||
-                (value == WarpViewModel.Transport.AUTO && WarpViewModel.Transport.BYEDPI in options))) IconButton(onClick = { settings = true }, enabled = enabled) {
-                Icon(Icons.Filled.Settings, contentDescription = "ByeDPI settings")
-            }
-        }
-        DropdownMenu(expanded && enabled, { expanded = false }) {
-            options.forEach { option ->
-                DropdownMenuItem(text = { Text(label(option)) },
-                    onClick = { expanded = false; change(option) },
-                    trailingIcon = if (option == WarpViewModel.Transport.BYEDPI) {
-                        {
-                            IconButton(onClick = { expanded = false; settings = true }) {
-                                Icon(Icons.Filled.Settings, contentDescription = "ByeDPI settings")
-                            }
-                        }
-                    } else null)
-            }
-        }
-    }
-    if (settings && enabled) dpiSettings?.invoke { settings = false }
-}

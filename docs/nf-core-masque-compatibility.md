@@ -1,20 +1,23 @@
-# NF Core MASQUE compatibility gate
+# NF Core MASQUE compatibility gate — M6
 
-Inspected NF Core Android `3625fc47a86d6f37eee7c16f02ddd81b0bbfc4b1`
-and Windows `c24b3c8cb46c40670ed9a8b301a3bcfac06d9573`.
+The previous gate was closed because legacy NF Core re-enrolled keys and
+omitted with_masque. Experimental NF Core M5 now supports static credentials
+and H3-to-H2 fallback without enrollment.
 
-- Both platform build scripts currently omit `with_masque`.
-- `option/masque.go` uses `use_http2`, `address`, `port` and an object
-  `profile`, not a fork's flat key schema.
-- `protocol/masque/outbound.go:createConfig` obtains a profile and always
-  creates/enrolls a new EC key. Passing a profile ID/token is therefore not
-  equivalent to importing WP Toolkit's registered private key and could
-  invalidate another export for that device.
-- NF Core export must remain unavailable until native import accepts and
-  validates already-enrolled SEC1/SPKI keys, interface addresses and endpoints
-  without API re-enrollment; both platforms must build with MASQUE and pass
-  configuration and transport tests. HTTP auto selection is not implemented
-  in the inspected NF Core options.
-- WP Toolkit keeps Mihomo and Xray H2/H3 output as unverified client fragments
-  until actual parser and connectivity tests. ByeDPI for MASQUE is deferred.
-- Do not include device bearer tokens in ordinary node exports.
+Pinned Android source: 39fb3334777b5b8f725b5b3c2ec86266a4acf165.
+Windows source: f04b2df0934b6f912e7d772ebf90de96e8d00d53.
+Both passed local MASQUE tests. The Windows full regression gate remains
+red on existing DNS tests. Neither live Cloudflare connectivity nor
+integration in NieFigger Hub or NF Box Desktop has been confirmed.
+
+WP Toolkit adds NF Core node fragments for H3, H2 and Auto. H3 uses the
+registered endpoint. H2 uses an editable literal IPv4 address and port,
+prefilled from the pinned NF Core Cloudflare.DefaultEndpointH2V4 constant
+(162.159.198.2) and 443. Auto sets independent H3 and H2 endpoints.
+This default is not a live-verified service address. The server pin is
+preserved; no disabling verification or auto registration. Device ID/token
+are omitted. Existing Mihomo/Xray formats and default selection unchanged.
+
+CI builds a pinned Linux NF Core CLI and runs check on the actual three
+synthetic Kotlin exports alongside four existing native parser fixtures.
+No start or enrollment. Experimental branch only; release remains gated.

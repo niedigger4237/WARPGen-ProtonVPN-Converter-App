@@ -1,5 +1,6 @@
 package com.niefigger.wptoolkit.generator.warp
 
+import com.niefigger.wptoolkit.generator.proton.ProtonNativeAwg
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -86,11 +87,24 @@ class WarpViewModelTest {
         assertTrue(requireNotNull(idle(model).output).text.contains("test-private-1"))
         model.protocol(WarpViewModel.Protocol.MASQUE)
         assertNull(model.state.value.output)
+        assertEquals(MasqueExporter.Format.NF_CORE, model.state.value.masqueSettings.format)
+        assertEquals(MasqueExporter.Http.H2, model.state.value.masqueSettings.http)
         model.generate()
-        assertTrue(requireNotNull(idle(model).output).text.contains(keys.privateKeyDer))
+        val defaultOutput = requireNotNull(idle(model).output)
+        assertEquals("warp-masque-h2-nf-core.json", defaultOutput.fileName)
+        assertTrue(defaultOutput.text.contains(keys.privateKeyDer))
         model.masqueSettings(MasqueExporter.Settings(MasqueExporter.Format.XRAY, MasqueExporter.Http.H2))
         model.generate()
         assertTrue(requireNotNull(idle(model).output).text.contains(keys.privateKeyDer))
+        assertEquals(1, masqueCalls)
+        for (http in MasqueExporter.Http.entries) {
+            model.masqueSettings(MasqueExporter.Settings(MasqueExporter.Format.NF_CORE, http, sni = "example.com"))
+            model.generate()
+            val output = requireNotNull(idle(model).output)
+            assertTrue(output.text.contains(keys.privateKeyDer))
+            assertFalse(output.text.contains("device-id"))
+            assertTrue(output.text.contains("example.com"))
+        }
         assertEquals(1, masqueCalls)
         model.protocol(WarpViewModel.Protocol.WIREGUARD)
         model.generate()
@@ -314,6 +328,31 @@ class WarpViewModelTest {
         assertNotNull(idle(model).output)
         assertEquals(2, attempts)
     }
+    @Test fun nativeProfileSwitchDiscardsOnlyAutomaticSignatures() = runBlocking {
+        var registrations = 0
+        val model = WarpViewModel(::asset, this, registerNetwork = { account(++registrations) })
+        model.settings(model.state.value.settings.copy(i = listOf("", "", "", "", "<r 10>")))
+        model.generate()
+        val legacy = requireNotNull(idle(model).output)
+        assertTrue(legacy.text.contains("I1 ="))
+        model.editConfiguration()
+        model.settings(model.state.value.settings.copy(nativeProfile = ProtonNativeAwg.Profile.FIREFOX,
+            domain = "example.com"))
+        assertTrue(model.state.value.settings.i.first().isEmpty())
+        assertEquals("<r 10>", model.state.value.settings.i[4])
+        model.generate()
+        val native = requireNotNull(idle(model).output)
+        assertFalse(native.text.contains("I1 ="))
+        assertTrue(native.text.contains("Ib = firefox"))
+        assertTrue(native.text.contains("I5 = <r 10>"))
+        model.editConfiguration()
+        model.settings(model.state.value.settings.copy(nativeProfile = null))
+        model.generate()
+        assertTrue(requireNotNull(idle(model).output).text.contains("I1 ="))
+        assertEquals(1, registrations)
+        model.dispose()
+    }
+
     @Test fun editingAwg1BothWaysKeepsAccountAndEndpoint() = runBlocking {
         var registrations = 0
         val model = WarpViewModel(::asset, this, registerNetwork = { account(++registrations) })
@@ -439,4 +478,52 @@ class WarpViewModelTest {
         assertNotNull(idle(model).output)
         assertEquals(2, registrations)
     }
+
+    @Test fun diagnosticLogRetainsFailureAndSuccessWithoutSecrets() = runBlocking {
+        var calls = 0
+        val model = WarpViewModel(::asset, this, registerNetwork = {
+            if (++calls == 1) throw java.net.SocketTimeoutException("secret-token")
+            account(calls)
+        })
+        model.generate()
+        assertNotNull(idle(model).error)
+        model.generate()
+        assertNotNull(idle(model).output)
+        model.generate()
+        assertNotNull(idle(model).output)
+        val log = model.logsText()
+        assertTrue(log.contains("FAILED"))
+        assertTrue(log.contains("code=TIMEOUT"))
+        assertTrue(log.contains("REGISTERED"))
+        assertTrue(log.contains("SUCCESS"))
+        assertTrue(log.contains("SESSION_REUSE"))
+        assertFalse(log.contains("secret-token"))
+        assertFalse(log.contains("test-private"))
+        assertFalse(log.contains("192.0.2."))
+        model.clearLogs()
+        assertTrue(model.logs.value.isEmpty())
+    }
+
+    @Test fun registrationPreferencesRemainSeparateAndPreserveExistingOutput() = runBlocking {
+        val model = WarpViewModel(::asset, this, registerNetwork = { account(1) },
+            initialPreferences = com.niefigger.wptoolkit.generator.common.ToolkitPreferences(
+                wireGuardRegistration = com.niefigger.wptoolkit.generator.common.ToolkitPreferences.Registration.DIRECT,
+                masqueRegistration = com.niefigger.wptoolkit.generator.common.ToolkitPreferences.Registration.LOCAL_PROXY))
+        assertEquals(WarpViewModel.Transport.DIRECT, model.state.value.transport)
+        model.generate()
+        val completed = idle(model)
+        assertNotNull(completed.output)
+        model.applyRegistrationDefaults(com.niefigger.wptoolkit.generator.common.ToolkitPreferences(
+            wireGuardRegistration = com.niefigger.wptoolkit.generator.common.ToolkitPreferences.Registration.LOCAL_PROXY,
+            masqueRegistration = com.niefigger.wptoolkit.generator.common.ToolkitPreferences.Registration.BYEDPI))
+        assertEquals(completed.output, model.state.value.output)
+        assertEquals(completed.accountAddress, model.state.value.accountAddress)
+        assertEquals(WarpViewModel.Transport.LOCAL_PROXY, model.state.value.transport)
+        model.protocol(WarpViewModel.Protocol.MASQUE)
+        assertEquals(WarpViewModel.Transport.AUTO, model.state.value.transport)
+        model.protocol(WarpViewModel.Protocol.WIREGUARD)
+        assertEquals(WarpViewModel.Transport.LOCAL_PROXY, model.state.value.transport)
+        model.dispose()
+    }
+
 }

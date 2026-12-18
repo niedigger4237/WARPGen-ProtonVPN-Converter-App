@@ -17,10 +17,17 @@ class ProtonBatchTest {
             $extensions
             [Peer]
             PublicKey = $key
-            DNSPlaceholder = ignored
             AllowedIPs = 0.0.0.0/0
             Endpoint = $endpoint
         """.trimIndent())
+
+    @Test fun legacyFormatsIgnoreUnknownPeerExtensions() {
+        val src = source("valid.conf")
+        for (format in Conf.Format.entries.filter { it != Conf.Format.NF_AWG }) {
+            val extended = src.copy(text = src.text + "\nDNSPlaceholder = ignored")
+            assertEquals(1, ProtonStructuredExporter.convert(listOf(extended), options.copy(format = format)).outputs.size)
+        }
+    }
 
     @Test fun invalidInputsDoNotPreventValidExports() {
         for (format in Conf.Format.entries) {

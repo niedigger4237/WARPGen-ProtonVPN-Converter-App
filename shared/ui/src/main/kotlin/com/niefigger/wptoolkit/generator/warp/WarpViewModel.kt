@@ -1,5 +1,11 @@
 package com.niefigger.wptoolkit.generator.warp
 
+import com.niefigger.wptoolkit.generator.common.ToolkitPreferences
+import com.niefigger.wptoolkit.generator.proton.AwgScope
+import com.niefigger.wptoolkit.generator.proton.ProtonAwgNetworkCache
+import com.niefigger.wptoolkit.generator.proton.ProtonAwgSelection
+import com.niefigger.wptoolkit.generator.proton.ProtonDiagnostics
+import com.niefigger.wptoolkit.generator.proton.networkScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CancellationException
@@ -20,13 +26,18 @@ internal class WarpViewModel(
     private val registerNetwork: suspend (WarpApi.Connection) -> WarpRegistration.Account = WarpApi::register,
     private val accountStore: WarpAccountStore? = null,
     private val masqueStore: MasqueAccountStore? = null,
-    private val registerMasqueNetwork: suspend (WarpApi.Connection) -> MasqueAccount = WarpApi::registerMasque
+    private val registerMasqueNetwork: suspend (WarpApi.Connection) -> MasqueAccount = WarpApi::registerMasque,
+    initialPreferences: ToolkitPreferences = ToolkitPreferences(),
+    private val probe: (suspend (String) -> Int)? = null,
+    private val network: () -> Any? = { null }
 ) {
     val availableTransports get() = if (registerDpi == null || state.value.protocol == Protocol.MASQUE)
         listOf(Transport.AUTO, Transport.DIRECT, Transport.LOCAL_PROXY) else Transport.entries.toList()
     enum class Transport { AUTO, DIRECT, LOCAL_PROXY, BYEDPI }
     enum class Protocol { WIREGUARD, MASQUE }
     data class State(
+        val mode: ProtonAwgSelection.Mode? = null,
+        val verification: String? = null,
         val settings: WarpGenerator.Settings = WarpGenerator.Settings(),
         val transport: Transport = Transport.AUTO,
         val accountAddress: String? = null,
@@ -42,17 +53,73 @@ internal class WarpViewModel(
         /** An existing account can be reapplied without another registration. */
         val canShowEditActions: Boolean get() = accountAddress != null && (output == null || busy)
     }
+    val canProbe get() = probe != null
+    private val hints = ProtonAwgNetworkCache<AwgScope>({ System.nanoTime() / 1_000_000 })
+    private var reuse = initialPreferences.reuseAwg
+    fun mode(value: ProtonAwgSelection.Mode?) {
+        val s = state.value
+        if (!disposed && canProbe && !s.busy && !s.resetRequested && s.output == null &&
+            s.protocol == Protocol.WIREGUARD && s.settings.format == WarpGenerator.Format.AWG)
+            mutableState.value = s.copy(mode = value, verification = null, error = null)
+    }
     private val generator = WarpGenerator(readAsset)
     val presets get() = generator.presets
     val canRememberAccount: Boolean get() = if (state.value.protocol == Protocol.MASQUE) masqueStore != null else accountStore != null
-    private val mutableState = MutableStateFlow(State(rememberAccount = accountStore?.exists() == true))
+    private fun registration(value: ToolkitPreferences.Registration, masque: Boolean): Transport {
+        val transport = Transport.valueOf(value.name)
+        return if (transport == Transport.BYEDPI && (masque || registerDpi == null)) Transport.AUTO else transport
+    }
+    private val mutableState = MutableStateFlow(State(
+        rememberAccount = accountStore?.exists() == true,
+        transport = registration(initialPreferences.wireGuardRegistration, false)))
     val state = mutableState.asStateFlow()
+    private val mutableLogs = MutableStateFlow<List<String>>(emptyList())
+    val logs = mutableLogs.asStateFlow()
+
+    private enum class LogEvent {
+        BEGIN, INVALID_SETTINGS, CACHE_LOAD, CACHE_HIT, CACHE_MISS, SESSION_REUSE,
+        REGISTER, DIRECT_PREFLIGHT, PREFLIGHT_UNAVAILABLE, BYEDPI_ATTEMPT,
+        REGISTERED, CACHE_SAVE, RENDER, SUCCESS, FAILED, CANCELLED, ACCOUNT_RESET
+    }
+    private enum class LogCode { DNS, TLS, TIMEOUT, NETWORK, PREFLIGHT, INVALID_INPUT, NETWORK_CHANGED, EXHAUSTED, OTHER }
+    private fun classify(error: Exception): LogCode = when (error) {
+        is ProtonDiagnostics.NetworkChanged -> LogCode.NETWORK_CHANGED
+        is ProtonAwgSelection.StandaloneExhausted -> LogCode.EXHAUSTED
+        is WarpApiHosts.PreflightUnavailable -> LogCode.PREFLIGHT
+        is java.net.SocketTimeoutException -> LogCode.TIMEOUT
+        is java.net.UnknownHostException -> LogCode.DNS
+        is javax.net.ssl.SSLException -> LogCode.TLS
+        is IllegalArgumentException -> LogCode.INVALID_INPUT
+        is java.io.IOException -> LogCode.NETWORK
+        else -> LogCode.OTHER
+    }
+
+    // No raw error text, strategy strings, addresses, account IDs or credentials.
+    private fun log(id: Long, event: LogEvent, code: LogCode? = null, attempt: Int? = null,
+                    verified: ProtonAwgSelection.StandaloneSelected<ProtonAwgSelection.Candidate, *>? = null) {
+        if (disposed || id != revision) return
+        val s = state.value
+        val line = buildString {
+            append(System.currentTimeMillis()).append(" ").append(event.name)
+            append(" protocol=").append(s.protocol.name).append(" transport=").append(s.transport.name)
+            if (s.protocol == Protocol.MASQUE) append(" http=").append(s.masqueSettings.http.name)
+            code?.let { append(" code=").append(it.name) }
+            verified?.let {
+                append(" profile=").append(it.candidate.strategyLabel)
+                append(" ms=").append(it.latencyMs).append(" reused=").append(it.reused)
+            }
+            attempt?.takeIf { it in 1..10000 }?.let { append(" attempt=").append(it) }
+        }
+        mutableLogs.update { (it + line).takeLast(200) }
+    }
+    fun clearLogs() { if (!disposed && !state.value.busy) mutableLogs.value = emptyList() }
+    fun logsText(): String = "WARP Generator diagnostics v1 (epoch milliseconds; generation only)\n" + logs.value.joinToString("\n")
     private var account: WarpRegistration.Account? = null
     private var masqueAccount: MasqueAccount? = null
     private var rememberWg = accountStore?.exists() == true
     private var rememberMasque = masqueStore?.exists() == true
-    private var wgTransport = Transport.AUTO
-    private var masqueTransport = Transport.AUTO
+    private var wgTransport = registration(initialPreferences.wireGuardRegistration, false)
+    private var masqueTransport = registration(initialPreferences.masqueRegistration, true)
     private var seed: WarpPresets.Seed? = null
     private var appliedWg: WarpGenerator.Settings? = null
     private var originalWg: WarpGenerator.Settings? = null
@@ -66,7 +133,7 @@ internal class WarpViewModel(
         if (disposed || s.busy || s.resetRequested || value == s.protocol) return
         val masque = value == Protocol.MASQUE
         if (s.protocol == Protocol.MASQUE) masqueTransport = s.transport else wgTransport = s.transport
-        mutableState.value = s.copy(protocol = value, output = null, error = null,
+        mutableState.value = s.copy(protocol = value, mode = null, verification = null, output = null, error = null,
             transport = if (masque) masqueTransport else wgTransport,
             accountAddress = if (masque) masqueAccount?.let { it.ipv4.ifEmpty { it.ipv6 } } else account?.ipv4,
             rememberAccount = if (masque) rememberMasque else rememberWg)
@@ -90,18 +157,29 @@ internal class WarpViewModel(
         val original = originalWg
         var next = value
         if (applied != null && original != null && (value.format != before.format ||
-                value.variant != before.variant || value.domain != before.domain)) {
+                value.variant != before.variant || value.domain != before.domain || value.nativeProfile != before.nativeProfile)) {
             next = next.copy(i = next.i.mapIndexed { index, v ->
                 if (v == applied.i[index] && original.i[index].isBlank()) "" else v
             })
         }
-        mutableState.value = mutableState.value.copy(settings = next, error = null, output = null)
+        mutableState.value = mutableState.value.copy(settings = next, mode = state.value.mode.takeIf { next.format == WarpGenerator.Format.AWG }, error = null, output = null)
     }
 
     fun transport(value: Transport) {
         if (!disposed && !mutableState.value.busy && !mutableState.value.resetRequested &&
             mutableState.value.accountAddress == null && value in availableTransports)
             mutableState.value = mutableState.value.copy(transport = value)
+    }
+
+    /** Set registration defaults only; never discard the current account or generated output. */
+    fun applyRegistrationDefaults(preferences: ToolkitPreferences) {
+        val s = mutableState.value
+        if (disposed || s.busy || s.resetRequested) return
+        reuse = preferences.reuseAwg
+        if (!reuse) hints.clear()
+        wgTransport = registration(preferences.wireGuardRegistration, false)
+        masqueTransport = registration(preferences.masqueRegistration, true)
+        mutableState.value = s.copy(transport = if (s.protocol == Protocol.MASQUE) masqueTransport else wgTransport)
     }
 
     /** Explicit opt-in; disabling removes the persisted copy immediately. */
@@ -124,8 +202,8 @@ internal class WarpViewModel(
     fun editConfiguration() {
         if (!disposed && !mutableState.value.busy && !mutableState.value.resetRequested) {
             val s = mutableState.value
-            mutableState.value = s.copy(output = null, error = null,
-                settings = if (s.protocol == Protocol.WIREGUARD && s.output != null)
+            mutableState.value = s.copy(output = null, error = null, mode = null, verification = null,
+                settings = if (s.protocol == Protocol.WIREGUARD && s.output != null && s.mode == null)
                     appliedWg ?: s.settings else s.settings)
         }
     }
@@ -163,7 +241,8 @@ internal class WarpViewModel(
             mutableState.value = mutableState.value.copy(error = "Cannot clear saved WARP account", resetRequested = false)
             return
         }
-        if (masque) masqueAccount = null else { account = null; seed = null; appliedWg = null; originalWg = null }
+        log(revision, LogEvent.ACCOUNT_RESET)
+        if (masque) masqueAccount = null else { hints.clear(); account = null; seed = null; appliedWg = null; originalWg = null }
         mutableState.value = mutableState.value.copy(accountAddress = null, output = null,
             error = null, resetRequested = false)
     }
@@ -178,9 +257,11 @@ internal class WarpViewModel(
         seed = null
         appliedWg = null
         originalWg = null
+        hints.clear()
         val active = job
         job = null
         mutableState.value = State()
+        mutableLogs.value = emptyList()
         active?.cancel()
     }
 
@@ -196,12 +277,14 @@ internal class WarpViewModel(
             WarpRateLimit.shared.check()
             return requireNotNull(registerDpi) { "Native ByeDPI is not available on this platform" }
                 .invoke { index, count, strategy ->
+                    log(id, LogEvent.BYEDPI_ATTEMPT, attempt = index)
                     progress("ByeDPI strategy $index/$count · ${strategy.name}")
                 }
         }
 
         return when (transport) {
             Transport.AUTO -> {
+                log(id, LogEvent.DIRECT_PREFLIGHT)
                 progress("Checking WARP API · Direct / TLS")
                 try {
                     registerNetwork(WarpApi.Connection.Direct)
@@ -209,6 +292,7 @@ internal class WarpViewModel(
                     // Only exhausted read-only preflight can trigger this transition.
                     // HTTP errors, TLS validation and ambiguous POST failures remain terminal.
                     currentCoroutineContext().ensureActive()
+                    log(id, LogEvent.PREFLIGHT_UNAVAILABLE, LogCode.PREFLIGHT)
                     if (registerDpi == null) throw failure
                     progress("WARP API unavailable · trying ByeDPI")
                     nativeDpi()
@@ -222,13 +306,27 @@ internal class WarpViewModel(
 
     private fun renderMasque() {
         val id = ++revision
+        log(id, LogEvent.BEGIN)
         val snapshot = mutableState.value.copy(output = null)
+        try {
+            MasqueExporter.validate(snapshot.masqueSettings)
+        } catch (e: IllegalArgumentException) {
+            log(id, LogEvent.INVALID_SETTINGS, classify(e))
+            mutableState.value = snapshot.copy(error = e.message ?: "Invalid MASQUE configuration")
+            return
+        }
         val existing = masqueAccount
         mutableState.value = snapshot.copy(busy = true, error = null)
         val started = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                val saved = if (existing == null && snapshot.rememberAccount)
-                    withContext(Dispatchers.IO) { masqueStore?.load() } else null
+                val saved = if (existing == null && snapshot.rememberAccount) {
+                    log(id, LogEvent.CACHE_LOAD)
+                    withContext(Dispatchers.IO) { masqueStore?.load() }.also {
+                        log(id, if (it == null) LogEvent.CACHE_MISS else LogEvent.CACHE_HIT)
+                    }
+                } else null
+                if (existing != null) log(id, LogEvent.SESSION_REUSE)
+                if (existing == null && saved == null) log(id, LogEvent.REGISTER)
                 val current = existing ?: saved ?: run {
                     require(snapshot.transport != Transport.BYEDPI) { "Native ByeDPI is not available for MASQUE yet" }
                     mutableState.value = mutableState.value.copy(strategyProgress = "Registering MASQUE")
@@ -237,18 +335,26 @@ internal class WarpViewModel(
                 }
                 currentCoroutineContext().ensureActive()
                 if (id != revision) return@launch
+                if (existing == null && saved == null) log(id, LogEvent.REGISTERED)
                 masqueAccount = current
                 mutableState.value = mutableState.value.copy(accountAddress = current.ipv4.ifEmpty { current.ipv6 },
                     strategyProgress = null)
                 if (snapshot.rememberAccount && saved == null) {
+                    log(id, LogEvent.CACHE_SAVE)
                     withContext(Dispatchers.IO) { masqueStore?.save(current) }
                 }
+                log(id, LogEvent.RENDER)
                 val output = withContext(Dispatchers.Default) { MasqueExporter.render(current, snapshot.masqueSettings) }
                 currentCoroutineContext().ensureActive()
-                if (id == revision) mutableState.value = mutableState.value.copy(output = output)
+                if (id == revision) {
+                    log(id, LogEvent.SUCCESS)
+                    mutableState.value = mutableState.value.copy(output = output)
+                }
             } catch (e: CancellationException) {
+                log(id, LogEvent.CANCELLED)
                 throw e
             } catch (e: Exception) {
+                log(id, LogEvent.FAILED, classify(e))
                 if (id == revision) mutableState.value = mutableState.value.copy(error = e.message ?: "MASQUE generation failed")
             } finally {
                 if (id == revision) {
@@ -263,7 +369,7 @@ internal class WarpViewModel(
     private fun recoverAutomaticSettings(value: WarpGenerator.Settings): WarpGenerator.Settings {
         val applied = appliedWg ?: return value
         val original = originalWg ?: return value
-        val sameFormat = value.format == applied.format
+        val sameFormat = value.format == applied.format && value.nativeProfile == applied.nativeProfile
         val sameEndpoint = value.endpointMode == applied.endpointMode &&
             value.customEndpoint == applied.customEndpoint
         return value.copy(
@@ -283,13 +389,19 @@ internal class WarpViewModel(
             return
         }
         val id = ++revision
-        val editor = mutableState.value.copy(output = null)
+        log(id, LogEvent.BEGIN)
+        val editor = mutableState.value.copy(output = null, verification = null)
         val automatic = recoverAutomaticSettings(editor.settings)
-        val snapshot = if (newSeed) editor.copy(settings = automatic) else editor
+        val snapshot = if (newSeed && editor.mode == null) editor.copy(settings = automatic) else editor
         try {
+            if (snapshot.mode != null) WarpAdaptivePreparation.validate(snapshot.settings)
             generator.validate(snapshot.settings)
         } catch (e: IllegalArgumentException) {
-            mutableState.value = snapshot.copy(error = e.message, output = null)
+            log(id, LogEvent.INVALID_SETTINGS, classify(e))
+            val reason = if (snapshot.mode == null) e.message else awgText(
+                "Use full dual-stack AWG, random endpoint and automatic signatures. Disable AWG 3 ranges and 3.1 flags.",
+                "Нужны полные маршруты IPv4 и IPv6, случайный адрес и автоматические сигнатуры. Отключите диапазоны AWG 3 и флаги 3.1.")
+            mutableState.value = snapshot.copy(error = reason, output = null)
             return
         }
         val existing = account
@@ -297,18 +409,55 @@ internal class WarpViewModel(
         mutableState.value = snapshot.copy(busy = true, error = null, output = null)
         val started = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                val saved = if (existing == null && snapshot.rememberAccount)
-                    withContext(Dispatchers.IO) { accountStore?.load() } else null
+                val saved = if (existing == null && snapshot.rememberAccount) {
+                    log(id, LogEvent.CACHE_LOAD)
+                    withContext(Dispatchers.IO) { accountStore?.load() }.also {
+                        log(id, if (it == null) LogEvent.CACHE_MISS else LogEvent.CACHE_HIT)
+                    }
+                } else null
+                if (existing != null) log(id, LogEvent.SESSION_REUSE)
+                if (existing == null && saved == null) log(id, LogEvent.REGISTER)
                 val current = existing ?: saved ?: register(snapshot.transport, id)
                 currentCoroutineContext().ensureActive()
                 if (id != revision) return@launch
+                if (existing == null && saved == null) log(id, LogEvent.REGISTERED)
                 account = current
                 mutableState.value = mutableState.value.copy(accountAddress = current.ipv4, strategyProgress = null)
                 if (snapshot.rememberAccount && saved == null) {
+                    log(id, LogEvent.CACHE_SAVE)
                     withContext(Dispatchers.IO) { accountStore?.save(current) }
                 }
                 val currentSeed = if (newSeed || previousSeed == null) presets.newSeed() else previousSeed
                 seed = currentSeed
+                log(id, LogEvent.RENDER)
+                val mode = snapshot.mode
+                if (mode != null) {
+                    val key = networkScope(network, snapshot.transport.name)
+                    val selected = WarpAdaptivePreparation.select(generator, current, currentSeed,
+                        snapshot.settings, mode, if (reuse) hints.get(key) else null,
+                        onAttempt = { index, total ->
+                            if (id == revision) {
+                                mutableState.update { it.copy(strategyProgress = "AWG $index/$total") }
+                            }
+                        }, report = { entry ->
+                            if (id == revision && !disposed) mutableLogs.update {
+                                (it + "${System.currentTimeMillis()} WARP ${entry.line()}").takeLast(200)
+                            }
+                        }, probe = { raw ->
+                            if (key != null && key != networkScope(network, snapshot.transport.name)) throw ProtonDiagnostics.NetworkChanged()
+                            val latency = requireNotNull(probe)(raw)
+                            if (key != null && key != networkScope(network, snapshot.transport.name)) throw ProtonDiagnostics.NetworkChanged()
+                            latency
+                        })
+                    if (key != null && key != networkScope(network, snapshot.transport.name)) throw ProtonDiagnostics.NetworkChanged()
+                    currentCoroutineContext().ensureActive()
+                    if (id != revision) return@launch
+                    if (reuse) hints.remember(key, selected.candidate)
+                    log(id, LogEvent.SUCCESS, attempt = selected.attempts, verified = selected)
+                    mutableState.update { it.copy(output = selected.prepared.output,
+                        verification = "${selected.candidate.strategyLabel} · ${selected.latencyMs} ms") }
+                    return@launch
+                }
                 val output = withContext(Dispatchers.Default) {
                     generator.renderForEdit(current, currentSeed, snapshot.settings)
                 }
@@ -316,13 +465,16 @@ internal class WarpViewModel(
                 if (id == revision) {
                     originalWg = automatic
                     appliedWg = output.editorSettings
+                    log(id, LogEvent.SUCCESS)
                     mutableState.value = mutableState.value.copy(output = output.output)
                 }
             } catch (e: CancellationException) {
+                log(id, LogEvent.CANCELLED)
                 throw e
             } catch (e: Exception) {
+                log(id, LogEvent.FAILED, classify(e))
                 if (id == revision) mutableState.value = mutableState.value.copy(
-                    error = e.message ?: "WARP generation failed", output = null)
+                    error = if (snapshot.mode != null) awgText("WARP verification failed", "Проверка WARP не удалась") else e.message ?: "WARP generation failed", output = null)
             } finally {
                 if (id == revision) {
                     job = null

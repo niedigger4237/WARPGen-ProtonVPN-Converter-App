@@ -12,6 +12,58 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 
 class ProtonScreenStateTest {
+    private fun catalogFixture() = listOf(ProtonEndpointCatalog.Record(
+        "192.0.2.1", "CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg=", true, emptyMap()))
+
+    @Test fun catalogImportIsSeparateAndCancelledTokensCannotPublish() {
+        val state = ProtonScreenState(ProtonConfExporter.Options())
+        val sources = listOf(ProtonParser.Source("test.conf", "test"))
+        state.updateSources(sources)
+        val old = requireNotNull(state.beginImport(catalogMode = true))
+        assertTrue(state.isCatalogImport(old))
+        assertFalse(state.publishImport(old, sources))
+        state.cancelImport()
+        assertFalse(state.publishCatalog(old, catalogFixture()))
+        val fresh = requireNotNull(state.beginImport(catalogMode = true))
+        assertTrue(state.publishCatalog(fresh, catalogFixture()))
+        assertEquals(sources, state.sources)
+        assertEquals(catalogFixture(), state.catalog)
+        assertFalse(state.busy)
+    }
+
+    @Test fun nativeModeRequiresCatalogAndValidPort() {
+        val state = ProtonScreenState(ProtonConfExporter.Options())
+        val source = ProtonParser.Source("test.conf", "test")
+        state.updateSources(listOf(source))
+        assertTrue(state.canConvert)
+        state.selectNativeTransport(ProtonEndpointCatalog.Transport.STEALTH)
+        assertFalse(state.canConvert)
+        assertTrue(state.publishCatalog(requireNotNull(state.beginImport(catalogMode = true)), catalogFixture()))
+        assertTrue(state.canConvert)
+        state.changeNativePort("65536")
+        assertFalse(state.canConvert)
+        state.changeNativePort("443")
+        assertTrue(state.canConvert)
+        state.updateSources(listOf(source, source.copy(name = "second.conf")))
+        assertTrue(state.canConvert)
+        state.selectNativeTransport(null)
+        assertTrue(state.canConvert)
+    }
+
+    @Test fun resetClearsNativeSessionAndRejectsLateCatalog() {
+        val state = ProtonScreenState(ProtonConfExporter.Options())
+        state.selectNativeTransport(ProtonEndpointCatalog.Transport.TCP)
+        state.changeNativePort("443")
+        assertTrue(state.publishCatalog(requireNotNull(state.beginImport(catalogMode = true)), catalogFixture()))
+        val late = requireNotNull(state.beginImport(catalogMode = true))
+        state.reset()
+        assertFalse(state.publishCatalog(late, catalogFixture()))
+        assertTrue(state.catalog.isEmpty())
+        assertNull(state.nativeTransport)
+        assertEquals("", state.nativePort)
+        assertFalse(state.busy)
+    }
+
     @Test fun retainedStateKeepsSettingsAndCompletedResultUntilReset() {
         val state = ProtonScreenState(ProtonConfExporter.Options())
         val sources = listOf(ProtonParser.Source("test.conf", "test"))
@@ -257,4 +309,86 @@ class ProtonScreenStateTest {
         assertNull(state.error)
         assertEquals(2, calls)
     }
+
+    @Test fun warpChainAllowsOneSourceWithoutCatalogAndOtherModesStillRequireIt() {
+        val state = ProtonScreenState(ProtonConfExporter.Options())
+        val source = ProtonParser.Source("test.conf", "test")
+        state.updateSources(listOf(source))
+        state.selectNativeTransport(ProtonEndpointCatalog.Transport.UDP)
+        assertFalse(state.canConvert)
+        state.selectOverMasque(true)
+        assertTrue(state.canConvert)
+        state.changeNativePort("65536")
+        assertFalse(state.canConvert)
+        state.changeNativePort("")
+        assertTrue(state.canConvert)
+        state.updateSources(listOf(source, source.copy(name = "second.conf")))
+        assertFalse(state.canConvert)
+        state.updateSources(listOf(source))
+        state.selectNativeTransport(ProtonEndpointCatalog.Transport.STEALTH)
+        assertFalse(state.overMasque)
+        assertFalse(state.canConvert)
+        state.selectNativeTransport(ProtonEndpointCatalog.Transport.TCP)
+        assertFalse(state.canConvert)
+    }
+
+    @Test fun ordinaryConversionHasSessionDiagnosticsAndExplicitCancellation() = runBlocking {
+        val entered = CompletableDeferred<Unit>()
+        val state = ProtonScreenState(ProtonConfExporter.Options(), convertBatch = { _, _ ->
+            entered.complete(Unit)
+            awaitCancellation()
+        })
+        state.updateSources(listOf(ProtonParser.Source("test.conf", "private source text")))
+        state.convert(this)
+        entered.await()
+        assertTrue(state.busy)
+        assertTrue(state.diagnosticsText().contains("BEGIN"))
+        assertFalse(state.diagnosticsText().contains("private source text"))
+        state.clearDiagnostics()
+        assertTrue(state.diagnosticsText().contains("BEGIN"))
+        state.cancelOperation()
+        assertFalse(state.busy)
+        assertTrue(state.diagnosticsText().contains("CANCELLED"))
+        state.clearDiagnostics()
+        assertTrue(state.diagnosticLines.isEmpty())
+    }
+
+    @Test fun globalPreferencesSurviveResetAndDoNotInvalidateResult() {
+        val state = ProtonScreenState(ProtonConfExporter.Options(), chainProbe = { 1 })
+        val prefs = com.niefigger.wptoolkit.generator.common.ToolkitPreferences(
+            verifyChain = false, localProxy = true, autoAwg = false,
+            awgMode = ProtonAwgSelection.Mode.FIRST_VERIFIED, reuseAwg = false)
+        val before = state.revision
+        state.applyPreferences(prefs)
+        assertEquals(before, state.revision)
+        assertFalse(state.verifyChain)
+        assertTrue(state.masqueLocalProxy)
+        assertFalse(state.autoSelectAwg)
+        state.reset()
+        assertFalse(state.verifyChain)
+        assertTrue(state.masqueLocalProxy)
+        assertEquals(ProtonAwgSelection.Mode.FIRST_VERIFIED, state.awgSelectionMode)
+        assertFalse(state.reuseAwg)
+    }
+
+    @Test fun activeConversionRejectsPreferenceChanges() = runBlocking {
+        val entered = CompletableDeferred<Unit>()
+        val state = ProtonScreenState(ProtonConfExporter.Options(), chainProbe = { 1 },
+            initialPreferences = com.niefigger.wptoolkit.generator.common.ToolkitPreferences(autoAwg = true), convertBatch = { _, _ ->
+            entered.complete(Unit)
+            awaitCancellation()
+        })
+        state.updateSources(listOf(ProtonParser.Source("test.conf", "test")))
+        state.convert(this)
+        entered.await()
+        val before = state.revision
+        state.applyPreferences(com.niefigger.wptoolkit.generator.common.ToolkitPreferences(
+            verifyChain = false, localProxy = true, autoAwg = false))
+        assertTrue(state.verifyChain)
+        assertFalse(state.masqueLocalProxy)
+        assertTrue(state.autoSelectAwg)
+        assertEquals(before, state.revision)
+        state.cancelOperation()
+    }
+
 }

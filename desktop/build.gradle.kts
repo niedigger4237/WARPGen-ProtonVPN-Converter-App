@@ -14,6 +14,24 @@ kotlin {
 }
 sourceSets.main { resources.srcDir("../shared/core/src/main/resources") }
 
+// Same build version used for the portable artifact, not a hard-coded About label.
+val displayVersion = providers.environmentVariable("DESKTOP_VERSION")
+    .orElse(providers.environmentVariable("DESKTOP_PACKAGE_VERSION")).orElse("1.0.0")
+val versionResource = layout.buildDirectory.file("generated/toolkit-version/wptoolkit-version.txt")
+val generateVersionResource = tasks.register("generateVersionResource") {
+    inputs.property("displayVersion", displayVersion)
+    outputs.file(versionResource)
+    doLast {
+        val file = versionResource.get().asFile
+        file.parentFile.mkdirs()
+        file.writeText(displayVersion.get())
+    }
+}
+tasks.named<org.gradle.language.jvm.tasks.ProcessResources>("processResources") {
+    dependsOn(generateVersionResource)
+    from(versionResource)
+}
+
 dependencies {
     implementation(compose.desktop.currentOs)
     implementation("net.java.dev.jna:jna-platform:5.17.0")
@@ -53,6 +71,8 @@ compose.desktop {
 
 val ciadpiDll = layout.buildDirectory.file("ciadpi/ciadpi.dll")
 val ciadpiLicense = layout.buildDirectory.file("ciadpi/LICENSE")
+val nfProbe = providers.environmentVariable("WPTOOLKIT_NF_PROBE")
+val nfProbeLicense = providers.environmentVariable("WPTOOLKIT_NF_PROBE_LICENSE")
 tasks.withType<Test>().configureEach {
     inputs.file(ciadpiDll).withPathSensitivity(PathSensitivity.NONE)
     systemProperty("warp.ciadpi.library", ciadpiDll.get().asFile.absolutePath)
@@ -111,6 +131,11 @@ tasks.register<Zip>("portableZip") {
     exclude("**/warp_dpi_windows.dll", "**/ciadpi.exe")
     from(ciadpiDll) { into("app") }
     from(ciadpiLicense) { into("app"); rename { "ciadpi-LICENSE.txt" } }
+    if (nfProbe.isPresent) {
+        from(nfProbe.get()) { into("app"); rename { "nf-probe.exe" } }
+        from(nfProbeLicense.get()) { into("licenses/NFCore"); rename { "LICENSE" } }
+        from("../tools/nf-probe/README.md") { into("licenses/NFCore") }
+    }
     from("../shared/core/src/main/resources/generator/byedpi-manager") {
         include("LICENSE", "NOTICE.txt")
         into("licenses/ByeDPIManager")
@@ -120,6 +145,9 @@ tasks.register<Zip>("portableZip") {
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
     doFirst {
+        if (nfProbe.isPresent) {
+            require(file(nfProbe.get()).isFile && file(nfProbeLicense.get()).isFile) { "NF Core probe or license missing" }
+        }
         require(ciadpiDll.get().asFile.isFile) { "Original ciadpi DLL missing" }
         require(ciadpiLicense.get().asFile.isFile) { "Original ciadpi license missing" }
         require(portableImage.get().file("WPToolkit.exe").asFile.isFile) { "Windows launcher missing" }

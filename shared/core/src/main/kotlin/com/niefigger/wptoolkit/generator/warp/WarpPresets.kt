@@ -36,6 +36,7 @@ internal class WarpPresets(readAsset: (String) -> String) {
         require(variant != WarpConfExporter.Variant.DOMAIN)
         return if (variant == WarpConfExporter.Variant.QUIC) quicPackets else sipPackets
     }
+    fun nativeAwgDomains() = strings(data.getJSONArray("domains"))
     fun newSeed(random: Random = Random.Default): Seed {
         val ports = data.getJSONArray("ports")
         return Seed(ports.getInt(random.nextInt(ports.length())), prefixes.random(random),

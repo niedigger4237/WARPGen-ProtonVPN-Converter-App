@@ -2,6 +2,11 @@ name: Preview All
 
 on:
   workflow_dispatch:
+    inputs:
+      diagnostic_probe:
+        description: 'Also build ordinary NF Probe diagnostic packages'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -11,6 +16,7 @@ jobs:
     uses: ./.github/workflows/packages.yml
     with:
       platform: all
+      diagnostic_probe: ${{ inputs.diagnostic_probe || false }}
     secrets:
       KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
       KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}

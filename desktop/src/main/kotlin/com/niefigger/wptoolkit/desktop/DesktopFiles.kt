@@ -55,16 +55,29 @@ internal class DesktopFiles(
         }
     }
 
-    fun pick() {
+    fun pick(catalog: Boolean = false) {
         if (dialogOpen) {
             notify("Previous file operation is still finishing")
             return
         }
-        val token = proton.beginImport() ?: return
+        val token = proton.beginImport(catalog) ?: return
         choose(onFinished = { proton.finishImport(token) },
             shouldNotify = { proton.isImportCurrent(token) }) { owner ->
-            val files = withContext(Dispatchers.IO) { WindowsFileDialogs.open(owner) }
+            val files = withContext(Dispatchers.IO) { WindowsFileDialogs.open(owner, catalog) }
             if (files.isEmpty() || !proton.isImportCurrent(token)) return@choose
+            if (catalog) {
+                require(files.size == 1)
+                val records = proton.readImport(token) {
+                    withContext(Dispatchers.IO) {
+                        val file = files.single()
+                        require(file.isFile && file.length() <= ProtonImport.MAX_CATALOG_BYTES)
+                        val text = file.inputStream().use { ProtonImport.readCatalog(it) }
+                        com.niefigger.wptoolkit.generator.proton.ProtonEndpointCatalog.parse(text).also { require(it.isNotEmpty()) }
+                    }
+                } ?: return@choose
+                if (proton.publishCatalog(token, records)) notify("Catalog records: ${records.size}")
+                return@choose
+            }
             val loaded = proton.readImport(token) {
                 withContext(Dispatchers.IO) {
                     var remaining = ProtonImport.MAX_BATCH_BYTES

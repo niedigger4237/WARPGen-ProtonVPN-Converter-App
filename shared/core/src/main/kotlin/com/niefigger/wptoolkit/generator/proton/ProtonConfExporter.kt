@@ -4,7 +4,7 @@ import com.niefigger.wptoolkit.generator.warp.WarpConfigValidation
 import com.niefigger.wptoolkit.generator.common.AwgJunkValidation
 
 internal object ProtonConfExporter {
-    enum class Format { AWG, WIRESOCK, CLASH, XRAY }
+    enum class Format { AWG, WIRESOCK, CLASH, XRAY, NF_AWG }
     enum class Junk { LIGHT, HEAVY, CUSTOM }
     data class Options(
         val format: Format = Format.AWG,
@@ -27,7 +27,13 @@ internal object ProtonConfExporter {
         val awg31: Boolean = false,
         val ranges: Map<String, String> = emptyMap(),
         val excludeLan: Boolean = false,
-        val paddingHeaders: Map<String, String> = emptyMap()
+        val paddingHeaders: Map<String, String> = emptyMap(),
+        val nfProfile: ProtonNativeAwg.Profile? = null,
+        val nfDomain: String = "",
+        val nfMode: ProtonAwgSelection.Mode? = null,
+        val nfJunkOverride: Boolean = false,
+        val nfCpsOverride: Boolean = false,
+        val nfCpsSizes: List<Int> = listOf(32)
     )
     data class Output(val fileName: String, val text: String) {
         override fun toString() = "Output(redacted)"
@@ -44,11 +50,11 @@ internal object ProtonConfExporter {
         require(o.port == null || o.port in 1..65535) { "Invalid endpoint port" }
         require(o.mtu == null || o.mtu in 576..65535) { "Invalid MTU" }
         require(o.keepalive == null || o.keepalive in 0..65535)
-        if (!o.noJunk) junkValues(o)
+        if (!o.noJunk && (o.format != Format.NF_AWG || o.nfJunkOverride)) junkValues(o)
         require(o.i.size == 5)
         if (o.awg3 && o.format != Format.XRAY) WarpConfigValidation.ranges(o.ranges)
     }
-    private fun junkValues(o: Options): Triple<Int, Int, Int> =
+    internal fun junkValues(o: Options): Triple<Int, Int, Int> =
         when (o.junk) {
             Junk.LIGHT -> Triple(3, 1, 3)
             Junk.HEAVY -> Triple(30, 10, 30)
@@ -58,6 +64,9 @@ internal object ProtonConfExporter {
         }
 
     internal fun awg(p: ProtonParser.Config, o: Options): Map<String, String> {
+        require(listOf("ip", "id", "ib").none { it in p.awg }) {
+            "Source protocol masking cannot be converted without losing its native fields"
+        }
         val result = linkedMapOf<String, String>()
         if (!o.noJunk) {
             val (jc, min, max) = junkValues(o)
@@ -69,6 +78,9 @@ internal object ProtonConfExporter {
         // settings must match the server; preserve source unless explicitly overridden.
         require(p.awg["headerprotectionkey"].isNullOrBlank()) {
             "Source HeaderProtectionKey is not supported by this converter"
+        }
+        require(p.awg["disablecookies"]?.lowercase(java.util.Locale.ROOT) in listOf(null, "off", "false", "0")) {
+            "Source DisableCookies cannot be converted"
         }
         require(p.awg["randomtrailers"].isNullOrBlank() ||
             p.awg["randomtrailers"]?.lowercase(java.util.Locale.ROOT) in listOf("off", "false", "0")) {
@@ -118,8 +130,10 @@ internal object ProtonConfExporter {
     internal fun exportWithRoutes(p: ProtonParser.Config, o: Options, index: Int,
                                   resolveRoutes: (List<String>, List<String>) -> List<String>): Output {
         validate(o)
-        require(o.format == Format.AWG || o.format == Format.WIRESOCK)
-        val a = awg(p, o)
+        val native = o.format == Format.NF_AWG
+        require(!native || o.nfMode == null) { "Automatic selection requires Probe Lite" }
+        require(native || o.format == Format.AWG || o.format == Format.WIRESOCK)
+        val a = if (native) ProtonStandalone.fields(p, o) else awg(p, o)
         val lines = mutableListOf("# ${single(p.name)}", "[Interface]",
             "PrivateKey = ${single(p.privateKey)}",
             "Address = ${p.addresses.joinToString(", ", transform = ::single)}")
@@ -129,25 +143,32 @@ internal object ProtonConfExporter {
             listOf("Jc", "Jmin", "Jmax", "S1", "S2", "S3", "S4", "H1", "H2", "H3", "H4")).forEach { (key, label) ->
             a[key]?.let { lines += "$label = $it" }
         }
-        if (o.format == Format.AWG) {
+        if (native) {
+            for (key in listOf("ip", "id", "ib", "i2", "i3", "i4", "i5")) {
+                a[key]?.let { lines += "${key.uppercase(java.util.Locale.ROOT)} = ${single(it)}" }
+            }
+        } else if (o.format == Format.AWG) {
             signatures(p, o).forEachIndexed { n, value ->
                 if (value.isNotBlank()) lines += "I${n + 1} = $value"
             }
         } else {
             lines += listOf("Id = ${single(o.wsDomain)}", "Ip = ${single(o.wsIp)}", "Ib = ${single(o.wsBrowser)}")
         }
-        if (o.awg3) WarpConfigValidation.ranges(o.ranges).forEach { (key, value) ->
+        if (native) ProtonStandalone.rangeNames.forEach { (label, _) ->
+            a[label.lowercase(java.util.Locale.ROOT)]?.let { lines += "$label = $it" }
+        }
+        if (!native && o.awg3) WarpConfigValidation.ranges(o.ranges).forEach { (key, value) ->
             lines += "$key = $value"
         }
-        if (o.awg31) lines += "DisableCookies = on"
+        if (!native && o.awg31) lines += "DisableCookies = on"
         lines += listOf("", "[Peer]", "PublicKey = ${single(p.publicKey)}")
         p.presharedKey?.let { lines += "PresharedKey = ${single(it)}" }
-        val allowed = if (o.excludeLan) resolveRoutes(p.allowedIps, p.dns) else p.allowedIps
+        val allowed = if (!native && o.excludeLan) resolveRoutes(p.allowedIps, p.dns) else p.allowedIps
         require(allowed.isNotEmpty()) { "No AllowedIPs remain after excluding LAN" }
         lines += "AllowedIPs = ${allowed.joinToString(", ", transform = ::single)}"
-        lines += "Endpoint = ${endpoint(p, o)}"
+        lines += "Endpoint = ${endpoint(p, if (native) o.copy(port = null) else o)}"
         keepalive(p, o)?.let { lines += "PersistentKeepalive = $it" }
-        return Output(fileName(p, index, "conf"), lines.joinToString("\n", postfix = "\n"))
+        return Output(fileName(p, index, if (native) "nf-awg.conf" else "conf"), lines.joinToString("\n", postfix = "\n"))
     }
 
     internal fun fileName(p: ProtonParser.Config, index: Int, ext: String): String {
