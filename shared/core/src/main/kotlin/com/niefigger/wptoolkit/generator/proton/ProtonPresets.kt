@@ -25,6 +25,9 @@ internal class ProtonPresets(readAsset: (String) -> String) {
     fun selectFormat(o: ProtonConfExporter.Options, format: ProtonConfExporter.Format) =
         o.copy(format = format)
 
+    fun randomCps(o: ProtonConfExporter.Options, random: Random = Random.Default) =
+        o.copy(nfCpsSizes = List(o.nfCpsSizes.size) { random.nextInt(1, ProtonStandalone.CPS_SIZE_LIMIT + 1) })
+
     fun randomJunk(o: ProtonConfExporter.Options, random: Random = Random.Default): ProtonConfExporter.Options {
         val jc = random.nextInt(1, 101)
         val min = random.nextInt(1, 201)

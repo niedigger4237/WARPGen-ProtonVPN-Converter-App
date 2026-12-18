@@ -379,6 +379,7 @@ internal class ProtonScreenState(
         val snapshot = if (standalone) ProtonConfExporter.Options(format = options.format,
             nfProfile = options.nfProfile, nfDomain = options.nfDomain, nfMode = options.nfMode,
             nfJunkOverride = options.nfJunkOverride, junk = options.junk, jc = options.jc,
+            nfCpsOverride = options.nfCpsOverride, nfCpsSizes = options.nfCpsSizes.toList(),
             jmin = options.jmin, jmax = options.jmax, noJunk = options.noJunk,
             awg3 = options.awg3, ranges = options.ranges) else options
         val input = sources

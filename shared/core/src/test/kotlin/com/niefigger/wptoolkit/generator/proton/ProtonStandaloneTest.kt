@@ -74,6 +74,40 @@ class ProtonStandaloneTest {
         assertTrue(disabled.text.contains("S1 = 15"))
     }
 
+    @Test fun generatedCpsIsOptInAndBounded() {
+        assertEquals(source.awg["i2"], ProtonStandalone.fields(source, manual)["i2"])
+        val override = manual.copy(nfCpsOverride = true, nfCpsSizes = listOf(32, 64))
+        val fields = ProtonStandalone.fields(source, override)
+        assertEquals("<r 32>", fields["i2"])
+        assertEquals("<r 64>", fields["i3"])
+        assertFalse(fields.containsKey("i4"))
+        assertFalse(fields.containsKey("i5"))
+        assertFalse(fields.containsKey("i1"))
+        assertNotEquals(ProtonStandalone.scope(source, manual), ProtonStandalone.scope(source, override))
+        for (invalid in listOf(emptyList(), listOf(0), listOf(513), List(5) { 32 })) {
+            assertThrows(IllegalArgumentException::class.java) {
+                ProtonStandalone.fields(source, override.copy(nfCpsSizes = invalid))
+            }
+        }
+    }
+
+    @Test fun generatedCpsProbeAndExportAgreeInEveryAutomaticMode() = runBlocking {
+        for (mode in Mode.entries) {
+            val options = auto.copy(nfMode = mode, nfCpsOverride = true,
+                nfCpsSizes = listOf(32, 64, 96, 128), awg3 = true, ranges = mapOf("RekeyTimeout" to "6-9"))
+            val seen = mutableListOf<String>()
+            val winner = ProtonStandalone.select(source, options, null, { _, _ -> }, {}) { raw ->
+                seen += raw
+                val a = JSONObject(raw).getJSONArray("endpoints").getJSONObject(0).getJSONObject("amnezia")
+                for ((index, size) in options.nfCpsSizes.withIndex()) assertEquals("<r $size>", a.getString("i${index + 2}"))
+                assertFalse(a.has("i1"))
+                assertEquals("6-9", a.getString("rekey_timeout"))
+                20
+            }
+            assertTrue(ProtonAwgPreparation.standaloneProton(winner.prepared) in seen)
+        }
+    }
+
     @Test fun refusesLossyImportAndUnverifiedAutomaticExport() {
         for (line in listOf("IP=dns\nIB=chrome\nID=example.org", "IP=quic\nID=invalid name",
             "I1=<r 2>", "DisableCookies=on", "UnknownField=true", "IP=dns\nIP=stun")) {

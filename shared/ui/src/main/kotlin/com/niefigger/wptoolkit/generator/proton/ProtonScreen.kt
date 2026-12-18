@@ -162,8 +162,28 @@ internal fun ProtonScreen(
                 if (s.nfMode != null || s.nfProfile != ProtonNativeAwg.Profile.STUN)
                     GeneratorField(awgText("Domain (blank = source or apteka.ru)", "Домен (пусто = из файла или apteka.ru)"),
                         s.nfDomain, !busy) { change(s.copy(nfDomain = it)) }
-                Text(awgText("Keeps the Proton server, port and I2–I5. Explicit I1 is incompatible.",
-                    "Сервер Proton, порт и I2–I5 сохраняются. Явный I1 несовместим."))
+                Text(awgText("Keeps the Proton server and port. Explicit I1 is incompatible.",
+                    "Сервер и порт Proton сохраняются. Явный I1 несовместим."))
+                GeneratorToggle(awgText("Generate extra CPS I2–I5", "Генерировать дополнительные CPS I2–I5"),
+                    s.nfCpsOverride, !busy) { change(s.copy(nfCpsOverride = it)) }
+                if (s.nfCpsOverride) {
+                    Text(awgText("Replaces imported I2–I5 for this conversion. Experimental; not a verified masking strategy.",
+                        "Заменяет импортированные I2–I5 при этой конвертации. Экспериментальная функция."))
+                    GeneratorChoice(awgText("Packet count", "Число пакетов"), (1..4).toList(),
+                        s.nfCpsSizes.size, !busy, { count ->
+                            change(s.copy(nfCpsSizes = List(count) { s.nfCpsSizes.getOrElse(it) { 32 } }))
+                        }, Icons.Filled.Description) { it.toString() }
+                    s.nfCpsSizes.forEachIndexed { index, size ->
+                        GeneratorNumberField(awgText("I${index + 2} size (bytes)", "Размер I${index + 2} (байты)"),
+                            size, !busy) { value ->
+                            change(s.copy(nfCpsSizes = s.nfCpsSizes.toMutableList().apply { set(index, value) }))
+                        }
+                    }
+                    Text(awgText("Allowed size: 1–512 bytes.", "Допустимый размер: 1–512 байт."))
+                    TextButton(onClick = { change(presets.randomCps(s)) }, enabled = !busy) {
+                        Text(awgText("Randomize sizes", "Случайные размеры"))
+                    }
+                } else Text(awgText("I2–I5 are preserved from the source.", "I2–I5 сохраняются из исходного файла."))
                 GeneratorToggle(awgText("Override junk packets", "Настроить мусорные пакеты"),
                     s.nfJunkOverride, !busy) { change(s.copy(nfJunkOverride = it)) }
                 if (s.nfJunkOverride) {

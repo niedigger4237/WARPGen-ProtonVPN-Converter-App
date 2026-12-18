@@ -26,6 +26,15 @@ internal object ProtonStandalone {
         "RejectAfterTime" to "reject_after_time", "KeepaliveTimeout" to "keepalive_timeout",
         "MaxHandshakeAttempts" to "max_handshake_attempts")
 
+    // Conservative application bound for generated extra CPS; imported signatures
+    // retain their existing validation and are never rewritten by default.
+    const val CPS_SIZE_LIMIT = 512
+
+    fun generatedCps(sizes: List<Int>): Map<String, String> {
+        require(sizes.size in 1..4 && sizes.all { it in 1..CPS_SIZE_LIMIT }) { "Invalid extra CPS sizes" }
+        return sizes.mapIndexed { index, size -> "i${index + 2}" to "<r $size>" }.toMap()
+    }
+
     fun fields(source: ProtonParser.Config, o: Conf.Options): Map<String, String> {
         val a = source.awg
         require("i1" !in a) { "Native AWG conflicts with explicit I1" }
@@ -54,7 +63,8 @@ internal object ProtonStandalone {
         WarpConfigValidation.ranges(ranges).forEach { (label, value) ->
             values[label.lowercase(Locale.ROOT)] = value
         }
-        for (n in 2..5) {
+        if (o.nfCpsOverride) values.putAll(generatedCps(o.nfCpsSizes))
+        else for (n in 2..5) {
             val key = "i$n"
             val value = a[key].orEmpty()
             if (value.isNotEmpty()) values[key] = ProtonAwgValidation.signature(value, key)

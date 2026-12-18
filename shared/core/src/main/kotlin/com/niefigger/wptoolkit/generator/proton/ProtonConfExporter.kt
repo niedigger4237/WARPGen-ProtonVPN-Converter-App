@@ -31,7 +31,9 @@ internal object ProtonConfExporter {
         val nfProfile: ProtonNativeAwg.Profile? = null,
         val nfDomain: String = "",
         val nfMode: ProtonAwgSelection.Mode? = null,
-        val nfJunkOverride: Boolean = false
+        val nfJunkOverride: Boolean = false,
+        val nfCpsOverride: Boolean = false,
+        val nfCpsSizes: List<Int> = listOf(32)
     )
     data class Output(val fileName: String, val text: String) {
         override fun toString() = "Output(redacted)"

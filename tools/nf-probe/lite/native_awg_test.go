@@ -36,13 +36,13 @@ func TestLiteNativeProfiles(t *testing.T) {
 }
 
 func TestLiteStandaloneJunkAndRanges(t *testing.T) {
-	raw := strings.Replace(fixture, `"tag":"proxy"`, `"tag":"proxy","amnezia":{"ip":"quic","id":"example.org","jc":4,"jmin":10,"jmax":20,"rekey_timeout":"6-9","max_handshake_attempts":"18"}`, 1)
+	raw := strings.Replace(fixture, `"tag":"proxy"`, `"tag":"proxy","amnezia":{"ip":"quic","id":"example.org","jc":4,"jmin":10,"jmax":20,"i2":"<r 32>","i5":"<r 128>","rekey_timeout":"6-9","max_handshake_attempts":"18"}`, 1)
 	parsed, err := parseProbe([]byte(raw))
 	if err != nil {
 		t.Fatal(err)
 	}
 	a := parsed.inner.options(nil, nil).Amnezia
-	if a == nil || a.JC != 4 || a.JMin != 10 || a.JMax != 20 || a.RekeyTimeout == nil || a.MaxHandshakeAttempts == nil {
+	if a == nil || a.JC != 4 || a.JMin != 10 || a.JMax != 20 || a.I2 != "<r 32>" || a.I5 != "<r 128>" || a.I1 != "" || a.RekeyTimeout == nil || a.MaxHandshakeAttempts == nil {
 		t.Fatal("standalone AWG options lost")
 	}
 }
