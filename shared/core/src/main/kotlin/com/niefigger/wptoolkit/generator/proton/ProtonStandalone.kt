@@ -77,20 +77,56 @@ internal object ProtonStandalone {
             .digest(context.joinToString("\u0000").toByteArray()).joinToString("") { "%02x".format(it) }
     }
 
-    suspend fun select(source: ProtonParser.Config, options: Conf.Options, preferred: Profile?,
+    const val ATTEMPT_LIMIT = 20
+    data class Candidate(val profile: Profile, val domain: String?) {
+        override fun toString() = profile.name
+    }
+    data class Attempt(val candidate: Candidate, val round: Int) {
+        val tier: Int get() = round * 2 + if (candidate.profile.protocol == "quic") 0 else 1
+    }
+
+    private val profiles = listOf(Profile.CHROME, Profile.FIREFOX, Profile.QUIC, Profile.DNS, Profile.STUN, Profile.SIP)
+
+    /** Keep the original six as the first round. Further rounds use the existing
+     * catalog only when the user/source did not select a domain; otherwise
+     * retry the same declarative profiles on fresh probe instances. */
+    fun attempts(source: ProtonParser.Config, options: Conf.Options, domains: List<String>): List<Attempt> {
+        val locked = options.nfDomain.trim().ifEmpty { source.awg["id"].orEmpty() }
+        val base = locked.ifEmpty { "apteka.ru" }
+        val alternatives = if (locked.isNotEmpty()) emptyList() else domains.asSequence()
+            .map { it.removeSuffix(".").lowercase(Locale.ROOT) }
+            .filter(ProtonNativeAwg::validDomain).filter { !it.equals(base, ignoreCase = true) }
+            .distinct().take(3).toList()
+        fun round(domain: String, index: Int, includeStun: Boolean) =
+            profiles.filter { includeStun || it != Profile.STUN }.map { profile ->
+                Attempt(Candidate(profile, domain.takeUnless { profile == Profile.STUN }), index)
+            }
+        val result = round(base, 0, true).toMutableList()
+        for ((index, domain) in alternatives.withIndex()) {
+            result += round(domain, index + 1, false)
+        }
+        var index = alternatives.size + 1
+        while (result.size < ATTEMPT_LIMIT) result += round(base, index++, true)
+        return result.take(ATTEMPT_LIMIT)
+    }
+
+    suspend fun select(source: ProtonParser.Config, options: Conf.Options, preferred: Candidate?,
                        onAttempt: (Int, Int) -> Unit, report: (ProtonDiagnostics.Entry) -> Unit,
-                       probe: suspend (String) -> Int):
-        ProtonAwgSelection.StandaloneSelected<Profile, Conf.Output> {
+                       domains: List<String> = emptyList(), probe: suspend (String) -> Int):
+        ProtonAwgSelection.StandaloneSelected<Attempt, Conf.Output> {
         require(options.format == Conf.Format.NF_AWG)
-        val profiles = listOf(Profile.CHROME, Profile.FIREFOX, Profile.QUIC, Profile.DNS, Profile.STUN, Profile.SIP)
-        val ordered = listOfNotNull(preferred) + profiles.filter { it != preferred }
-        return ProtonAwgSelection.rankStandalone(ordered, requireNotNull(options.nfMode), preferred,
+        val candidates = attempts(source, options, domains)
+        val cached = candidates.firstOrNull { it.candidate == preferred }
+        val ordered = listOfNotNull(cached) + candidates.filter { it != cached }
+        return ProtonAwgSelection.rankStandalone(ordered, requireNotNull(options.nfMode), cached,
             stage = ProtonWarpProbe.Stage.PROTON,
-            tier = { if (it.protocol == "quic") 0 else 1 },
-            diagnostic = { profile -> ProtonAwgSelection.diagnosticCandidates.indexOfFirst { it.nativeProfile == profile } },
+            tier = { it.tier },
+            diagnostic = { attempt -> ProtonAwgSelection.diagnosticCandidates.indexOfFirst { it.nativeProfile == attempt.candidate.profile } },
             onAttempt = onAttempt, report = report,
-            prepare = { profile -> withContext(Dispatchers.Default) {
-                Conf.export(source, options.copy(nfProfile = profile, nfMode = null))
+            prepare = { attempt -> withContext(Dispatchers.Default) {
+                val candidate = attempt.candidate
+                Conf.export(source, options.copy(nfProfile = candidate.profile,
+                    nfDomain = candidate.domain.orEmpty(), nfMode = null))
             } },
             verify = { output ->
                 val config = withContext(Dispatchers.Default) { ProtonAwgPreparation.standaloneProton(output) }

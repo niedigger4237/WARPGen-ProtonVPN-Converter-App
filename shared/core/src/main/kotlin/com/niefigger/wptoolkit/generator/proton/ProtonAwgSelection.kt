@@ -184,7 +184,8 @@ internal object ProtonAwgSelection {
         onAttempt: (Int, Int) -> Unit, report: (ProtonDiagnostics.Entry) -> Unit,
         prepare: suspend (C) -> T, verify: suspend (T) -> Int
     ): StandaloneSelected<C, T> {
-        require(ordered.size in 1..TOTAL_LIMIT && ordered.distinct().size == ordered.size)
+        val limit = if (stage == ProtonWarpProbe.Stage.PROTON) ProtonStandalone.ATTEMPT_LIMIT else TOTAL_LIMIT
+        require(ordered.size in 1..limit && ordered.distinct().size == ordered.size)
         var best: StandaloneSelected<C, T>? = null
         var attempted = 0
         var successful = 0

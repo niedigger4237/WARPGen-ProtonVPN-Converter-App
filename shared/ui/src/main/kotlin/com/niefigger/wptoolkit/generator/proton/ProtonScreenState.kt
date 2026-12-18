@@ -53,7 +53,7 @@ internal class ProtonScreenState(
         private set
     val canUseAwg: Boolean get() = awgSession != null
     val canVerifyChain: Boolean get() = chainProbe != null
-    private val standaloneHints = StrategyCache<AwgScope, ProtonNativeAwg.Profile>({ System.nanoTime() / 1_000_000 })
+    private val standaloneHints = StrategyCache<AwgScope, ProtonStandalone.Candidate>({ System.nanoTime() / 1_000_000 })
     var standaloneVerification by mutableStateOf<String?>(null)
         private set
     private val hints = ProtonAwgNetworkCache<AwgScope>({ System.nanoTime() / 1_000_000 })
@@ -403,7 +403,7 @@ internal class ProtonScreenState(
             try {
                 var measured: ProtonMasqueChain.ProbeResult? = null
                 var selected: ProtonAwgSelection.Candidate? = null
-                var verified: ProtonAwgSelection.StandaloneSelected<ProtonNativeAwg.Profile, ProtonConfExporter.Output>? = null
+                var verified: ProtonAwgSelection.StandaloneSelected<ProtonStandalone.Attempt, ProtonConfExporter.Output>? = null
                 val converted = if (standalone && snapshot.nfMode != null) {
                     require(input.size == 1 && chainProbe != null)
                     val source = withContext(Dispatchers.Default) {
@@ -417,7 +417,8 @@ internal class ProtonScreenState(
                         if (remember) standaloneHints.get(key) else null,
                         onAttempt = { index, total ->
                             if (id == operationId && revision == expected) awgAttempt = index to total
-                        }, report = report, probe = chainProbe)
+                        }, report = report, domains = withContext(Dispatchers.Default) { awgSession?.standaloneDomains().orEmpty() },
+                        probe = chainProbe)
                     if (key != null && key != networkScope(network, context)) throw ProtonDiagnostics.NetworkChanged()
                     verified = winner
                     ProtonStructuredExporter.Batch(listOf(winner.prepared), emptyList())
@@ -472,12 +473,12 @@ internal class ProtonScreenState(
                 if (id == operationId && revision == expected) {
                     publish(expected, converted)
                     verified?.let { winner ->
-                        if (remember) standaloneHints.remember(key, winner.candidate)
-                        standaloneVerification = "${winner.candidate.name} · ${winner.latencyMs} ms"
+                        if (remember) standaloneHints.remember(key, winner.candidate.candidate)
+                        standaloneVerification = "${winner.candidate.candidate.profile.name} · ${winner.latencyMs} ms"
                         report(ProtonDiagnostics.Entry(ProtonDiagnostics.Event.SELECTED,
                             ms = winner.latencyMs, cached = winner.reused,
                             candidate = ProtonAwgSelection.diagnosticCandidates.indexOfFirst {
-                                it.nativeProfile == winner.candidate
+                                it.nativeProfile == winner.candidate.candidate.profile
                             }))
                     }
                     probeResult = measured

@@ -5,6 +5,10 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ProtonDiagnosticsTest {
+    @Test fun diagnosticsAcceptTwentyAttempts() {
+        assertTrue(ProtonDiagnostics.Entry(ProtonDiagnostics.Event.ATTEMPT, attempt = 20, total = 20)
+            .line().contains("attempt=20/20"))
+    }
     @Test fun neverCopiesNativeMessages() {
         assertEquals(ProtonDiagnostics.Code.NATIVE_FAILURE, ProtonDiagnostics.nativeCode("private key=secret"))
         assertEquals(ProtonDiagnostics.Code.UNKNOWN, ProtonDiagnostics.classify(IllegalStateException("secret")))

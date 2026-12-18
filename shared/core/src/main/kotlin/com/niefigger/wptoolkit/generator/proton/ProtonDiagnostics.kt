@@ -28,7 +28,7 @@ internal object ProtonDiagnostics {
                      val elapsedMs: Long? = null) {
         fun line(): String = buildString {
             append(event.name)
-            if (attempt != null && total != null && attempt in 1..total && total <= 16)
+            if (attempt != null && total != null && attempt in 1..total && total <= ProtonStandalone.ATTEMPT_LIMIT)
                 append(" attempt=").append(attempt).append("/").append(total)
             cached?.let { append(" cached=").append(it) }
             elapsedMs?.let { append(" elapsed_ms=").append(it.coerceAtLeast(0)) }

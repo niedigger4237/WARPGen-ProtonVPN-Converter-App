@@ -155,8 +155,8 @@ internal fun ProtonScreen(
                             else -> it.name
                         } })
                 } else {
-                    Text(awgText("Select one file with a numeric peer, DNS and a default route. Only I1 changes.",
-                        "Выберите один файл с IP-адресом сервера, DNS и маршрутом по умолчанию. Меняется только I1."))
+                    Text(awgText("Select one file with a numeric peer, DNS and a default route. Up to 20 attempts. Blank domain may use the bundled catalog; explicit or imported domain is kept.",
+                        "Выберите один файл с IP-адресом сервера, DNS и маршрутом по умолчанию. До 20 попыток. Если домен не задан, используется каталог; заданный или импортированный домен сохраняется."))
                     state.awgAttempt?.let { (i, n) -> Text(awgText("Testing $i of $n", "Проверка $i из $n")) }
                 }
                 if (s.nfMode != null || s.nfProfile != ProtonNativeAwg.Profile.STUN)

@@ -23,6 +23,8 @@ internal object ProtonAwgPreparation {
         private val mutex = Mutex()
         private var account: WarpRegistration.Account? = null
 
+        fun standaloneDomains() = generator.presets.nativeAwgDomains()
+
         fun candidates(preferred: ProtonAwgSelection.Candidate?) =
             ProtonAwgSelection.pooledCandidates(generator.presets.nativeAwgDomains(), preferred)
 

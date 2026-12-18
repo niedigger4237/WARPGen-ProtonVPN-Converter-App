@@ -100,10 +100,59 @@ class ProtonStandaloneTest {
             assertEquals(when (mode) {
                 Mode.FIRST_VERIFIED -> 1
                 Mode.ADAPTIVE -> 3
-                Mode.LOWEST_LATENCY -> 6
+                Mode.LOWEST_LATENCY -> 20
             }, seen.size)
             assertEquals(seen.last(), ProtonAwgPreparation.standaloneProton(selected.prepared))
         }
+    }
+
+    @Test fun candidateBudgetAndDomainLock() {
+        val domains = listOf("one.example", "two.example", "three.example")
+        val diverse = ProtonStandalone.attempts(source, auto, domains)
+        assertEquals(20, diverse.size)
+        assertEquals(20, diverse.map { it.candidate }.distinct().size)
+        assertEquals(Profile.entries.toSet(), diverse.take(6).map { it.candidate.profile }.toSet())
+        val fixed = ProtonStandalone.attempts(source, auto.copy(nfDomain = "fixed.example"), domains)
+        assertEquals(20, fixed.size)
+        assertEquals(20, fixed.distinct().size)
+        assertEquals(setOf("fixed.example"), fixed.mapNotNull { it.candidate.domain }.toSet())
+        val imported = source.copy(awg = source.awg + mapOf("ip" to "dns", "id" to "saved.example"))
+        assertEquals(setOf("saved.example"), ProtonStandalone.attempts(imported, auto, domains)
+            .mapNotNull { it.candidate.domain }.toSet())
+    }
+
+    @Test fun firstVerifiedCanReachTwentiethAttemptAndReuseExactCandidate() = runBlocking {
+        val domains = listOf("one.example", "two.example", "three.example")
+        val progress = mutableListOf<Pair<Int, Int>>()
+        var calls = 0
+        val selected = ProtonStandalone.select(source, auto, null, { i, n -> progress += i to n }, {}, domains) {
+            if (++calls < 20) throw java.net.SocketTimeoutException()
+            12
+        }
+        assertEquals(20, calls)
+        assertEquals(20 to 20, progress.last())
+        var again = 0
+        val reused = ProtonStandalone.select(source, auto, selected.candidate.candidate, { _, _ -> }, {}, domains) {
+            again++
+            10
+        }
+        assertEquals(1, again)
+        assertTrue(reused.reused)
+        assertEquals(selected.prepared, reused.prepared)
+    }
+
+    @Test fun adaptiveFallsThroughFailedFirstRound() = runBlocking {
+        val progress = mutableListOf<Int>()
+        var calls = 0
+        val selected = ProtonStandalone.select(source, auto.copy(nfMode = Mode.ADAPTIVE), null,
+            { i, _ -> progress += i }, {}, listOf("one.example", "two.example", "three.example")) {
+            if (++calls <= 6) throw java.net.SocketTimeoutException()
+            50 - calls
+        }
+        assertEquals(9, calls)
+        assertEquals((1..9).toList(), progress)
+        assertEquals(1, selected.candidate.round)
+        assertEquals("one.example", selected.candidate.candidate.domain)
     }
 
     private suspend fun CoroutineScope.runOnce(state: ProtonScreenState) {
@@ -138,7 +187,7 @@ class ProtonStandaloneTest {
         assertEquals(listOf("chrome","firefox","firefox","chrome","chrome","chrome"), profiles)
         val log = state.diagnosticsText()
         assertTrue(log.contains("code=NETWORK_CHANGED"))
-        assertTrue(log.contains("REJECTED attempt=1/6") && log.contains("code=TIMEOUT"))
+        assertTrue(log.contains("REJECTED attempt=1/20") && log.contains("code=TIMEOUT"))
         for (v in listOf(key(1), key(2), key(3), source.host, input.name, "apteka.ru")) assertFalse(log.contains(v))
     }
 
@@ -167,7 +216,7 @@ class ProtonStandaloneTest {
         assertTrue(state.diagnosticsText().contains("cached=true"))
         state.clearDiagnostics()
         runOnce(state)
-        assertEquals(13, calls)
+        assertEquals(41, calls)
         assertFalse(state.diagnosticsText().contains("cached=true"))
         assertFalse(state.diagnosticsText().contains("sensitive-message"))
         assertNull(state.result)
