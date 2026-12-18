@@ -13,6 +13,7 @@
         android:theme="@style/Theme.WPToolkit">
         <activity
             android:name=".ConverterActivity"
+            android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout"
             android:exported="true">
             <intent-filter>

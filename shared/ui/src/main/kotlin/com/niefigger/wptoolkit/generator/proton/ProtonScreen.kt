@@ -434,7 +434,9 @@ private fun ProtonResults(
 @Composable private fun ProtonTextDialog(title: String, label: String, multiline: Boolean, dismiss: () -> Unit, submit: (String) -> Unit) {
     var value by remember { mutableStateOf("") }
     AlertDialog(onDismissRequest = dismiss, title = { Text(title) }, text = {
-        OutlinedTextField(value, { value = it }, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = !multiline, minLines = if (multiline) 5 else 1, maxLines = if (multiline) 10 else 1)
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            OutlinedTextField(value, { value = it }, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = !multiline, minLines = 1, maxLines = if (multiline) 6 else 1)
+        }
     }, confirmButton = { TextButton(onClick = { submit(value.trim()) }, enabled = value.isNotBlank()) { Text(awgText("Confirm", "Подтвердить")) } },
         dismissButton = { TextButton(onClick = dismiss) { Text(awgText("Cancel", "Отмена")) } })
 }

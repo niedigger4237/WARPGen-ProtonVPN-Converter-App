@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.documentfile.provider.DocumentFile
@@ -318,6 +319,7 @@ class ConverterActivity : ComponentActivity() {
                             }
                         }
                     ) {
+                        val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
                         Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
                             ToolkitTopBar(page, { navigationScope.launch { drawer.open() } },
                                 section = section, onSettingsBack = { sectionName = SettingsSection.HOME.name })
@@ -330,7 +332,7 @@ class ConverterActivity : ComponentActivity() {
                                                     WarpScreen(warp, ::copy, { saveOutputs(listOf(it.fileName to it.text)) }, ::share,
                                                         externalEditActions = true, onOpenLogs = { navigate(ToolkitPage.LOGS) })
                                                 }
-                                                if (warpState.canShowEditActions) WarpEditActionBar(warp, warpState)
+                                                if (!keyboardVisible && warpState.canShowEditActions) WarpEditActionBar(warp, warpState)
                                             }
                                             ToolkitPage.PROTON -> Column(Modifier.fillMaxSize()) {
                                                 Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -340,7 +342,7 @@ class ConverterActivity : ComponentActivity() {
                                                         onImport = ::share, externalEditActions = true,
                                                         scope = protonScope, onOpenLogs = { navigate(ToolkitPage.LOGS) })
                                                 }
-                                                if (proton.isEditing) {
+                                                if (!keyboardVisible && proton.isEditing) {
                                                     Surface(Modifier.fillMaxWidth(), tonalElevation = 3.dp) {
                                                         Column {
                                                             HorizontalDivider()
