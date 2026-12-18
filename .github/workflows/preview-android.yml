@@ -1,6 +1,8 @@
 name: Preview Android
 
 on:
+  push:
+    branches: [feature/proton-udp-byedpi]
   workflow_dispatch:
     inputs:
       diagnostic_probe:
