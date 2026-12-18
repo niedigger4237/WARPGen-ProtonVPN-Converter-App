@@ -323,4 +323,29 @@ class ProtonAwgSelectionTest {
         assertFalse(ProtonAwgSelection.isSupportedCandidate(old.copy(nativeDomain = "bad domain")))
     }
 
+
+    @Test fun fatalProbeErrorsStopBothSelectionLoops() = runBlocking {
+        for (code in listOf(ProtonDiagnostics.Code.CORE_CREATE, ProtonDiagnostics.Code.CORE_START,
+            ProtonDiagnostics.Code.NATIVE_FAILURE, ProtonDiagnostics.Code.PROCESS_FAILURE,
+            ProtonDiagnostics.Code.INVALID_INPUT, ProtonDiagnostics.Code.INVALID_CONFIG,
+            ProtonDiagnostics.Code.NETWORK_CHANGED, ProtonDiagnostics.Code.CANCELLED)) {
+            val choices = ProtonAwgSelection.candidates.take(2)
+            var attempts = 0
+            val chain = runCatching {
+                ProtonAwgSelection.select(choices,
+                    prepare = { attempts++; ProtonMasqueChain.Prepared("outer", "chain") },
+                    verify = { throw ProtonWarpProbe.Failure(ProtonWarpProbe.Stage.WARP, code) })
+            }
+            assertEquals(code, (chain.exceptionOrNull() as ProtonWarpProbe.Failure).code)
+            assertEquals(1, attempts)
+            attempts = 0
+            val standalone = runCatching {
+                ProtonAwgSelection.selectStandalone(choices, ProtonAwgSelection.Mode.LOWEST_LATENCY,
+                    null, { _, _ -> }, {}, prepare = { attempts++; it },
+                    verify = { throw ProtonWarpProbe.Failure(ProtonWarpProbe.Stage.WARP, code) })
+            }
+            assertEquals(code, (standalone.exceptionOrNull() as ProtonWarpProbe.Failure).code)
+            assertEquals(1, attempts)
+        }
+    }
 }
