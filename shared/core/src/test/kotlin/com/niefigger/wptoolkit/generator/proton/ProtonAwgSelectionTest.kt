@@ -6,6 +6,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ProtonAwgSelectionTest {
+    @Test fun onlyMatchingVerificationFailuresCanAdvanceStandaloneSelection() {
+        for (duringPreparation in listOf(false, true)) {
+            var attempts = 0
+            assertThrows(ProtonWarpProbe.Failure::class.java) {
+                runBlocking {
+                    ProtonAwgSelection.selectStandalone(ProtonAwgSelection.candidates,
+                        ProtonAwgSelection.Mode.FIRST_VERIFIED, null, { _, _ -> attempts++ }, {},
+                        prepare = {
+                            if (duringPreparation) throw ProtonWarpProbe.Failure(ProtonWarpProbe.Stage.WARP)
+                            it
+                        },
+                        verify = { throw ProtonWarpProbe.Failure(ProtonWarpProbe.Stage.PROTON) })
+                }
+            }
+            assertEquals(1, attempts)
+        }
+    }
+
     @Test fun firstFullyVerifiedCandidateWins() = runBlocking {
         val attempts = mutableListOf<ProtonAwgSelection.Candidate>()
         val selected = ProtonAwgSelection.select(

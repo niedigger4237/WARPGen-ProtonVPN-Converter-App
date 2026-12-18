@@ -4,7 +4,7 @@ import com.niefigger.wptoolkit.generator.warp.WarpConfigValidation
 import com.niefigger.wptoolkit.generator.common.AwgJunkValidation
 
 internal object ProtonConfExporter {
-    enum class Format { AWG, WIRESOCK, CLASH, XRAY }
+    enum class Format { AWG, WIRESOCK, CLASH, XRAY, NF_AWG }
     enum class Junk { LIGHT, HEAVY, CUSTOM }
     data class Options(
         val format: Format = Format.AWG,
@@ -27,7 +27,10 @@ internal object ProtonConfExporter {
         val awg31: Boolean = false,
         val ranges: Map<String, String> = emptyMap(),
         val excludeLan: Boolean = false,
-        val paddingHeaders: Map<String, String> = emptyMap()
+        val paddingHeaders: Map<String, String> = emptyMap(),
+        val nfProfile: ProtonNativeAwg.Profile? = null,
+        val nfDomain: String = "",
+        val nfMode: ProtonAwgSelection.Mode? = null
     )
     data class Output(val fileName: String, val text: String) {
         override fun toString() = "Output(redacted)"
@@ -124,8 +127,10 @@ internal object ProtonConfExporter {
     internal fun exportWithRoutes(p: ProtonParser.Config, o: Options, index: Int,
                                   resolveRoutes: (List<String>, List<String>) -> List<String>): Output {
         validate(o)
-        require(o.format == Format.AWG || o.format == Format.WIRESOCK)
-        val a = awg(p, o)
+        val native = o.format == Format.NF_AWG
+        require(!native || o.nfMode == null) { "Automatic selection requires Probe Lite" }
+        require(native || o.format == Format.AWG || o.format == Format.WIRESOCK)
+        val a = if (native) ProtonStandalone.fields(p, o) else awg(p, o)
         val lines = mutableListOf("# ${single(p.name)}", "[Interface]",
             "PrivateKey = ${single(p.privateKey)}",
             "Address = ${p.addresses.joinToString(", ", transform = ::single)}")
@@ -135,25 +140,29 @@ internal object ProtonConfExporter {
             listOf("Jc", "Jmin", "Jmax", "S1", "S2", "S3", "S4", "H1", "H2", "H3", "H4")).forEach { (key, label) ->
             a[key]?.let { lines += "$label = $it" }
         }
-        if (o.format == Format.AWG) {
+        if (native) {
+            for (key in listOf("ip", "id", "ib", "i2", "i3", "i4", "i5")) {
+                a[key]?.let { lines += "${key.uppercase(java.util.Locale.ROOT)} = ${single(it)}" }
+            }
+        } else if (o.format == Format.AWG) {
             signatures(p, o).forEachIndexed { n, value ->
                 if (value.isNotBlank()) lines += "I${n + 1} = $value"
             }
         } else {
             lines += listOf("Id = ${single(o.wsDomain)}", "Ip = ${single(o.wsIp)}", "Ib = ${single(o.wsBrowser)}")
         }
-        if (o.awg3) WarpConfigValidation.ranges(o.ranges).forEach { (key, value) ->
+        if (!native && o.awg3) WarpConfigValidation.ranges(o.ranges).forEach { (key, value) ->
             lines += "$key = $value"
         }
-        if (o.awg31) lines += "DisableCookies = on"
+        if (!native && o.awg31) lines += "DisableCookies = on"
         lines += listOf("", "[Peer]", "PublicKey = ${single(p.publicKey)}")
         p.presharedKey?.let { lines += "PresharedKey = ${single(it)}" }
-        val allowed = if (o.excludeLan) resolveRoutes(p.allowedIps, p.dns) else p.allowedIps
+        val allowed = if (!native && o.excludeLan) resolveRoutes(p.allowedIps, p.dns) else p.allowedIps
         require(allowed.isNotEmpty()) { "No AllowedIPs remain after excluding LAN" }
         lines += "AllowedIPs = ${allowed.joinToString(", ", transform = ::single)}"
-        lines += "Endpoint = ${endpoint(p, o)}"
+        lines += "Endpoint = ${endpoint(p, if (native) o.copy(port = null) else o)}"
         keepalive(p, o)?.let { lines += "PersistentKeepalive = $it" }
-        return Output(fileName(p, index, "conf"), lines.joinToString("\n", postfix = "\n"))
+        return Output(fileName(p, index, if (native) "nf-awg.conf" else "conf"), lines.joinToString("\n", postfix = "\n"))
     }
 
     internal fun fileName(p: ProtonParser.Config, index: Int, ext: String): String {

@@ -211,6 +211,11 @@ internal object PackageSelfTest {
             when (format) {
                 ProtonConfExporter.Format.AWG, ProtonConfExporter.Format.WIRESOCK ->
                     check(output.text.contains("[Interface]") && output.text.contains("[Peer]"))
+                ProtonConfExporter.Format.NF_AWG -> {
+                    val parsed = ProtonParser.parse(source.copy(text = output.text), nativeAwg = true)
+                    check(parsed.awg["ip"] == "quic" && "i1" !in parsed.awg)
+                    check(parsed.host == "192.0.2.1" && parsed.port == 51820)
+                }
                 ProtonConfExporter.Format.CLASH -> check(output.text.contains("proxies:"))
                 ProtonConfExporter.Format.XRAY -> check(JSONObject(output.text).has("outbounds"))
             }

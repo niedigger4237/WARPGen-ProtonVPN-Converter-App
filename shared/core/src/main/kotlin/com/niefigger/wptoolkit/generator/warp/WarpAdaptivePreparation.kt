@@ -39,12 +39,13 @@ internal object WarpAdaptivePreparation {
         mode: ProtonAwgSelection.Mode,
         preferred: ProtonAwgSelection.Candidate? = null,
         onAttempt: (Int, Int) -> Unit = { _, _ -> },
+        report: (ProtonDiagnostics.Entry) -> Unit = {},
         probe: suspend (String) -> Int
-    ): ProtonAwgSelection.StandaloneSelected<WarpGenerator.Rendered> {
+    ): ProtonAwgSelection.StandaloneSelected<ProtonAwgSelection.Candidate, WarpGenerator.Rendered> {
         validate(settings)
         generator.validate(settings)
         val candidates = ProtonAwgSelection.pooledCandidates(generator.presets.nativeAwgDomains(), preferred)
-        return ProtonAwgSelection.selectStandalone(candidates, mode, preferred, onAttempt,
+        return ProtonAwgSelection.selectStandalone(candidates, mode, preferred, onAttempt, report,
             prepare = { candidate ->
                 withContext(Dispatchers.Default) {
                     generator.renderForEdit(account, seed, settings.copy(

@@ -2,7 +2,7 @@ package com.niefigger.wptoolkit.generator.proton
 
 import org.json.JSONObject
 
-/** Declarative NF Core I1 settings for the managed WARP outer endpoint only. */
+/** Declarative NF Core I1 settings for WARP and standalone Proton. */
 internal object ProtonNativeAwg {
     enum class Profile(val protocol: String, val browser: String = "") {
         QUIC("quic"), CHROME("quic", "chrome"), FIREFOX("quic", "firefox"),

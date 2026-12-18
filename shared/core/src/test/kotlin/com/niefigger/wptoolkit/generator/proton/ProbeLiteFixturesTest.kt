@@ -23,6 +23,14 @@ class ProbeLiteFixturesTest {
                 listOf("10.2.0.2/32"), listOf("10.2.0.1"), listOf("0.0.0.0/0","::/0"),
                 "192.0.2.10", emptyMap(), port = 51820, mtu = 1408, keepalive = 25),
             emptyList())
+        val single = ProtonParser.Config("synthetic", key(3), key(4), key(5),
+            listOf("10.2.0.2/32"), listOf("10.2.0.1"), listOf("0.0.0.0/0"),
+            "192.0.2.10", (2..5).associate { "i$it" to "<r $it>" }, port = 1224, mtu = 1340, keepalive = 17)
+        for (profile in ProtonNativeAwg.Profile.entries) {
+            val output = ProtonConfExporter.export(single, ProtonConfExporter.Options(
+                format = ProtonConfExporter.Format.NF_AWG, nfProfile = profile, nfDomain = "example.org"))
+            File(dir, "standalone-${profile.name}.json").writeText(ProtonAwgPreparation.standaloneProton(output))
+        }
         fun emit(name: String, prepared: ProtonMasqueChain.Prepared) {
             File(dir, "$name-outer.json").writeText(ProtonWarpProbe.config(prepared.outerJson, ProtonWarpProbe.Stage.WARP))
             File(dir, "$name-chain.json").writeText(ProtonWarpProbe.config(prepared.chainJson, ProtonWarpProbe.Stage.PROTON))

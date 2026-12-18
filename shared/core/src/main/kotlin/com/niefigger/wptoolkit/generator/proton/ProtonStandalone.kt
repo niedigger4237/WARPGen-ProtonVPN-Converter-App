@@ -1,0 +1,87 @@
+package com.niefigger.wptoolkit.generator.proton
+
+import com.niefigger.wptoolkit.generator.common.AwgJunkValidation
+import com.niefigger.wptoolkit.generator.proton.ProtonConfExporter as Conf
+import com.niefigger.wptoolkit.generator.proton.ProtonNativeAwg.Profile
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+/** Standalone Proton never registers WARP or substitutes a WARP endpoint. */
+internal object ProtonStandalone {
+    fun redact(text: String) = text.lineSequence().joinToString("\n") { line ->
+        val key = line.substringBefore('=').trim()
+        if (key.equals("PrivateKey", true) || key.equals("PresharedKey", true)) "$key = <hidden>" else line
+    }
+
+    private val nativeKeys = setOf("ip", "id", "ib")
+    private val junk = listOf("jc", "jmin", "jmax")
+
+    fun fields(source: ProtonParser.Config, o: Conf.Options): Map<String, String> {
+        val a = source.awg
+        require("i1" !in a) { "Native AWG conflicts with explicit I1" }
+        require(a.keys.none { it in setOf("headerprotectionkey", "randomtrailers", "disablecookies") }) {
+            "Unsupported AWG extension"
+        }
+        val imported = a.filterKeys { it in nativeKeys }
+        ProtonNativeAwg.validate(JSONObject(imported))
+        val profile = o.nfProfile ?: Profile.entries.firstOrNull {
+            it.protocol == a["ip"] && it.browser == a["ib"].orEmpty()
+        } ?: Profile.QUIC
+        val values = ProtonAwgValidation.paddingHeaders(emptyMap(), a).toMutableMap()
+        if (junk.any { it in a }) {
+            val numbers = junk.map { requireNotNull(a[it]?.toIntOrNull()) { "Incomplete AWG junk settings" } }
+            AwgJunkValidation.validate(numbers[0], numbers[1], numbers[2])
+            junk.forEachIndexed { i, key -> values[key] = numbers[i].toString() }
+        }
+        for (n in 2..5) {
+            val key = "i$n"
+            val value = a[key].orEmpty()
+            if (value.isNotEmpty()) values[key] = ProtonAwgValidation.signature(value, key)
+        }
+        values["ip"] = profile.protocol
+        if (profile.browser.isNotEmpty()) values["ib"] = profile.browser
+        if (profile != Profile.STUN) {
+            values["id"] = o.nfDomain.trim().ifEmpty { a["id"] ?: "apteka.ru" }
+        } else if (o.nfProfile == null && a["ip"] == "stun") {
+            a["id"]?.let { values["id"] = it }
+        }
+        ProtonNativeAwg.validate(JSONObject(values))
+        return values
+    }
+
+    fun scope(source: ProtonParser.Config, o: Conf.Options): String {
+        // Only retain an opaque digest of the public peer and masking context.
+        val context = listOf(source.host, source.port, source.publicKey, o.nfDomain, source.awg["id"])
+        return java.security.MessageDigest.getInstance("SHA-256")
+            .digest(context.joinToString("\u0000").toByteArray()).joinToString("") { "%02x".format(it) }
+    }
+
+    suspend fun select(source: ProtonParser.Config, options: Conf.Options, preferred: Profile?,
+                       onAttempt: (Int, Int) -> Unit, report: (ProtonDiagnostics.Entry) -> Unit,
+                       probe: suspend (String) -> Int):
+        ProtonAwgSelection.StandaloneSelected<Profile, Conf.Output> {
+        require(options.format == Conf.Format.NF_AWG)
+        val profiles = listOf(Profile.CHROME, Profile.FIREFOX, Profile.QUIC, Profile.DNS, Profile.STUN, Profile.SIP)
+        val ordered = listOfNotNull(preferred) + profiles.filter { it != preferred }
+        return ProtonAwgSelection.rankStandalone(ordered, requireNotNull(options.nfMode), preferred,
+            stage = ProtonWarpProbe.Stage.PROTON,
+            tier = { if (it.protocol == "quic") 0 else 1 },
+            diagnostic = { profile -> ProtonAwgSelection.diagnosticCandidates.indexOfFirst { it.nativeProfile == profile } },
+            onAttempt = onAttempt, report = report,
+            prepare = { profile -> withContext(Dispatchers.Default) {
+                Conf.export(source, options.copy(nfProfile = profile, nfMode = null))
+            } },
+            verify = { output ->
+                val config = withContext(Dispatchers.Default) { ProtonAwgPreparation.standaloneProton(output) }
+                try {
+                    probe(config)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    throw ProtonWarpProbe.Failure(ProtonWarpProbe.Stage.PROTON, ProtonDiagnostics.classify(e))
+                }
+            })
+    }
+}

@@ -4,6 +4,7 @@ import com.niefigger.wptoolkit.generator.common.ToolkitPreferences
 import com.niefigger.wptoolkit.generator.proton.AwgScope
 import com.niefigger.wptoolkit.generator.proton.ProtonAwgNetworkCache
 import com.niefigger.wptoolkit.generator.proton.ProtonAwgSelection
+import com.niefigger.wptoolkit.generator.proton.ProtonDiagnostics
 import com.niefigger.wptoolkit.generator.proton.networkScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -78,10 +79,12 @@ internal class WarpViewModel(
     private enum class LogEvent {
         BEGIN, INVALID_SETTINGS, CACHE_LOAD, CACHE_HIT, CACHE_MISS, SESSION_REUSE,
         REGISTER, DIRECT_PREFLIGHT, PREFLIGHT_UNAVAILABLE, BYEDPI_ATTEMPT,
-        REGISTERED, CACHE_SAVE, RENDER, PROBE, SUCCESS, FAILED, CANCELLED, ACCOUNT_RESET
+        REGISTERED, CACHE_SAVE, RENDER, SUCCESS, FAILED, CANCELLED, ACCOUNT_RESET
     }
-    private enum class LogCode { DNS, TLS, TIMEOUT, NETWORK, PREFLIGHT, INVALID_INPUT, OTHER }
+    private enum class LogCode { DNS, TLS, TIMEOUT, NETWORK, PREFLIGHT, INVALID_INPUT, NETWORK_CHANGED, EXHAUSTED, OTHER }
     private fun classify(error: Exception): LogCode = when (error) {
+        is ProtonDiagnostics.NetworkChanged -> LogCode.NETWORK_CHANGED
+        is ProtonAwgSelection.StandaloneExhausted -> LogCode.EXHAUSTED
         is WarpApiHosts.PreflightUnavailable -> LogCode.PREFLIGHT
         is java.net.SocketTimeoutException -> LogCode.TIMEOUT
         is java.net.UnknownHostException -> LogCode.DNS
@@ -93,7 +96,7 @@ internal class WarpViewModel(
 
     // No raw error text, strategy strings, addresses, account IDs or credentials.
     private fun log(id: Long, event: LogEvent, code: LogCode? = null, attempt: Int? = null,
-                    verified: ProtonAwgSelection.StandaloneSelected<*>? = null) {
+                    verified: ProtonAwgSelection.StandaloneSelected<ProtonAwgSelection.Candidate, *>? = null) {
         if (disposed || id != revision) return
         val s = state.value
         val line = buildString {
@@ -435,10 +438,13 @@ internal class WarpViewModel(
                         onAttempt = { index, total ->
                             if (id == revision) {
                                 mutableState.update { it.copy(strategyProgress = "AWG $index/$total") }
-                                log(id, LogEvent.PROBE, attempt = index)
+                            }
+                        }, report = { entry ->
+                            if (id == revision && !disposed) mutableLogs.update {
+                                (it + "${System.currentTimeMillis()} WARP ${entry.line()}").takeLast(200)
                             }
                         }, probe = requireNotNull(probe))
-                    if (key != null) check(key == networkScope(network, snapshot.transport.name))
+                    if (key != null && key != networkScope(network, snapshot.transport.name)) throw ProtonDiagnostics.NetworkChanged()
                     currentCoroutineContext().ensureActive()
                     if (id != revision) return@launch
                     if (reuse) hints.remember(key, selected.candidate)

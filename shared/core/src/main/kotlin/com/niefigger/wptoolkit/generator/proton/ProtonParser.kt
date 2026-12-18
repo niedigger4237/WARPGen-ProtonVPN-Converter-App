@@ -39,7 +39,7 @@ internal object ProtonParser {
     private val interfaceFields = interfaceLists + setOf("privatekey", "mtu", "listenport", "table")
     private val peerFields = peerLists + setOf("publickey", "presharedkey", "endpoint", "persistentkeepalive")
 
-    fun parse(source: Source): Config {
+    fun parse(source: Source, nativeAwg: Boolean = false): Config {
         val iface = linkedMapOf<String, String>()
         val peer = linkedMapOf<String, String>()
         var section = ""
@@ -91,6 +91,14 @@ internal object ProtonParser {
             val fields = if (section == "interface") interfaceFields else peerFields
             val misplaced = if (section == "interface") peerFields else interfaceFields
             require(key !in misplaced) { "Field in wrong section at line $lineNumber" }
+            if (nativeAwg) {
+                // Fail closed for extensions that cannot be round-tripped by this dialect.
+                require(key in fields || key in awgKeys) { "Unsupported NF Core field at line $lineNumber" }
+                require(key !in awgKeys || section == "interface" && value.isNotEmpty()) {
+                    "Invalid AWG field at line $lineNumber"
+                }
+                require(key !in setOf("table", "listenport")) { "Unsupported routing option at line $lineNumber" }
+            }
             // Unknown wg-quick/extensions are never executed or copied.
             if (key !in fields && key !in awgKeys) continue
             if (key in lists && target.containsKey(key)) {

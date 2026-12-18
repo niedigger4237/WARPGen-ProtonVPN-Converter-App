@@ -155,56 +155,80 @@ internal object ProtonAwgSelection {
         return ordered to cached
     }
 
-    class StandaloneSelected<T>(val candidate: Candidate, val prepared: T, val latencyMs: Int,
-                                val attempts: Int, val successful: Int, val reused: Boolean) {
-        override fun toString() = "WarpSelected(redacted config)"
+    class StandaloneSelected<C, T>(val candidate: C, val prepared: T, val latencyMs: Int,
+                                   val attempts: Int, val successful: Int, val reused: Boolean) {
+        override fun toString() = "StandaloneSelected(redacted)"
     }
 
     class StandaloneExhausted(val attempted: Int, val failures: Int) :
-        IllegalStateException("No verified WARP configuration ($attempted attempts; failures: $failures)")
+        IllegalStateException("No verified configuration ($attempted attempts)")
 
-    /** Verification is a single WARP probe. A preparation failure is terminal;
-     * only an explicitly classified probe failure advances to another candidate. */
     suspend fun <T> selectStandalone(
         choices: List<Candidate>,
-        mode: Mode = Mode.FIRST_VERIFIED,
-        preferred: Candidate? = null,
-        onAttempt: (Int, Int) -> Unit = { _, _ -> },
+        mode: Mode,
+        preferred: Candidate?,
+        onAttempt: (Int, Int) -> Unit,
+        report: (ProtonDiagnostics.Entry) -> Unit,
         prepare: suspend (Candidate) -> T,
         verify: suspend (T) -> Int
-    ): StandaloneSelected<T> {
+    ): StandaloneSelected<Candidate, T> {
         val (ordered, cached) = orderedChoices(choices, mode, preferred)
-        var best: StandaloneSelected<T>? = null
+        return rankStandalone(ordered, mode, cached, ProtonWarpProbe.Stage.WARP, ::tier, { it.diagnosticIndex },
+            onAttempt, report, prepare, verify)
+    }
+
+    // Separate admission per product. Only the serial HTTPS selection loop is shared.
+    suspend fun <C : Any, T> rankStandalone(
+        ordered: List<C>, mode: Mode, cached: C?, stage: ProtonWarpProbe.Stage,
+        tier: (C) -> Int, diagnostic: (C) -> Int,
+        onAttempt: (Int, Int) -> Unit, report: (ProtonDiagnostics.Entry) -> Unit,
+        prepare: suspend (C) -> T, verify: suspend (T) -> Int
+    ): StandaloneSelected<C, T> {
+        require(ordered.size in 1..TOTAL_LIMIT && ordered.distinct().size == ordered.size)
+        var best: StandaloneSelected<C, T>? = null
         var attempted = 0
         var successful = 0
-        var failures = 0
         for (candidate in ordered) {
             currentCoroutineContext().ensureActive()
             if (mode == Mode.ADAPTIVE && best?.let { tier(candidate) > tier(it.candidate) } == true) break
             attempted++
-            onAttempt(attempted, choices.size)
-            val prepared = prepare(candidate)
-            currentCoroutineContext().ensureActive()
-            val latency = try {
-                verify(prepared)
-            } catch (e: ProtonWarpProbe.Failure) {
-                if (e.stage != ProtonWarpProbe.Stage.WARP) throw e
-                failures++
-                continue
+            onAttempt(attempted, ordered.size)
+            val start = System.nanoTime()
+            fun event(kind: ProtonDiagnostics.Event, code: ProtonDiagnostics.Code? = null, ms: Int? = null) {
+                report(ProtonDiagnostics.Entry(kind, code, ms, diagnostic(candidate), attempted,
+                    ordered.size, candidate == cached, (System.nanoTime() - start) / 1_000_000))
             }
-            currentCoroutineContext().ensureActive()
-            if (latency <= 0) {
-                failures++
-                continue
+            event(ProtonDiagnostics.Event.ATTEMPT)
+            try {
+                val prepared = prepare(candidate)
+                currentCoroutineContext().ensureActive()
+                val latency = try {
+                    verify(prepared)
+                } catch (e: ProtonWarpProbe.Failure) {
+                    if (e.stage != stage) throw e
+                    event(ProtonDiagnostics.Event.REJECTED, e.code)
+                    continue
+                }
+                currentCoroutineContext().ensureActive()
+                if (latency !in 1..30000) {
+                    event(ProtonDiagnostics.Event.REJECTED, ProtonDiagnostics.Code.INVALID_EXIT)
+                    continue
+                }
+                event(ProtonDiagnostics.Event.VERIFIED, ms = latency)
+                successful++
+                val entry = StandaloneSelected(candidate, prepared, latency, attempted, successful, candidate == cached)
+                if (mode == Mode.FIRST_VERIFIED || (mode == Mode.ADAPTIVE && candidate == cached)) return entry
+                if (best?.let { latency < it.latencyMs } != false) best = entry
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                event(ProtonDiagnostics.Event.CANCELLED, ProtonDiagnostics.Code.CANCELLED)
+                throw e
+            } catch (e: Exception) {
+                event(ProtonDiagnostics.Event.REJECTED, ProtonDiagnostics.classify(e))
+                throw e
             }
-            successful++
-            val entry = StandaloneSelected(candidate, prepared, latency, attempted, successful, candidate == cached)
-            if (mode == Mode.FIRST_VERIFIED || (mode == Mode.ADAPTIVE && candidate == cached)) return entry
-            if (best?.let { latency < it.latencyMs } != false) best = entry
         }
         currentCoroutineContext().ensureActive()
-        return best?.let { StandaloneSelected(it.candidate, it.prepared, it.latencyMs, attempted, successful, it.candidate == cached) }
-            ?: throw StandaloneExhausted(attempted, failures)
+        return best?.let { StandaloneSelected(it.candidate, it.prepared, it.latencyMs, attempted, successful, it.reused) }
+            ?: throw StandaloneExhausted(attempted, attempted)
     }
-
 }

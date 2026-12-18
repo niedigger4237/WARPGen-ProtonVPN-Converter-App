@@ -34,4 +34,31 @@ func TestKotlinProbeFixtures(t *testing.T) {
    })
   }
  }
+ for _, tc := range []struct{ name, protocol, browser string }{
+  {"QUIC", "quic", ""}, {"CHROME", "quic", "chrome"}, {"FIREFOX", "quic", "firefox"},
+  {"DNS", "dns", ""}, {"STUN", "stun", ""}, {"SIP", "sip", ""},
+ } {
+  t.Run("standalone/"+tc.name, func(t *testing.T) {
+   raw, err := os.ReadFile(filepath.Join(dir, "standalone-"+tc.name+".json"))
+   if err != nil { t.Fatal("standalone fixture missing") }
+   defer clear(raw)
+   p, err := parseProbe(raw)
+   if err != nil || p.inner == nil || p.outerWG != nil || p.outerMASQUE != nil {
+    t.Fatal("invalid standalone graph")
+   }
+   n := p.inner
+   peer := n.Peers[0]
+   if n.MTU != 1340 || peer.Port != 1224 || peer.PersistentKeepaliveInterval != 17 ||
+    peer.PreSharedKey == "" || peer.Address != "192.0.2.10" || p.dns.Addr.String() != "10.2.0.1" {
+    t.Fatal("standalone peer options lost")
+   }
+   a := n.options(logger, numericUnderlay{}).Amnezia
+   domain := "example.org"
+   if tc.name == "STUN" { domain = "" }
+   if a == nil || a.IP != tc.protocol || a.IB != tc.browser || a.ID != domain || a.I1 != "" ||
+    a.I2 != "<r 2>" || a.I3 != "<r 3>" || a.I4 != "<r 4>" || a.I5 != "<r 5>" {
+    t.Fatal("standalone masking options lost")
+   }
+  })
+ }
 }

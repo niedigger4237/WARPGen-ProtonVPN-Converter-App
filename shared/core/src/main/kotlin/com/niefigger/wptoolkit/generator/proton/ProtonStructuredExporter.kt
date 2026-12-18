@@ -136,6 +136,9 @@ internal object ProtonStructuredExporter {
         val ports = configs.map { Conf.port(it, o) }
         val mtus = configs.map { Conf.mtu(it, o) }
         val keepalives = configs.map { Conf.keepalive(it, o) }
+        if (o.format == Conf.Format.NF_AWG) return o.copy(
+            port = common(configs.map { it.port }), mtu = common(mtus) ?: o.mtu,
+            keepalive = common(keepalives) ?: o.keepalive)
         val awg = configs.map { checkCancelled(); Conf.awg(it, o) }
         val padding = if (o.noJunk || o.format == Conf.Format.XRAY) o.paddingHeaders else
             ProtonAwgValidation.paddingHeaderKeys.mapNotNull { key ->
@@ -167,6 +170,7 @@ internal object ProtonStructuredExporter {
                 checkCancelled: () -> Unit = {}): Batch {
         checkCancelled()
         Conf.validate(o)
+        require(o.format != Conf.Format.NF_AWG || o.nfMode == null) { "Automatic selection requires Probe Lite" }
         require(sources.size <= ProtonImport.MAX_FILES) { "Maximum 100 configurations" }
         val errors = mutableListOf<String>()
         // Compare parsed fields except the display name. Preserve distinct
@@ -179,7 +183,7 @@ internal object ProtonStructuredExporter {
                 val size = ProtonImport.size(source.text)
                 require(size <= remaining) { "Combined import exceeds 16 MiB" }
                 remaining -= size
-                val p = ProtonParser.parse(source)
+                val p = ProtonParser.parse(source, nativeAwg = o.format == Conf.Format.NF_AWG)
                 if (!seen.add(p.copy(name = ""))) {
                     errors += "${sourceLabel(source.name)}: Duplicate configuration (skipped)"
                     null

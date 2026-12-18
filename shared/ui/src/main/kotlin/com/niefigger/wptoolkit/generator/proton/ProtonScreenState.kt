@@ -2,6 +2,7 @@ package com.niefigger.wptoolkit.generator.proton
 
 import com.niefigger.wptoolkit.generator.common.ToolkitPreferences
 import com.niefigger.wptoolkit.generator.warp.WarpApi
+import com.niefigger.wptoolkit.generator.warp.awgText
 import com.niefigger.wptoolkit.generator.warp.MasqueExporter
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +53,9 @@ internal class ProtonScreenState(
         private set
     val canUseAwg: Boolean get() = awgSession != null
     val canVerifyChain: Boolean get() = chainProbe != null
+    private val standaloneHints = StrategyCache<AwgScope, ProtonNativeAwg.Profile>({ System.nanoTime() / 1_000_000 })
+    var standaloneVerification by mutableStateOf<String?>(null)
+        private set
     private val hints = ProtonAwgNetworkCache<AwgScope>({ System.nanoTime() / 1_000_000 })
     var awgSelectionMode by mutableStateOf(initialPreferences.awgMode)
         private set
@@ -65,7 +69,7 @@ internal class ProtonScreenState(
     fun selectReuseAwg(value: Boolean) {
         if (busy || resetRequested || !autoSelectAwg || !warpAwg || !verifyChain) return
         reuseAwg = value
-        if (!value) hints.clear()
+        if (!value) { hints.clear(); standaloneHints.clear() }
         invalidate()
     }
     var autoSelectAwg by mutableStateOf(initialPreferences.autoAwg)
@@ -107,7 +111,7 @@ internal class ProtonScreenState(
         autoSelectAwg = value.autoAwg
         awgSelectionMode = value.awgMode
         reuseAwg = value.reuseAwg
-        if (!reuseAwg) hints.clear()
+        if (!reuseAwg) { hints.clear(); standaloneHints.clear() }
         masqueLocalProxy = value.localProxy
     }
 
@@ -188,6 +192,8 @@ internal class ProtonScreenState(
     val isEditing: Boolean get() = result?.outputs.isNullOrEmpty()
     val canConvert: Boolean get() = isEditing && !busy && !resetRequested && sources.isNotEmpty() &&
         (!overMasque || sources.size == 1) &&
+        (nativeTransport != null || options.format != ProtonConfExporter.Format.NF_AWG ||
+            options.nfMode == null || sources.size == 1 && canVerifyChain) &&
         (nativeTransport == null || ((overMasque || catalog.isNotEmpty()) && sources.size <= ProtonImport.MAX_FILES &&
             (nativePort.isBlank() || nativePort.toIntOrNull()?.let { it in 1..65535 } == true)))
     private var operation: Job? = null
@@ -203,6 +209,7 @@ internal class ProtonScreenState(
         result = null
         probeResult = null
         selectedAwg = null
+        standaloneVerification = null
         awgAttempt = null
         error = null
     }
@@ -279,7 +286,7 @@ internal class ProtonScreenState(
     fun editConfiguration() {
         if (busy || resetRequested) return
         val completed = result?.takeIf { it.outputs.isNotEmpty() } ?: return
-        previousResult = completed.takeIf { nativeTransport == null }
+        previousResult = completed.takeIf { nativeTransport == null && standaloneVerification == null }
         previousOptions = options.takeIf { nativeTransport == null }
         options = completed.editorOptions ?: options
         advanced = true
@@ -319,6 +326,7 @@ internal class ProtonScreenState(
         overMasque = false
         warpAwg = false
         hints.clear()
+        standaloneHints.clear()
         masqueHttp = MasqueExporter.Http.H2
         previousResult = null
         previousOptions = null
@@ -365,9 +373,12 @@ internal class ProtonScreenState(
 
     fun convert(scope: CoroutineScope) {
         if (!canConvert) return
-        val snapshot = options
-        val input = sources
         val transport = nativeTransport
+        val standalone = transport == null && options.format == ProtonConfExporter.Format.NF_AWG
+        // Legacy controls remain in the editor, but cannot change a standalone peer.
+        val snapshot = if (standalone) ProtonConfExporter.Options(format = options.format,
+            nfProfile = options.nfProfile, nfDomain = options.nfDomain, nfMode = options.nfMode) else options
+        val input = sources
         val records = catalog
         val port = nativePort.toIntOrNull()
         val chain = overMasque
@@ -389,7 +400,25 @@ internal class ProtonScreenState(
             try {
                 var measured: ProtonMasqueChain.ProbeResult? = null
                 var selected: ProtonAwgSelection.Candidate? = null
-                val converted = if (chain) {
+                var verified: ProtonAwgSelection.StandaloneSelected<ProtonNativeAwg.Profile, ProtonConfExporter.Output>? = null
+                val converted = if (standalone && snapshot.nfMode != null) {
+                    require(input.size == 1 && chainProbe != null)
+                    val source = withContext(Dispatchers.Default) {
+                        ProtonImport.size(input.single().text)
+                        ProtonParser.parse(input.single(), nativeAwg = true)
+                    }
+                    report(ProtonDiagnostics.Entry(ProtonDiagnostics.Event.SOURCE_READY))
+                    val context = ProtonStandalone.scope(source, snapshot)
+                    key = networkScope(network, context)
+                    val winner = ProtonStandalone.select(source, snapshot,
+                        if (remember) standaloneHints.get(key) else null,
+                        onAttempt = { index, total ->
+                            if (id == operationId && revision == expected) awgAttempt = index to total
+                        }, report = report, probe = chainProbe)
+                    if (key != null && key != networkScope(network, context)) throw ProtonDiagnostics.NetworkChanged()
+                    verified = winner
+                    ProtonStructuredExporter.Batch(listOf(winner.prepared), emptyList())
+                } else if (chain) {
                     // Resolve the Proton peer before making a registration request.
                     val proton = withContext(Dispatchers.Default) {
                         val source = ProtonParser.parse(input.single())
@@ -430,7 +459,8 @@ internal class ProtonScreenState(
                     val suffix = if (measured != null) "-verified.json" else "-unverified.json"
                     ProtonStructuredExporter.Batch(listOf(ProtonConfExporter.Output(base + suffix,
                         prepared.chainJson)), emptyList())
-                } else if (transport == null) convertBatch(input, snapshot) else
+                } else if (standalone) convertBatch(input, snapshot).copy(editorOptions = null)
+                else if (transport == null) convertBatch(input, snapshot) else
                     withContext(Dispatchers.Default) {
                         val context = currentCoroutineContext()
                         ProtonNativeExporter.convert(input, records, transport, port) { context.ensureActive() }
@@ -438,6 +468,15 @@ internal class ProtonScreenState(
                 currentCoroutineContext().ensureActive()
                 if (id == operationId && revision == expected) {
                     publish(expected, converted)
+                    verified?.let { winner ->
+                        if (remember) standaloneHints.remember(key, winner.candidate)
+                        standaloneVerification = "${winner.candidate.name} · ${winner.latencyMs} ms"
+                        report(ProtonDiagnostics.Entry(ProtonDiagnostics.Event.SELECTED,
+                            ms = winner.latencyMs, cached = winner.reused,
+                            candidate = ProtonAwgSelection.diagnosticCandidates.indexOfFirst {
+                                it.nativeProfile == winner.candidate
+                            }))
+                    }
                     probeResult = measured
                     selectedAwg = selected
                     if (autoAwg && remember && selected != null) hints.remember(key, selected)
@@ -450,9 +489,12 @@ internal class ProtonScreenState(
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (id == operationId && revision == expected) {
+                    if (standalone && e is ProtonAwgSelection.StandaloneExhausted) standaloneHints.forget(key)
                     if (autoAwg && e is ProtonAwgSelection.Exhausted) hints.forget(key)
                     report(ProtonDiagnostics.Entry(ProtonDiagnostics.Event.FAILURE, ProtonDiagnostics.classify(e)))
-                    fail(expected, if (chain) "Conversion failed — see diagnostics (${ProtonDiagnostics.classify(e).name})" else e.message ?: "Conversion failed")
+                    fail(expected, if (standalone) awgText("NF Core AWG conversion failed. Check the input and diagnostics.",
+                        "Не удалось создать NF Core AWG. Проверьте исходный файл и диагностику.")
+                        else if (chain) "Conversion failed — see diagnostics (${ProtonDiagnostics.classify(e).name})" else e.message ?: "Conversion failed")
                 }
             }
         }

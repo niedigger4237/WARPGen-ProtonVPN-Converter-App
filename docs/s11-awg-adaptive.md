@@ -1,4 +1,4 @@
-# S11C.4 — WP Toolkit AWG integration
+# S11C.4–5 — WP Toolkit AWG integration
 
 ## S11C.4a — manual generator parity
 
@@ -44,3 +44,66 @@ The Hub S11D.1 recovery experiment requires a separate opt-in in the Hub
 JSON endpoint. It is not a property of the verified file. Follow the
 [device matrix](https://github.com/niedigger4237/VladBox/blob/feature/awg-adaptive/docs/s11-device-checks.md).
 No operator outcome or release readiness is implied by host tests.
+
+## S11C.5a — standalone Proton NF Core AWG
+
+On Android and Windows, open ProtonVPN Converter, leave Native Proton export
+(the catalog and chain path) off, import a single-peer WireGuard file and
+select **Config Format → NF Core AWG (.conf)**. This format targets NF Core
+with native I1 support. Existing formats and the WARP chain use their
+own settings. No WARP registration, catalog or proxy is needed.
+
+Manual is the default. It supports batch conversion without a network
+test. Use From file or QUIC to retain imported IP, ID and IB. Without
+an imported profile, plain QUIC is used. A manual choice selects QUIC,
+Chrome QUIC, Firefox QUIC, DNS, STUN or SIP. A blank domain uses the
+source ID or apteka.ru. Selecting STUN explicitly omits ID and IB.
+A source STUN ID survives a manual round trip with From file or QUIC.
+
+The editor keeps legacy overrides separate. Standalone preserves the
+Proton peer, port, keys including PSK, routes, interface addresses, DNS,
+MTU (1420 when absent), keepalive, junk parameters, padding, headers and
+I2–I5. The strict importer refuses unknown extensions, Table, ListenPort,
+explicit I1, incompatible native combinations and unsupported AWG 3.1
+fields. Check conversion errors before sharing. Preview hides private
+keys and PSKs. Copied and saved files contain credentials.
+
+## S11C.5b — standalone verification and candidate diagnostics
+
+Use one file with a numeric endpoint, DNS and a default route matching
+an interface address. Each candidate is exported, parsed back into a
+single WireGuard exit and tested by NF Probe Lite with DNS through that
+exit. The first DNS server is used. A successful HTTPS check only covers
+this path at test time. Client import policies such as global DNS can
+change runtime behavior.
+
+* **First verified** stops after the first successful check.
+* **Adaptive** compares Chrome, Firefox and plain QUIC first. If none
+  succeeds it compares DNS, STUN and SIP. A verified cached hint wins
+  immediately in this mode.
+* **Lowest latency** tests all six, including a cached hint once.
+
+All modes reuse the exact winning export. Cancellation, exhaustion or a
+detected change of a known network discards the result. The session cache
+holds at most eight profile hints for 30 minutes, scoped by physical
+network and a digest of the server, public key, port and domain context.
+It is separate from WARP and Proton over WARP. The reuse preference
+applies, unknown networks bypass caching and every hit requires a new test.
+
+### Device checks
+
+1. On Android ARM64 and Windows x64, compare a synthetic manual export
+   with its reimport for each profile. Verify I2–I5 and the original peer.
+   Switch back to legacy formats and check the editor values.
+2. On an authorized device use a working Proton UDP profile. Run all
+   three automatic modes on Wi-Fi and LTE. Repeat on the same network,
+   change networks during selection and cancel after one success.
+   Confirm that a cancelled run never offers a partial result.
+3. Check Proton and WARP logs for ATTEMPT and VERIFIED or REJECTED,
+   attempt number, preset, cache status, elapsed_ms, measured ms or
+   error code. A cancelled operation may end with CANCELLED. Keep
+   only sanitized event lines, build ID, platform and network type.
+   Never attach source files, keys, probe JSON or network identifiers.
+4. Recheck WARP automatic selection (up to 16 attempts), Proton over
+   MASQUE and Proton over AWG. Validate the resulting file in the
+   intended client. Record device outcomes separately from host tests.

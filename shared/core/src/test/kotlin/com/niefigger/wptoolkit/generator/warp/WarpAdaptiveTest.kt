@@ -17,15 +17,24 @@ class WarpAdaptiveTest {
     private val generator = WarpGenerator(::asset)
 
     @Test fun exhaustiveProbesActualExportAndKeepsWinner() = runBlocking {
+        val events = mutableListOf<ProtonDiagnostics.Entry>()
         val configs = mutableListOf<String>()
         val selected = WarpAdaptivePreparation.select(generator, account, generator.presets.newSeed(),
-            WarpGenerator.Settings(dnsId = "google"), ProtonAwgSelection.Mode.LOWEST_LATENCY) {
+            WarpGenerator.Settings(dnsId = "google"), ProtonAwgSelection.Mode.LOWEST_LATENCY, report = { events += it }) {
             configs += it
             assertEquals("8.8.8.8", JSONObject(it).getJSONObject("dns").getJSONArray("servers")
                 .getJSONObject(0).getString("server"))
             if (configs.size == 3) 1 else 20
         }
         assertEquals(16, configs.size)
+        assertEquals(32, events.size)
+        events.chunked(2).forEachIndexed { i, pair ->
+            assertEquals(ProtonDiagnostics.Event.ATTEMPT, pair.first().event)
+            assertEquals(ProtonDiagnostics.Event.VERIFIED, pair.last().event)
+            val line = pair.last().line()
+            assertTrue(line.contains("attempt=${i+1}/16") && line.contains("elapsed_ms=") && line.contains("preset="))
+            assertFalse(line.contains(key(1)) || line.contains("8.8.8.8"))
+        }
         assertEquals(configs[2], ProtonAwgPreparation.standalone(selected.prepared.output))
         assertEquals(1, selected.latencyMs)
     }

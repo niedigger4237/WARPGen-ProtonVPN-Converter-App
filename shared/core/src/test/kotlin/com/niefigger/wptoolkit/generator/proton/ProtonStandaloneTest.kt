@@ -1,0 +1,167 @@
+package com.niefigger.wptoolkit.generator.proton
+
+import com.niefigger.wptoolkit.generator.proton.ProtonAwgSelection.Mode
+import com.niefigger.wptoolkit.generator.proton.ProtonConfExporter as Conf
+import com.niefigger.wptoolkit.generator.proton.ProtonNativeAwg.Profile
+import kotlinx.coroutines.*
+import org.bouncycastle.util.encoders.Base64
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class ProtonStandaloneTest {
+    private fun key(n: Int) = Base64.toBase64String(ByteArray(32) { n.toByte() })
+    private val input = ProtonParser.Source("synthetic.conf", """
+        [Interface]
+        PrivateKey = ${key(1)}
+        Address = 10.2.0.2/32
+        DNS = 10.2.0.1
+        MTU = 1340
+        S1 = 15
+        H1 = 99
+        I2 = <r 4>
+        I3 = <b 0x0102>
+        I4 = <t>
+        I5 = <rc 5>
+        [Peer]
+        PublicKey = ${key(2)}
+        PresharedKey = ${key(3)}
+        Endpoint = 192.0.2.10:1224
+        AllowedIPs = 0.0.0.0/0
+        PersistentKeepalive = 17
+    """.trimIndent())
+    private val source = ProtonParser.parse(input, nativeAwg = true)
+    private val manual = Conf.Options(format = Conf.Format.NF_AWG)
+    private val auto = manual.copy(nfMode = Mode.FIRST_VERIFIED)
+
+    @Test fun nativeRoundTripKeepsPeerAndAllExtraSignatures() {
+        for (profile in Profile.entries) {
+            val output = Conf.export(source, manual.copy(nfProfile = profile, nfDomain = "example.org"))
+            val imported = ProtonParser.parse(input.copy(text = output.text), nativeAwg = true)
+            assertEquals(source.copy(awg = imported.awg), imported)
+            source.awg.forEach { (k, v) -> assertEquals(v, imported.awg[k]) }
+            assertEquals(profile.protocol, imported.awg["ip"])
+            assertEquals(profile.browser, imported.awg["ib"].orEmpty())
+            assertEquals(if (profile == Profile.STUN) null else "example.org", imported.awg["id"])
+            assertEquals(output, Conf.export(imported, manual))
+            assertThrows(IllegalArgumentException::class.java) { Conf.export(imported, Conf.Options()) }
+            val preview = ProtonStandalone.redact(output.text)
+            assertFalse(preview.contains(key(1)) || preview.contains(key(3)))
+        }
+    }
+
+    @Test fun refusesLossyImportAndUnverifiedAutomaticExport() {
+        for (line in listOf("IP=dns\nIB=chrome\nID=example.org", "IP=quic\nID=invalid name",
+            "I1=<r 2>", "DisableCookies=on", "UnknownField=true", "IP=dns\nIP=stun")) {
+            val batch = ProtonStructuredExporter.convert(listOf(input.copy(text = input.text.replace("[Peer]", "$line\n[Peer]"))), manual)
+            assertTrue(batch.outputs.isEmpty())
+            assertEquals(1, batch.errors.size)
+        }
+        assertThrows(IllegalArgumentException::class.java) { ProtonStructuredExporter.convert(listOf(input), auto) }
+    }
+
+    @Test fun ranksOnlyActualSingleHopExports() = runBlocking {
+        for (mode in Mode.entries) {
+            val seen = mutableListOf<String>()
+            val selected = ProtonStandalone.select(source, auto.copy(nfMode = mode), null, { _, _ -> }, {}) {
+                seen += it
+                val nodes = JSONObject(it).getJSONArray("endpoints")
+                assertEquals(1, nodes.length())
+                assertFalse(nodes.getJSONObject(0).has("detour"))
+                val peer = nodes.getJSONObject(0).getJSONArray("peers").getJSONObject(0)
+                assertEquals(key(3), peer.getString("pre_shared_key"))
+                assertEquals(1224, peer.getInt("port"))
+                50 - seen.size
+            }
+            assertEquals(when (mode) {
+                Mode.FIRST_VERIFIED -> 1
+                Mode.ADAPTIVE -> 3
+                Mode.LOWEST_LATENCY -> 6
+            }, seen.size)
+            assertEquals(seen.last(), ProtonAwgPreparation.standaloneProton(selected.prepared))
+        }
+    }
+
+    private suspend fun CoroutineScope.runOnce(state: ProtonScreenState) {
+        state.editConfiguration()
+        assertTrue(state.canConvert)
+        state.convert(this)
+        withTimeout(10000) { while (state.busy) delay(5) }
+    }
+
+    @Test fun cacheRechecksAndIsScopedToPeerAndKnownNetwork() = runBlocking {
+        var network: Int? = 1
+        val profiles = mutableListOf<String>()
+        val state = ProtonScreenState(auto, network = { network }, chainProbe = {
+            profiles += JSONObject(it).getJSONArray("endpoints").getJSONObject(0).getJSONObject("amnezia").getString("ib")
+            if (profiles.size == 1) throw java.net.SocketTimeoutException(key(1))
+            if (profiles.size == 6) network = 2
+            20
+        })
+        state.updateSources(listOf(input))
+        runOnce(state)
+        assertNotNull(state.standaloneVerification)
+        runOnce(state)
+        assertTrue(state.diagnosticsText().contains("cached=true"))
+        network = null
+        runOnce(state)
+        network = 1
+        state.updateSources(listOf(input.copy(text = input.text.replace(":1224", ":443"))))
+        runOnce(state)
+        runOnce(state)
+        assertNull(state.result)
+        assertNull(state.standaloneVerification)
+        assertEquals(listOf("chrome","firefox","firefox","chrome","chrome","chrome"), profiles)
+        val log = state.diagnosticsText()
+        assertTrue(log.contains("code=NETWORK_CHANGED"))
+        assertTrue(log.contains("REJECTED attempt=1/6") && log.contains("code=TIMEOUT"))
+        for (v in listOf(key(1), key(2), key(3), source.host, input.name, "apteka.ru")) assertFalse(log.contains(v))
+    }
+
+    @Test fun manualDoesNotProbeOrApplyHiddenLegacyControls() = runBlocking {
+        val settings = manual.copy(port = 443, mtu = 1200, keepalive = 0, excludeLan = true,
+            awg31 = true, i = List(5) { "<r 8>" })
+        val state = ProtonScreenState(settings, chainProbe = { throw AssertionError() })
+        state.updateSources(listOf(input))
+        runOnce(state)
+        assertEquals(Conf.export(source, manual), state.result!!.outputs.single())
+        assertNull(state.standaloneVerification)
+        state.editConfiguration()
+        assertEquals(settings, state.options)
+    }
+
+    @Test fun expiredConnectivityCannotPublishOrKeepFailedHint() = runBlocking {
+        var calls = 0
+        val state = ProtonScreenState(auto, network = { 1 }, chainProbe = {
+            if (++calls == 1) 12 else throw java.io.IOException("sensitive-message")
+        })
+        state.updateSources(listOf(input))
+        runOnce(state)
+        runOnce(state)
+        assertNull(state.result)
+        assertTrue(state.diagnosticsText().contains("code=EXHAUSTED"))
+        assertTrue(state.diagnosticsText().contains("cached=true"))
+        state.clearDiagnostics()
+        runOnce(state)
+        assertEquals(13, calls)
+        assertFalse(state.diagnosticsText().contains("cached=true"))
+        assertFalse(state.diagnosticsText().contains("sensitive-message"))
+        assertNull(state.result)
+    }
+
+    @Test fun cancellationDropsPartialWinner() = runBlocking {
+        val second = CompletableDeferred<Unit>()
+        var count = 0
+        val state = ProtonScreenState(auto.copy(nfMode = Mode.LOWEST_LATENCY), chainProbe = {
+            if (++count == 1) 15 else { second.complete(Unit); awaitCancellation() }
+        })
+        state.updateSources(listOf(input))
+        state.convert(this)
+        withTimeout(10000) { second.await() }
+        state.cancelWork()
+        withTimeout(10000) { while (state.busy) delay(5) }
+        assertNull(state.result)
+        assertNull(state.standaloneVerification)
+        assertEquals(2, count)
+    }
+}

@@ -75,7 +75,18 @@ internal object ProtonAwgPreparation {
 
     fun standalone(output: WarpConfExporter.Output): String {
         val warp = ProtonParser.parse(ProtonParser.Source(output.fileName, output.text))
-        val node = endpoint(warp).put("tag", ProtonMasqueChain.EXIT)
+        return singleHop(warp, proton = false)
+    }
+
+    fun standaloneProton(output: ProtonConfExporter.Output): String {
+        val source = ProtonParser.Source(output.fileName, output.text)
+        val config = ProtonParser.parse(source, nativeAwg = true)
+        require(config.awg.containsKey("ip") && config.mtu != null)
+        return singleHop(config, proton = true)
+    }
+
+    private fun singleHop(warp: ProtonParser.Config, proton: Boolean): String {
+        val node = endpoint(warp, proton).put("tag", ProtonMasqueChain.EXIT)
         val servers = JSONArray()
         require(warp.dns.isNotEmpty())
         warp.dns.forEachIndexed { i, address ->
@@ -88,10 +99,13 @@ internal object ProtonAwgPreparation {
         return ProtonWarpProbe.config(root.toString(), ProtonWarpProbe.Stage.WARP)
     }
 
-    private fun endpoint(warp: ProtonParser.Config): JSONObject {
-        require(warp.presharedKey == null)
+    private fun endpoint(warp: ProtonParser.Config, proton: Boolean = false): JSONObject {
+        require(proton || warp.presharedKey == null)
         ProtonNetwork.dns(warp.host)
-        require(warp.allowedIps.contains("0.0.0.0/0") && warp.allowedIps.contains("::/0"))
+        if (proton) {
+            require(warp.addresses.any { ':' !in it } && "0.0.0.0/0" in warp.allowedIps ||
+                warp.addresses.any { ':' in it } && "::/0" in warp.allowedIps) { "Full route required" }
+        } else require(warp.allowedIps.contains("0.0.0.0/0") && warp.allowedIps.contains("::/0"))
         require(warp.awg.isNotEmpty()) { "WARP AWG configuration required" }
         // The default generator only emits the supported fields below. Refuse
         // unfamiliar fields rather than silently changing a generated profile.
@@ -109,6 +123,7 @@ internal object ProtonAwgPreparation {
             .put("mtu", warp.mtu ?: 1280).put("amnezia", amnezia)
             .put("peers", JSONArray().put(JSONObject().put("address", warp.host)
                 .put("port", warp.port).put("public_key", warp.publicKey)
+                .apply { warp.presharedKey?.let { put("pre_shared_key", it) } }
                 .put("allowed_ips", JSONArray(warp.allowedIps))
                 .put("persistent_keepalive_interval", warp.keepalive ?: 0)))
     }
