@@ -97,6 +97,14 @@ internal object ProtonAwgSelection {
         return (native + candidates).distinct().sortedBy(::tier)
     }
 
+    private fun isFatal(code: ProtonDiagnostics.Code): Boolean = when (code) {
+        ProtonDiagnostics.Code.CORE_CREATE, ProtonDiagnostics.Code.CORE_START,
+        ProtonDiagnostics.Code.NATIVE_FAILURE, ProtonDiagnostics.Code.PROCESS_FAILURE,
+        ProtonDiagnostics.Code.INVALID_INPUT, ProtonDiagnostics.Code.INVALID_CONFIG,
+        ProtonDiagnostics.Code.NETWORK_CHANGED, ProtonDiagnostics.Code.CANCELLED -> true
+        else -> false
+    }
+
     suspend fun select(
         choices: List<Candidate> = candidates,
         mode: Mode = Mode.FIRST_VERIFIED,
@@ -123,6 +131,7 @@ internal object ProtonAwgSelection {
             val latency = try {
                 verify(prepared)
             } catch (e: ProtonWarpProbe.Failure) {
+                if (isFatal(e.code)) throw e
                 if (e.stage == ProtonWarpProbe.Stage.WARP) warpFailures++ else protonFailures++
                 continue
             }
@@ -206,7 +215,7 @@ internal object ProtonAwgSelection {
                 val latency = try {
                     verify(prepared)
                 } catch (e: ProtonWarpProbe.Failure) {
-                    if (e.stage != stage) throw e
+                    if (e.stage != stage || isFatal(e.code)) throw e
                     event(ProtonDiagnostics.Event.REJECTED, e.code)
                     continue
                 }
