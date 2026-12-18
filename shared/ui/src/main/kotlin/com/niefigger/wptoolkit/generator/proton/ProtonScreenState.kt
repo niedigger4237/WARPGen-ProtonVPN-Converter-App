@@ -418,7 +418,12 @@ internal class ProtonScreenState(
                         onAttempt = { index, total ->
                             if (id == operationId && revision == expected) awgAttempt = index to total
                         }, report = report, domains = withContext(Dispatchers.Default) { awgSession?.standaloneDomains().orEmpty() },
-                        probe = chainProbe)
+                        probe = { raw ->
+                            if (key != null && key != networkScope(network, context)) throw ProtonDiagnostics.NetworkChanged()
+                            val latency = chainProbe(raw)
+                            if (key != null && key != networkScope(network, context)) throw ProtonDiagnostics.NetworkChanged()
+                            latency
+                        })
                     if (key != null && key != networkScope(network, context)) throw ProtonDiagnostics.NetworkChanged()
                     verified = winner
                     ProtonStructuredExporter.Batch(listOf(winner.prepared), emptyList())
@@ -444,9 +449,14 @@ internal class ProtonScreenState(
                                 report(ProtonDiagnostics.Entry(ProtonDiagnostics.Event.CANDIDATE, candidate = candidate.diagnosticIndex))
                                 requireNotNull(awgSession).prepare(proton, connection, candidate, report)
                             },
-                            verify = { item -> ProtonWarpProbe.verify(item, report, requireNotNull(chainProbe)) }
+                            verify = { item -> ProtonWarpProbe.verify(item, report) { raw ->
+                                if (key != null && key != networkScope(network, connection.javaClass.name)) throw ProtonDiagnostics.NetworkChanged()
+                                val latency = requireNotNull(chainProbe)(raw)
+                                if (key != null && key != networkScope(network, connection.javaClass.name)) throw ProtonDiagnostics.NetworkChanged()
+                                latency
+                            } }
                         )
-                        if (key != null) check(key == networkScope(network, connection.javaClass.name))
+                        if (key != null && key != networkScope(network, connection.javaClass.name)) throw ProtonDiagnostics.NetworkChanged()
                         measured = choice.latency
                         selected = choice.candidate
                         report(ProtonDiagnostics.Entry(ProtonDiagnostics.Event.SELECTED, candidate = choice.candidate.diagnosticIndex))
