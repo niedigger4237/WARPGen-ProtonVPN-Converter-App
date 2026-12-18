@@ -443,7 +443,12 @@ internal class WarpViewModel(
                             if (id == revision && !disposed) mutableLogs.update {
                                 (it + "${System.currentTimeMillis()} WARP ${entry.line()}").takeLast(200)
                             }
-                        }, probe = requireNotNull(probe))
+                        }, probe = { raw ->
+                            if (key != null && key != networkScope(network, snapshot.transport.name)) throw ProtonDiagnostics.NetworkChanged()
+                            val latency = requireNotNull(probe)(raw)
+                            if (key != null && key != networkScope(network, snapshot.transport.name)) throw ProtonDiagnostics.NetworkChanged()
+                            latency
+                        })
                     if (key != null && key != networkScope(network, snapshot.transport.name)) throw ProtonDiagnostics.NetworkChanged()
                     currentCoroutineContext().ensureActive()
                     if (id != revision) return@launch
