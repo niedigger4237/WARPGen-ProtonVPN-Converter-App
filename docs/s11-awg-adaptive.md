@@ -115,3 +115,13 @@ NF Core AWG now exposes opt-in junk overrides and AWG 3.0 range overrides in the
 ## S11C.5d — standalone Proton attempt budget
 
 Standalone Proton automatic modes now admit up to 20 attempts, with the original six profiles in the first round. If no domain is specified or imported, subsequent rounds use up to three valid additional domains from the existing bundled catalog. With a locked domain or insufficient catalog, remaining attempts repeat the same profiles using fresh probe instances; no endpoint, port or junk/range settings are randomized. Adaptive compares within the first successful round/tier; First Verified stops immediately, Lowest Latency compares all 20. The cache remembers the exact profile/domain and re-verifies it. WARP pools stay at their previous limits. At 10 seconds per timeout, 20 unsuccessful probes can take roughly 200 seconds plus overhead. Device effectiveness remains unverified.
+
+## S11G.1 — shared experimental core pin
+
+The Android and Windows Lite probe and the host format-validation build
+now use NF Core 0977990a113b854732d2562ef1329461d5f1ca09. The previous generator-only snapshot remains
+recorded above for history. No full Box, S10 runtime recovery, account
+authentication, WARP Generator behavior or profile defaults are added
+to Probe Lite. The one-shot JNI and CLI contract is unchanged.
+Require the new Android and Windows Preview and Lite regression results
+before distributing experimental packages. Real device results remain separate.
