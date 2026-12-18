@@ -377,7 +377,10 @@ internal class ProtonScreenState(
         val standalone = transport == null && options.format == ProtonConfExporter.Format.NF_AWG
         // Legacy controls remain in the editor, but cannot change a standalone peer.
         val snapshot = if (standalone) ProtonConfExporter.Options(format = options.format,
-            nfProfile = options.nfProfile, nfDomain = options.nfDomain, nfMode = options.nfMode) else options
+            nfProfile = options.nfProfile, nfDomain = options.nfDomain, nfMode = options.nfMode,
+            nfJunkOverride = options.nfJunkOverride, junk = options.junk, jc = options.jc,
+            jmin = options.jmin, jmax = options.jmax, noJunk = options.noJunk,
+            awg3 = options.awg3, ranges = options.ranges) else options
         val input = sources
         val records = catalog
         val port = nativePort.toIntOrNull()

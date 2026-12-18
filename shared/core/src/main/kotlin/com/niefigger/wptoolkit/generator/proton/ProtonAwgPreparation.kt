@@ -111,11 +111,12 @@ internal object ProtonAwgPreparation {
         // unfamiliar fields rather than silently changing a generated profile.
         val numeric = setOf("jc", "jmin", "jmax", "s1", "s2", "s3", "s4")
         val strings = setOf("h1", "h2", "h3", "h4", "i1", "i2", "i3", "i4", "i5", "ip", "id", "ib")
-        require(warp.awg.keys.all { it in numeric || it in strings })
+        val ranges = if (proton) ProtonStandalone.rangeNames.mapKeys { it.key.lowercase(java.util.Locale.ROOT) } else emptyMap()
+        require(warp.awg.keys.all { it in numeric || it in strings || it in ranges })
         val amnezia = JSONObject()
         warp.awg.forEach { (key, value) ->
             if (key in numeric) amnezia.put(key, value.toInt().also { require(it >= 0) })
-            else amnezia.put(key, value)
+            else amnezia.put(ranges[key] ?: key, value)
         }
         ProtonNativeAwg.validate(amnezia)
         return JSONObject().put("type", "wireguard").put("tag", ProtonMasqueChain.OUTER)

@@ -107,3 +107,7 @@ applies, unknown networks bypass caching and every hit requires a new test.
 4. Recheck WARP automatic selection (up to 16 attempts), Proton over
    MASQUE and Proton over AWG. Validate the resulting file in the
    intended client. Record device outcomes separately from host tests.
+
+## S11C.5c — standalone Proton options
+
+NF Core AWG now exposes opt-in junk overrides and AWG 3.0 range overrides in the shared editor. Without overrides, source fields are preserved. All selected fields are reparsed from the exact exported file before verification; the hint cache includes the effective AWG context. The original peer and padding/header fields are preserved. AWG 3.1 remains unsupported in standalone NF AWG. Device compatibility of AWG 3.0 is experimental.

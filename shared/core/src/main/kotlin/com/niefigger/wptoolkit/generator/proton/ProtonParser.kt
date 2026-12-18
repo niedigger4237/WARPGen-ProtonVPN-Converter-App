@@ -40,6 +40,7 @@ internal object ProtonParser {
     private val peerFields = peerLists + setOf("publickey", "presharedkey", "endpoint", "persistentkeepalive")
 
     fun parse(source: Source, nativeAwg: Boolean = false): Config {
+        val awgKeys = if (nativeAwg) this.awgKeys + ProtonStandalone.rangeNames.keys.map { it.lowercase(Locale.ROOT) } else this.awgKeys
         val iface = linkedMapOf<String, String>()
         val peer = linkedMapOf<String, String>()
         var section = ""

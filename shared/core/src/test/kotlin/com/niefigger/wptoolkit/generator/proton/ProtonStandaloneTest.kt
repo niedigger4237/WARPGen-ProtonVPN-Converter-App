@@ -50,6 +50,30 @@ class ProtonStandaloneTest {
         }
     }
 
+    @Test fun nativeJunkAndRangesReachTheActualProbe() = runBlocking {
+        val options = auto.copy(nfJunkOverride = true, junk = Conf.Junk.CUSTOM,
+            jc = 4, jmin = 10, jmax = 20, awg3 = true,
+            ranges = mapOf("RekeyTimeout" to "6-9", "MaxHandshakeAttempts" to "18"))
+        val selected = ProtonStandalone.select(source, options, null, { _, _ -> }, {}) { raw ->
+            val a = JSONObject(raw).getJSONArray("endpoints").getJSONObject(0).getJSONObject("amnezia")
+            assertEquals(4, a.getInt("jc"))
+            assertEquals(10, a.getInt("jmin"))
+            assertEquals(20, a.getInt("jmax"))
+            assertEquals("6-9", a.getString("rekey_timeout"))
+            assertEquals("18", a.getString("max_handshake_attempts"))
+            assertEquals(15, a.getInt("s1"))
+            20
+        }
+        val parsed = ProtonParser.parse(input.copy(text = selected.prepared.text), nativeAwg = true)
+        assertEquals("6-9", parsed.awg["rekeytimeout"])
+        assertEquals("4", parsed.awg["jc"])
+        assertEquals(selected.prepared, Conf.export(parsed, manual))
+        assertNotEquals(ProtonStandalone.scope(source, auto), ProtonStandalone.scope(source, options))
+        val disabled = Conf.export(parsed, manual.copy(nfJunkOverride = true, noJunk = true))
+        assertFalse(disabled.text.contains("Jc ="))
+        assertTrue(disabled.text.contains("S1 = 15"))
+    }
+
     @Test fun refusesLossyImportAndUnverifiedAutomaticExport() {
         for (line in listOf("IP=dns\nIB=chrome\nID=example.org", "IP=quic\nID=invalid name",
             "I1=<r 2>", "DisableCookies=on", "UnknownField=true", "IP=dns\nIP=stun")) {

@@ -164,6 +164,41 @@ internal fun ProtonScreen(
                         s.nfDomain, !busy) { change(s.copy(nfDomain = it)) }
                 Text(awgText("Keeps the Proton server, port and I2–I5. Explicit I1 is incompatible.",
                     "Сервер Proton, порт и I2–I5 сохраняются. Явный I1 несовместим."))
+                GeneratorToggle(awgText("Override junk packets", "Настроить мусорные пакеты"),
+                    s.nfJunkOverride, !busy) { change(s.copy(nfJunkOverride = it)) }
+                if (s.nfJunkOverride) {
+                    GeneratorToggle(awgText("Disable junk packets", "Отключить мусорные пакеты"),
+                        s.noJunk, !busy) { change(s.copy(noJunk = it)) }
+                    if (!s.noJunk) {
+                        GeneratorChoice(awgText("Preset", "Профиль"), Conf.Junk.entries, s.junk, !busy,
+                            { change(s.copy(junk = it)) }, Icons.Filled.Description) { it.name }
+                        val values = when (s.junk) {
+                            Conf.Junk.LIGHT -> listOf(3, 1, 3)
+                            Conf.Junk.HEAVY -> listOf(30, 10, 30)
+                            Conf.Junk.CUSTOM -> listOf(s.jc, s.jmin, s.jmax)
+                        }
+                        listOf("Jc", "Jmin", "Jmax").forEachIndexed { index, label ->
+                            GeneratorNumberField(label, values[index], !busy && s.junk == Conf.Junk.CUSTOM) { value ->
+                                change(when (index) {
+                                    0 -> s.copy(jc = value)
+                                    1 -> s.copy(jmin = value)
+                                    else -> s.copy(jmax = value)
+                                })
+                            }
+                        }
+                        TextButton(onClick = { change(presets.randomJunk(s)) }, enabled = !busy) {
+                            Text(awgText("Randomize", "Случайные значения"))
+                        }
+                    }
+                } else Text(awgText("Junk settings are preserved from the source.",
+                    "Мусорные пакеты сохраняются из исходного файла."))
+                AwgAdvancedEditor(s.awg3, s.ranges, !busy,
+                    { change(s.copy(awg3 = it)) }, { change(s.copy(ranges = it)) },
+                    onRandomize = { change(presets.randomAwg3(s)) },
+                    note = awgText("AWG 3.0 overrides are experimental; server compatibility is not guaranteed. When off, source ranges are preserved.",
+                        "Параметры AWG 3.0 экспериментальные. Совместимость с сервером не гарантируется. Если выключено, диапазоны исходного файла сохраняются.")) {
+                    Text(awgText("AWG 3.1 is not supported in this mode.", "AWG 3.1 не поддерживается в этом режиме."))
+                }
                 if (state.diagnosticLines.isNotEmpty()) TextButton(onClick = onOpenLogs) {
                     Text(awgText("View diagnostics", "Открыть диагностику"))
                 }

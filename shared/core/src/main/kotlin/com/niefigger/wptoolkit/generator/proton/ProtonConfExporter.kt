@@ -30,7 +30,8 @@ internal object ProtonConfExporter {
         val paddingHeaders: Map<String, String> = emptyMap(),
         val nfProfile: ProtonNativeAwg.Profile? = null,
         val nfDomain: String = "",
-        val nfMode: ProtonAwgSelection.Mode? = null
+        val nfMode: ProtonAwgSelection.Mode? = null,
+        val nfJunkOverride: Boolean = false
     )
     data class Output(val fileName: String, val text: String) {
         override fun toString() = "Output(redacted)"
@@ -47,11 +48,11 @@ internal object ProtonConfExporter {
         require(o.port == null || o.port in 1..65535) { "Invalid endpoint port" }
         require(o.mtu == null || o.mtu in 576..65535) { "Invalid MTU" }
         require(o.keepalive == null || o.keepalive in 0..65535)
-        if (!o.noJunk) junkValues(o)
+        if (!o.noJunk && (o.format != Format.NF_AWG || o.nfJunkOverride)) junkValues(o)
         require(o.i.size == 5)
         if (o.awg3 && o.format != Format.XRAY) WarpConfigValidation.ranges(o.ranges)
     }
-    private fun junkValues(o: Options): Triple<Int, Int, Int> =
+    internal fun junkValues(o: Options): Triple<Int, Int, Int> =
         when (o.junk) {
             Junk.LIGHT -> Triple(3, 1, 3)
             Junk.HEAVY -> Triple(30, 10, 30)
@@ -150,6 +151,9 @@ internal object ProtonConfExporter {
             }
         } else {
             lines += listOf("Id = ${single(o.wsDomain)}", "Ip = ${single(o.wsIp)}", "Ib = ${single(o.wsBrowser)}")
+        }
+        if (native) ProtonStandalone.rangeNames.forEach { (label, _) ->
+            a[label.lowercase(java.util.Locale.ROOT)]?.let { lines += "$label = $it" }
         }
         if (!native && o.awg3) WarpConfigValidation.ranges(o.ranges).forEach { (key, value) ->
             lines += "$key = $value"

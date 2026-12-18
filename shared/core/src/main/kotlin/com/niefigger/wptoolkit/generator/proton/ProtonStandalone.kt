@@ -7,6 +7,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import com.niefigger.wptoolkit.generator.warp.WarpConfigValidation
+import java.util.Locale
 
 /** Standalone Proton never registers WARP or substitutes a WARP endpoint. */
 internal object ProtonStandalone {
@@ -17,6 +19,12 @@ internal object ProtonStandalone {
 
     private val nativeKeys = setOf("ip", "id", "ib")
     private val junk = listOf("jc", "jmin", "jmax")
+
+    val rangeNames = linkedMapOf(
+        "ContentPaddingAddition" to "content_padding_addition",
+        "RekeyAfterTime" to "rekey_after_time", "RekeyTimeout" to "rekey_timeout",
+        "RejectAfterTime" to "reject_after_time", "KeepaliveTimeout" to "keepalive_timeout",
+        "MaxHandshakeAttempts" to "max_handshake_attempts")
 
     fun fields(source: ProtonParser.Config, o: Conf.Options): Map<String, String> {
         val a = source.awg
@@ -30,10 +38,21 @@ internal object ProtonStandalone {
             it.protocol == a["ip"] && it.browser == a["ib"].orEmpty()
         } ?: Profile.QUIC
         val values = ProtonAwgValidation.paddingHeaders(emptyMap(), a).toMutableMap()
-        if (junk.any { it in a }) {
+        if (o.nfJunkOverride) {
+            if (!o.noJunk) {
+                val (jc, min, max) = Conf.junkValues(o)
+                junk.zip(listOf(jc, min, max)).forEach { (key, value) -> values[key] = value.toString() }
+            }
+        } else if (junk.any { it in a }) {
             val numbers = junk.map { requireNotNull(a[it]?.toIntOrNull()) { "Incomplete AWG junk settings" } }
             AwgJunkValidation.validate(numbers[0], numbers[1], numbers[2])
             junk.forEachIndexed { i, key -> values[key] = numbers[i].toString() }
+        }
+        val ranges = if (o.awg3) o.ranges else rangeNames.keys.mapNotNull { label ->
+            a[label.lowercase(Locale.ROOT)]?.let { label to it }
+        }.toMap()
+        WarpConfigValidation.ranges(ranges).forEach { (label, value) ->
+            values[label.lowercase(Locale.ROOT)] = value
         }
         for (n in 2..5) {
             val key = "i$n"
@@ -53,7 +72,7 @@ internal object ProtonStandalone {
 
     fun scope(source: ProtonParser.Config, o: Conf.Options): String {
         // Only retain an opaque digest of the public peer and masking context.
-        val context = listOf(source.host, source.port, source.publicKey, o.nfDomain, source.awg["id"])
+        val context = listOf(source.host, source.port, source.publicKey, fields(source, o).toSortedMap())
         return java.security.MessageDigest.getInstance("SHA-256")
             .digest(context.joinToString("\u0000").toByteArray()).joinToString("") { "%02x".format(it) }
     }
