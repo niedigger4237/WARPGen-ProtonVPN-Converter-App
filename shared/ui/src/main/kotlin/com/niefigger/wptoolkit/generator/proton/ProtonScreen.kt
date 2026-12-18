@@ -84,12 +84,14 @@ internal fun ProtonScreen(
                 state.selectNativeTransport(if (it) ProtonEndpointCatalog.Transport.UDP else null)
             }
             if (state.nativeTransport != null) {
-                FilledTonalButton(onClick = onPickCatalog, enabled = !busy) {
-                    Text("Select catalog JSON")
-                }
-                Text("Catalog records: ${state.catalog.size}", style = MaterialTheme.typography.bodySmall)
-                if (state.catalog.isNotEmpty()) TextButton(onClick = state::clearCatalog, enabled = !busy) {
-                    Text(awgText("Remove", "Убрать"))
+                if (!state.isS13Direct) {
+                    FilledTonalButton(onClick = onPickCatalog, enabled = !busy) {
+                        Text("Select catalog JSON")
+                    }
+                    Text("Catalog records: ${state.catalog.size}", style = MaterialTheme.typography.bodySmall)
+                    if (state.catalog.isNotEmpty()) TextButton(onClick = state::clearCatalog, enabled = !busy) {
+                        Text(awgText("Remove", "Убрать"))
+                    }
                 }
                 GeneratorChoice("Transport", ProtonEndpointCatalog.Transport.values().toList(),
                     state.nativeTransport ?: ProtonEndpointCatalog.Transport.UDP, !busy, state::selectNativeTransport, Icons.Filled.Dns) {
@@ -124,8 +126,9 @@ internal fun ProtonScreen(
                     }
                 }
                 OutlinedTextField(state.nativePort, state::changeNativePort, Modifier.fillMaxWidth(),
-                    enabled = !busy, singleLine = true, label = { Text(if (state.overMasque && state.catalog.isEmpty()) "Proton port (blank = original port)" else "Port (optional if catalog has one)") })
-                Text(if (state.overMasque) "Catalog is optional for Proton over WARP. Without it the original WireGuard endpoint and port are used. A supplied catalog must match the profile." else "Select .conf files and a decoded catalog JSON. Choose a port if the catalog does not specify a single port. DNS is exported in a config fragment.",
+                    enabled = !busy, singleLine = true, label = { Text(if (state.isS13Direct || (state.overMasque && state.catalog.isEmpty())) "Proton port (blank = original port)" else "Port (optional if catalog has one)") })
+                Text(if (state.isS13Direct) awgText("S13 uses the numeric IP and port from the .conf file. A catalog is not used.",
+                    "S13 использует IP-адрес и порт из файла .conf. Каталог не используется.") else if (state.overMasque) "Catalog is optional for Proton over WARP. Without it the original WireGuard endpoint and port are used. A supplied catalog must match the profile." else "Select .conf files and a decoded catalog JSON. Choose a port if the catalog does not specify a single port. DNS is exported in a config fragment.",
                     style = MaterialTheme.typography.bodySmall)
             }
         }
