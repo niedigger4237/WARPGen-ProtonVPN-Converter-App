@@ -49,6 +49,7 @@ internal class ProtonScreenState(
     var nativePort by mutableStateOf("")
         private set
     var nativeHost by mutableStateOf("")
+        private set
     var tcpStrategy by mutableStateOf("split")
         private set
 
@@ -59,7 +60,6 @@ internal class ProtonScreenState(
         previousResult = null; previousOptions = null
         invalidate()
     }
-        private set
     val manualTcpMode: Boolean get() =
         nativeTransport == ProtonEndpointCatalog.Transport.TCP_BYEDPI && catalog.isEmpty()
     private val tcpLookup = ProtonTcpEndpointLookup()
