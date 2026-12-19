@@ -134,6 +134,7 @@ internal fun ProtonScreen(
                             ProtonTcpEndpointLookup.Status.OFFLINE -> awgText("Server is marked offline.","Сервер отмечен как недоступный.")
                             ProtonTcpEndpointLookup.Status.INVALID -> awgText("Invalid config or TCP metadata. No endpoint selected.","Некорректный конфиг или TCP-метаданные. Эндпоинт не выбран.")
                             ProtonTcpEndpointLookup.Status.ACCESS_DENIED -> awgText("Proton API rejected the request. See logs; manual entry and catalog import are available.","Proton API отклонил запрос. Подробности в логах; доступны ручной ввод и импорт каталога.")
+                            ProtonTcpEndpointLookup.Status.GUEST_REJECTED_2064 -> awgText("Proton rejected the guest session (API 2064). The reason is not confirmed. Account login is not available in this Preview; use a verified TCP endpoint or catalog.","Proton отклонил гостевую сессию (API 2064). Причина не подтверждена. Вход в аккаунт в этой Preview недоступен; используйте проверенный TCP-эндпоинт или каталог.")
                             ProtonTcpEndpointLookup.Status.UNAVAILABLE -> awgText("Proton API lookup failed. See logs; manual entry and catalog import remain available.","Поиск через Proton API не удался. Подробности в логах; доступны ручной ввод и импорт каталога.")
                         }
                         Text(message, style = MaterialTheme.typography.bodySmall)
