@@ -122,6 +122,29 @@ internal fun ProtonScreen(
                     }
                 }
                 if (state.manualTcpMode) {
+                    FilledTonalButton(onClick = { state.findTcpEndpoint(scope) }, enabled = state.canLookupTcp) {
+                        Text(awgText("Find TCP endpoint via Proton","Найти TCP-эндпоинт через Proton"))
+                    }
+                    state.tcpLookupResult?.let { lookup ->
+                        val message = when (lookup.status) {
+                            ProtonTcpEndpointLookup.Status.FOUND -> awgText("Endpoint matched by IP and public key. Connectivity not verified.","Эндпоинт сопоставлен по IP и публичному ключу. Подключение не проверено.")
+                            ProtonTcpEndpointLookup.Status.PORTS_UNAVAILABLE -> awgText("TCP IP found; Proton did not provide ports. Enter a known TCP port manually.","TCP IP найден, но Proton не предоставил порты. Укажите известный TCP-порт вручную.")
+                            ProtonTcpEndpointLookup.Status.NO_MATCH -> awgText("No matching Proton server in this catalog. Use a known endpoint manually.","Соответствующий сервер Proton не найден. Укажите известный эндпоинт вручную.")
+                            ProtonTcpEndpointLookup.Status.AMBIGUOUS -> awgText("Multiple matching endpoints; automatic selection stopped.","Найдено несколько эндпоинтов; автоподбор остановлен.")
+                            ProtonTcpEndpointLookup.Status.OFFLINE -> awgText("Server is marked offline.","Сервер отмечен как недоступный.")
+                            ProtonTcpEndpointLookup.Status.INVALID -> awgText("Invalid config or TCP metadata. No endpoint selected.","Некорректный конфиг или TCP-метаданные. Эндпоинт не выбран.")
+                            ProtonTcpEndpointLookup.Status.ACCESS_DENIED -> awgText("Proton API denied guest access. Use a known endpoint or import a catalog.","Proton API отказал в гостевом доступе. Укажите известный эндпоинт или импортируйте каталог.")
+                            ProtonTcpEndpointLookup.Status.UNAVAILABLE -> awgText("Proton API unavailable. Manual entry and catalog import remain available.","Proton API недоступен. Доступны ручной ввод и импорт каталога.")
+                        }
+                        Text(message, style = MaterialTheme.typography.bodySmall)
+                        if (lookup.cached) Text(awgText("Cached metadata (up to 15 minutes).","Метаданные из кеша (до 15 минут)."), style = MaterialTheme.typography.bodySmall)
+                        if (lookup.ports.isNotEmpty()) {
+                            Text(awgText("Ports reported by Proton: ", "Порты из API Proton: ") + lookup.ports.joinToString(", "), style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (lookup.host != null) TextButton(onClick = state::useManualTcpEndpoint, enabled = !busy) {
+                            Text(awgText("Use manual endpoint","Указать эндпоинт вручную"))
+                        }
+                    }
                     OutlinedTextField(state.nativeHost, state::changeNativeHost, Modifier.fillMaxWidth(),
                         enabled = !busy, singleLine = true, label = { Text(awgText("TCP endpoint IP", "IP TCP-сервера")) })
                     OutlinedTextField(state.nativePort, state::changeNativePort, Modifier.fillMaxWidth(),
