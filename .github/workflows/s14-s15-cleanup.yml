@@ -1,0 +1,17 @@
+name: S14/S15 clean converter preview
+on:
+  push:
+    branches: [audit/s14-s15-final-cleanup]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    uses: ./.github/workflows/packages.yml
+    with:
+      platform: android
+      diagnostic_probe: false
+    secrets:
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+      ALIAS_PASS: ${{ secrets.ALIAS_PASS }}
