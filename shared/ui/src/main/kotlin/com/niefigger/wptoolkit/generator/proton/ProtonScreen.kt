@@ -133,10 +133,16 @@ internal fun ProtonScreen(
                             ProtonTcpEndpointLookup.Status.AMBIGUOUS -> awgText("Multiple matching endpoints; automatic selection stopped.","Найдено несколько эндпоинтов; автоподбор остановлен.")
                             ProtonTcpEndpointLookup.Status.OFFLINE -> awgText("Server is marked offline.","Сервер отмечен как недоступный.")
                             ProtonTcpEndpointLookup.Status.INVALID -> awgText("Invalid config or TCP metadata. No endpoint selected.","Некорректный конфиг или TCP-метаданные. Эндпоинт не выбран.")
-                            ProtonTcpEndpointLookup.Status.ACCESS_DENIED -> awgText("Proton API denied guest access. Use a known endpoint or import a catalog.","Proton API отказал в гостевом доступе. Укажите известный эндпоинт или импортируйте каталог.")
-                            ProtonTcpEndpointLookup.Status.UNAVAILABLE -> awgText("Proton API unavailable. Manual entry and catalog import remain available.","Proton API недоступен. Доступны ручной ввод и импорт каталога.")
+                            ProtonTcpEndpointLookup.Status.ACCESS_DENIED -> awgText("Proton API rejected the request. See logs; manual entry and catalog import are available.","Proton API отклонил запрос. Подробности в логах; доступны ручной ввод и импорт каталога.")
+                            ProtonTcpEndpointLookup.Status.UNAVAILABLE -> awgText("Proton API lookup failed. See logs; manual entry and catalog import remain available.","Поиск через Proton API не удался. Подробности в логах; доступны ручной ввод и импорт каталога.")
                         }
                         Text(message, style = MaterialTheme.typography.bodySmall)
+                        if (lookup.status != ProtonTcpEndpointLookup.Status.FOUND && lookup.trace.isNotEmpty()) {
+                            lookup.trace.lastOrNull { it.kind != ProtonTcpEndpointLookup.Kind.OK }?.let {
+                                Text(it.line(), style = MaterialTheme.typography.bodySmall)
+                            }
+                            TextButton(onClick = onOpenLogs) { Text(awgText("View logs", "Логи")) }
+                        }
                         if (lookup.cached) Text(awgText("Cached metadata (up to 15 minutes).","Метаданные из кеша (до 15 минут)."), style = MaterialTheme.typography.bodySmall)
                         if (lookup.ports.isNotEmpty()) {
                             Text(awgText("Ports reported by Proton: ", "Порты из API Proton: ") + lookup.ports.joinToString(", "), style = MaterialTheme.typography.bodySmall)
