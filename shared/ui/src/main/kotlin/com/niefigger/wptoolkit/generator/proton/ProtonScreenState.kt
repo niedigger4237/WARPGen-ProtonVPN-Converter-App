@@ -49,6 +49,16 @@ internal class ProtonScreenState(
     var nativePort by mutableStateOf("")
         private set
     var nativeHost by mutableStateOf("")
+    var tcpStrategy by mutableStateOf("split")
+        private set
+
+    fun changeTcpStrategy(value: String) {
+        if (busy || resetRequested || nativeTransport != ProtonEndpointCatalog.Transport.TCP_BYEDPI ||
+            value !in listOf("baseline", "split", "split_multi", "adaptive") || tcpStrategy == value) return
+        tcpStrategy = value
+        previousResult = null; previousOptions = null
+        invalidate()
+    }
         private set
     val manualTcpMode: Boolean get() =
         nativeTransport == ProtonEndpointCatalog.Transport.TCP_BYEDPI && catalog.isEmpty()
@@ -193,6 +203,7 @@ internal class ProtonScreenState(
         if (busy || resetRequested || nativeTransport == value) return
         clearTcpLookup()
         nativeTransport = value
+        tcpStrategy = "split"
         if (value != ProtonEndpointCatalog.Transport.UDP) overMasque = false
         nativePort = ""
         nativeHost = ""
@@ -396,6 +407,7 @@ internal class ProtonScreenState(
         sources = emptyList()
         catalog = emptyList()
         nativeTransport = null
+        tcpStrategy = "split"
         nativePort = ""
         nativeHost = ""
         overMasque = false
@@ -449,6 +461,7 @@ internal class ProtonScreenState(
     fun convert(scope: CoroutineScope) {
         if (!canConvert) return
         val transport = nativeTransport
+        val strategy = tcpStrategy.takeIf { transport == ProtonEndpointCatalog.Transport.TCP_BYEDPI }.orEmpty()
         val standalone = transport == null && options.format == ProtonConfExporter.Format.NF_AWG
         // Legacy controls remain in the editor, but cannot change a standalone peer.
         val snapshot = if (standalone) ProtonConfExporter.Options(format = options.format,
@@ -554,7 +567,7 @@ internal class ProtonScreenState(
                 else if (transport == null) convertBatch(input, snapshot) else
                     withContext(Dispatchers.Default) {
                         val context = currentCoroutineContext()
-                        ProtonNativeExporter.convert(input, records, transport, port, manualHost = manualHost) { context.ensureActive() }
+                        ProtonNativeExporter.convert(input, records, transport, port, manualHost = manualHost, tcpStrategy = strategy) { context.ensureActive() }
                     }
                 currentCoroutineContext().ensureActive()
                 if (id == operationId && revision == expected) {
