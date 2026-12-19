@@ -121,10 +121,22 @@ internal fun ProtonScreen(
                             } }
                     }
                 }
-                OutlinedTextField(state.nativePort, state::changeNativePort, Modifier.fillMaxWidth(),
-                    enabled = !busy, singleLine = true, label = { Text(if (state.overMasque && state.catalog.isEmpty()) "Proton port (blank = original port)" else "Port (optional if catalog has one)") })
-                Text(if (state.overMasque) "Catalog is optional for Proton over WARP. Without it the original WireGuard endpoint and port are used. A supplied catalog must match the profile." else "Select .conf files and a decoded catalog JSON. Choose a port if the catalog does not specify a single port. DNS is exported in a config fragment.",
-                    style = MaterialTheme.typography.bodySmall)
+                if (state.manualTcpMode) {
+                    OutlinedTextField(state.nativeHost, state::changeNativeHost, Modifier.fillMaxWidth(),
+                        enabled = !busy, singleLine = true, label = { Text(awgText("TCP endpoint IP", "IP TCP-сервера")) })
+                    OutlinedTextField(state.nativePort, state::changeNativePort, Modifier.fillMaxWidth(),
+                        enabled = !busy, singleLine = true, label = { Text(awgText("TCP port (required)", "TCP-порт (обязательно)")) })
+                    Text(awgText("Catalog optional. Enter a known TCP IP and port; UDP values are not assumed to support TCP.", "Каталог необязателен. Укажите известные IP и порт TCP; поддержка TCP адресом UDP не предполагается."), style = MaterialTheme.typography.bodySmall)
+                    if (!state.manualTcpEndpointValid || sources.size != 1) {
+                        Text(awgText("Select one .conf and enter a valid IP and TCP port (1–65535).", "Выберите один .conf и укажите корректный IP и TCP-порт (1–65535)."), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error)
+                    }
+                } else {
+                    OutlinedTextField(state.nativePort, state::changeNativePort, Modifier.fillMaxWidth(),
+                        enabled = !busy, singleLine = true, label = { Text(if (state.overMasque && state.catalog.isEmpty()) "Proton port (blank = original port)" else "Port (optional if catalog has one)") })
+                    Text(if (state.overMasque) "Catalog is optional for Proton over WARP. Without it the original WireGuard endpoint and port are used. A supplied catalog must match the profile." else "Select .conf files and a decoded catalog JSON. Choose a port if the catalog does not specify a single port. DNS is exported in a config fragment.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
         if (state.nativeTransport == null) {
