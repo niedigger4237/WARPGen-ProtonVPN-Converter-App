@@ -110,7 +110,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: niedigger4237/NieFigger-Core
-          ref: 1d8e6b7584e1e96fbdeb797679c51bdd8b23f8be
+          ref: 9eb032cc63125a0affbd937f269d2e1ef2ad78d5
           path: .nf-probe-android
           persist-credentials: false
       - uses: actions/setup-go@v6
@@ -228,7 +228,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: niedigger4237/NieFigger-Core
-          ref: 1d8e6b7584e1e96fbdeb797679c51bdd8b23f8be
+          ref: 9eb032cc63125a0affbd937f269d2e1ef2ad78d5
           path: .nf-core-check
           persist-credentials: false
       - uses: actions/setup-go@v6
@@ -379,7 +379,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: niedigger4237/NieFigger-Core
-          ref: 1d8e6b7584e1e96fbdeb797679c51bdd8b23f8be
+          ref: 9eb032cc63125a0affbd937f269d2e1ef2ad78d5
           path: .nf-probe-core
           persist-credentials: false
       - uses: actions/setup-go@v6

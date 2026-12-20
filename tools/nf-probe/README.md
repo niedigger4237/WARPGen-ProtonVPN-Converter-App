@@ -1,7 +1,7 @@
 # WP Toolkit NF Core probe (experimental)
 
-The helper is compiled inside NF Core commit 1d8e6b7584e1e96fbdeb797679c51bdd8b23f8be:
-https://github.com/niedigger4237/NieFigger-Core/tree/1d8e6b7584e1e96fbdeb797679c51bdd8b23f8be/source/sing-box
+The helper is compiled inside NF Core commit 9eb032cc63125a0affbd937f269d2e1ef2ad78d5:
+https://github.com/niedigger4237/NieFigger-Core/tree/9eb032cc63125a0affbd937f269d2e1ef2ad78d5/source/sing-box
 
 The source of the helper is in this directory. The Windows preview uses the
 pinned source, Go 1.26.12 and the existing NF Core feature tags. The corresponding
