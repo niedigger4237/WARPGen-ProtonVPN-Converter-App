@@ -1,10 +1,10 @@
 # WP Toolkit NF Core probe (experimental)
 
-The helper is compiled inside NF Core commit 0977990a113b854732d2562ef1329461d5f1ca09:
-https://github.com/niedigger4237/NieFigger-Core/tree/0977990a113b854732d2562ef1329461d5f1ca09/source/sing-box
+The helper is compiled inside NF Core commit 1d8e6b7584e1e96fbdeb797679c51bdd8b23f8be:
+https://github.com/niedigger4237/NieFigger-Core/tree/1d8e6b7584e1e96fbdeb797679c51bdd8b23f8be/source/sing-box
 
 The source of the helper is in this directory. The Windows preview uses the
-pinned source, Go 1.26.4 and the existing NF Core feature tags. The corresponding
+pinned source, Go 1.26.12 and the existing NF Core feature tags. The corresponding
 core license is included in the package. Build commands are in packages.yml.
 This is a one-shot HTTPS connectivity probe, not a VPN service. It reads one
 bounded JSON document from stdin and writes one latency line on success.
