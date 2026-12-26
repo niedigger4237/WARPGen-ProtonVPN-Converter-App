@@ -8,6 +8,10 @@ on:
         required: true
         default: '1.0'
         type: string
+      publish:
+        description: 'Publish the stable packages as a GitHub Release'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -28,6 +32,7 @@ jobs:
         id: tag
         env:
           VERSION: ${{ inputs.version }}
+          PUBLISH: ${{ inputs.publish }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -38,10 +43,12 @@ jobs:
           tag="release-v$VERSION"
           RELEASE_VERSION="$tag" python3 tools/version.py --platform android --release --json
           RELEASE_VERSION="$tag" python3 tools/version.py --platform windows --release --json
-          existing=$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/android-v$VERSION" "refs/tags/windows-v$VERSION")
-          if [[ -n "$existing" ]] || gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "::error::Release or tag already exists. Choose a new version or inspect an unfinished draft."
-            exit 1
+          if [[ "$PUBLISH" == true ]]; then
+            existing=$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/android-v$VERSION" "refs/tags/windows-v$VERSION")
+            if [[ -n "$existing" ]] || gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "::error::Release or tag already exists. Choose a new version or inspect an unfinished draft."
+              exit 1
+            fi
           fi
           printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
 
@@ -58,6 +65,7 @@ jobs:
       ALIAS_PASS: ${{ secrets.ALIAS_PASS }}
 
   publish:
+    if: inputs.publish
     needs: [validate, build]
     runs-on: ubuntu-latest
     permissions:
