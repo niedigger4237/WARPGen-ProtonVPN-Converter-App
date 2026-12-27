@@ -16,7 +16,7 @@ sourceSets.main { resources.srcDir("../shared/core/src/main/resources") }
 
 // Same build version used for the portable artifact, not a hard-coded About label.
 val displayVersion = providers.environmentVariable("DESKTOP_VERSION")
-    .orElse(providers.environmentVariable("DESKTOP_PACKAGE_VERSION")).orElse("1.0.0")
+    .orElse(providers.environmentVariable("DESKTOP_PACKAGE_VERSION")).orElse("1.2.0")
 val versionResource = layout.buildDirectory.file("generated/toolkit-version/wptoolkit-version.txt")
 val generateVersionResource = tasks.register("generateVersionResource") {
     inputs.property("displayVersion", displayVersion)
@@ -60,7 +60,7 @@ compose.desktop {
         }
         nativeDistributions {
             packageName = "WPToolkit"
-            packageVersion = providers.environmentVariable("DESKTOP_PACKAGE_VERSION").orElse("1.0.0").get()
+            packageVersion = providers.environmentVariable("DESKTOP_PACKAGE_VERSION").orElse("1.2.0").get()
             modules("java.desktop", "java.net.http", "java.naming", "java.logging", "jdk.crypto.ec", "jdk.unsupported")
             windows {
                 iconFile.set(project.file("src/main/resources/icon.ico"))
@@ -141,7 +141,7 @@ tasks.register<Zip>("portableZip") {
         into("licenses/ByeDPIManager")
     }
     destinationDirectory.set(layout.buildDirectory.dir("portable"))
-    archiveFileName.set("WPToolkit-${providers.environmentVariable("DESKTOP_VERSION").orElse("1.0.0").get()}-windows-x64.zip")
+    archiveFileName.set("WPToolkit-${providers.environmentVariable("DESKTOP_VERSION").orElse("1.2.0").get()}-windows-x64.zip")
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
     doFirst {

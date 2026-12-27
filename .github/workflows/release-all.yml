@@ -86,19 +86,5 @@ jobs:
           TAG: ${{ needs.validate.outputs.tag }}
           VERSION: ${{ inputs.version }}
         run: |
-          set -euo pipefail
-          RELEASE_VERSION="$TAG" python3 tools/version.py --platform android --release --json
-          RELEASE_VERSION="$TAG" python3 tools/version.py --platform windows --release --json
-          apk="packages/android/WPToolkit-$VERSION-android.apk"
-          zip="packages/windows/WPToolkit-$VERSION-windows-x64.zip"
-          test -s "$apk"
-          test -s "$zip"
-          existing=$(git ls-remote --tags origin "refs/tags/$TAG" "refs/tags/android-v$VERSION" "refs/tags/windows-v$VERSION")
-          if [[ -n "$existing" ]] || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "::error::Release or tag already exists"
-            exit 1
-          fi
-          # Publish only after both files have been uploaded to the same draft.
-          gh release create "$TAG" "$apk" "$zip" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "WP Toolkit $VERSION" --generate-notes --draft
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets,isDraft | python3 -c 'import json, sys; data = json.load(sys.stdin); expected = set(sys.argv[1:]); actual = {asset["name"] for asset in data["assets"] if asset["size"] > 0}; sys.exit(0 if data["isDraft"] and actual == expected else "Draft release assets are incomplete")' "$(basename "$apk")" "$(basename "$zip")"
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+          bash tools/publish_release.sh "packages/android/WPToolkit-$VERSION-android.apk" \
+            "packages/windows/WPToolkit-$VERSION-windows-x64.zip"
