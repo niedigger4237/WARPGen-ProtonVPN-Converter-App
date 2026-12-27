@@ -1,90 +1,59 @@
-name: Release All
-
+name: Publish verified WP Toolkit 1.2
 on:
   workflow_dispatch:
-    inputs:
-      version:
-        description: 'Version (e.g. 1.0 or 1.0.1)'
-        required: true
-        default: '1.0'
-        type: string
-      publish:
-        description: 'Publish the stable packages as a GitHub Release'
-        type: boolean
-        default: false
-
 permissions:
   contents: read
-
-# Serialize stable publication.
-concurrency:
-  group: stable-release
-  cancel-in-progress: false
-
 jobs:
-  validate:
-    runs-on: ubuntu-latest
-    outputs:
-      tag: ${{ steps.tag.outputs.tag }}
-    steps:
-      - uses: actions/checkout@v5
-      - name: Validate release tag
-        id: tag
-        env:
-          VERSION: ${{ inputs.version }}
-          PUBLISH: ${{ inputs.publish }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
-            echo "::error::Stable releases must be built from main. Use Preview for audit branches."
-            exit 1
-          fi
-          tag="release-v$VERSION"
-          RELEASE_VERSION="$tag" python3 tools/version.py --platform android --release --json
-          RELEASE_VERSION="$tag" python3 tools/version.py --platform windows --release --json
-          if [[ "$PUBLISH" == true ]]; then
-            existing=$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/android-v$VERSION" "refs/tags/windows-v$VERSION")
-            if [[ -n "$existing" ]] || gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-              echo "::error::Release or tag already exists. Choose a new version or inspect an unfinished draft."
-              exit 1
-            fi
-          fi
-          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
-
-  build:
-    needs: validate
-    uses: ./.github/workflows/packages.yml
-    with:
-      platform: all
-      release: true
-      version: ${{ needs.validate.outputs.tag }}
-    secrets:
-      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-      KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
-      ALIAS_PASS: ${{ secrets.ALIAS_PASS }}
-
-  publish:
-    if: inputs.publish
-    needs: [validate, build]
+  promote:
+    if: github.ref == 'refs/heads/release/publish-wptoolkit-1.2'
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TARGET: 0ac4a4f6792f560816af7e0ad29a33e6daceeceb
+      TAG: release-v1.2
+      DRAFT: '499004096'
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v7
         with:
-          name: WPToolkit-android
-          path: packages/android
-      - uses: actions/download-artifact@v7
-        with:
-          name: WPToolkit-windows
-          path: packages/windows
-      - name: Publish combined Android and Windows release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.validate.outputs.tag }}
-          VERSION: ${{ inputs.version }}
+          ref: 0ac4a4f6792f560816af7e0ad29a33e6daceeceb
+          persist-credentials: false
+      - name: Validate accepted build and empty draft
         run: |
-          bash tools/publish_release.sh "packages/android/WPToolkit-$VERSION-android.apk" \
-            "packages/windows/WPToolkit-$VERSION-windows-x64.zip"
+          set -euo pipefail
+          test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$TARGET"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52028949882" |
+            jq -e --arg target "$TARGET" '.head_sha == $target and .head_branch == "main" and .conclusion == "success" and .path == ".github/workflows/release-all.yml"'
+          gh api "repos/$GITHUB_REPOSITORY/releases/$DRAFT" |
+            jq -e --arg target "$TARGET" --arg tag "$TAG" '.draft and (.prerelease | not) and .target_commitish == $target and .tag_name == $tag and (.assets | length == 0)'
+          test -z "$(git ls-remote --tags origin refs/tags/release-v1.2 refs/tags/android-v1.2 refs/tags/windows-v1.2)"
+      - uses: actions/download-artifact@v7
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52028949882
+          artifact-ids: 17943846832,17943129619
+          merge-multiple: true
+          path: packages
+      - name: Upload exact stable packages and publish
+        working-directory: packages
+        run: |
+          set -euo pipefail
+          cat > SHA256SUMS.txt <<'SUMS'
+          18fccc9a466aa5ce82b83f852c14dd9a71d925e398499ea0d09a62485c75207b  WPToolkit-1.2-android.apk
+          c07d75eb9adf43b39736af6a31817378093bdef2f16d563197f54284bb2f3728  WPToolkit-1.2-windows-x64.zip
+          SUMS
+          sha256sum -c SHA256SUMS.txt
+          files=(WPToolkit-1.2-android.apk WPToolkit-1.2-windows-x64.zip SHA256SUMS.txt)
+          gh release upload "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY"
+          record="$(gh api "repos/$GITHUB_REPOSITORY/releases/$DRAFT")"
+          jq -e '.draft and (.assets | length == 3)' <<< "$record"
+          for file in "${files[@]}"; do
+            size="$(wc -c < "$file" | tr -d ' ')"
+            digest="sha256:$(sha256sum "$file" | cut -d ' ' -f1)"
+            jq -e --arg name "$file" --argjson size "$size" --arg digest "$digest" \
+              'any(.assets[]; .name == $name and .size == $size and .state == "uploaded" and
+               (.digest == null or .digest == $digest))' <<< "$record"
+          done
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
