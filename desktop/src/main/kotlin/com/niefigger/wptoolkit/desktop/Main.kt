@@ -27,6 +27,7 @@ import com.niefigger.wptoolkit.generator.warp.WindowsDpiSettings
 import com.niefigger.wptoolkit.generator.warp.WindowsDpiTransport
 import com.niefigger.wptoolkit.generator.warp.WindowsWarpAccountStore
 import com.niefigger.wptoolkit.generator.warp.WindowsMasqueAccountStore
+import com.niefigger.wptoolkit.generator.warp.windowsMasqueCache
 import com.niefigger.wptoolkit.generator.warp.WindowsDpiSettingsDialog
 import java.nio.file.Path
 import kotlinx.coroutines.launch
@@ -68,7 +69,8 @@ private fun launchApplication() = application {
         val dpi = remember(dpiSettings) { WindowsDpiTransport(dpiSettings) }
         val nativeProbe = remember { WindowsNativeProbe.locate()?.let { runner -> runner::probe } }
         val model = remember(scope, dpi) { WarpViewModel(::asset, scope, dpi::register, accountStore = WindowsWarpAccountStore(),
-            masqueStore = WindowsMasqueAccountStore(), probe = nativeProbe, network = ::windowsPhysicalNetwork, initialPreferences = preferences) }
+            masqueStore = WindowsMasqueAccountStore(), probe = nativeProbe, network = ::windowsPhysicalNetwork,
+            strategyCache = windowsMasqueCache(), strategyNetwork = ::windowsMasqueNetwork, initialPreferences = preferences) }
         val warpState by model.state.collectAsState()
         DisposableEffect(model) {
             onDispose { model.dispose() }

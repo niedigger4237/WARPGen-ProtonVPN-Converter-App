@@ -15,6 +15,12 @@ internal class AndroidWarpViewModel(application: Application) : AndroidViewModel
         network = { com.niefigger.wptoolkit.physicalNetwork(application) },
         accountStore = AndroidWarpAccountStore(application),
         masqueStore = AndroidMasqueAccountStore(application),
+        strategyCache = androidMasqueCache(application),
+        strategyNetwork = {
+            androidMasqueNetwork(application) {
+                application.getSystemService(android.net.ConnectivityManager::class.java)?.activeNetwork
+            }
+        },
         initialPreferences = AndroidToolkitPreferences(application).read()
     )
 
