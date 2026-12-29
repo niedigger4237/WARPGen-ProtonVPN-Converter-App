@@ -111,6 +111,9 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
             GeneratorChoice(awgText("AWG selection", "Подбор AWG"),
                 listOf<ProtonAwgSelection.Mode?>(null) + ProtonAwgSelection.Mode.entries,
                 state.mode, enabled, model::mode, display = ::awgModeLabel)
+            if (state.mode != null) awgConflict(s)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        } else if (s.format == WarpGenerator.Format.AWG) {
+            Text(awgText("Manual only. This build has no active probe.", "Только ручной режим. В сборке нет активной проверки."))
         }
         GeneratorChoice("Endpoint", WarpPresets.EndpointMode.entries, s.endpointMode, enabled,
                 { model.settings(s.copy(endpointMode = it)) }, Icons.Filled.Dns)

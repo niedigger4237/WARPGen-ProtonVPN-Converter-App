@@ -11,3 +11,15 @@ internal fun awgModeLabel(mode: ProtonAwgSelection.Mode?) = when (mode) {
     ProtonAwgSelection.Mode.FIRST_VERIFIED -> awgText("First verified", "Первый проверенный")
     ProtonAwgSelection.Mode.LOWEST_LATENCY -> awgText("Lowest latency", "Минимальная задержка")
 }
+
+internal fun awgConflict(s: WarpGenerator.Settings): String? = when {
+    !s.ipv6 -> awgText("Enable IPv6 for verification.", "Для проверки включите IPv6.")
+    s.excludeLan || s.sites.isNotEmpty() -> awgText("Remove split routes or use Manual.", "Уберите исключения маршрутов или выберите ручной режим.")
+    s.endpointMode != WarpPresets.EndpointMode.RANDOM -> awgText("Choose a random endpoint or use Manual.", "Выберите случайный адрес или ручной режим.")
+    s.nativeProfile != null || s.domain.isNotBlank() || s.i.any { it.isNotBlank() } ->
+        awgText("Custom signatures, domains and profiles require Manual.", "Собственные сигнатуры, домены и профили требуют ручного режима.")
+    s.awg3Enabled -> awgText("AWG 3 ranges require Manual.", "Диапазоны AWG 3 требуют ручного режима.")
+    s.awg31Enabled && (s.randomTrailers || s.disableCookies) ->
+        awgText("Disable RandomTrailers and DisableCookies or use Manual.", "Отключите RandomTrailers и DisableCookies или выберите ручной режим.")
+    else -> null
+}

@@ -54,13 +54,16 @@ internal class WarpViewModel(
         val canShowEditActions: Boolean get() = accountAddress != null && (output == null || busy)
     }
     val canProbe get() = probe != null
+    private var preferredAwg = ProtonAwgSelection.Mode.ADAPTIVE.takeIf { canProbe }
     private val hints = ProtonAwgNetworkCache<AwgScope>({ System.nanoTime() / 1_000_000 })
     private var reuse = initialPreferences.reuseAwg
     fun mode(value: ProtonAwgSelection.Mode?) {
         val s = state.value
         if (!disposed && canProbe && !s.busy && !s.resetRequested && s.output == null &&
-            s.protocol == Protocol.WIREGUARD && s.settings.format == WarpGenerator.Format.AWG)
+            s.protocol == Protocol.WIREGUARD && s.settings.format == WarpGenerator.Format.AWG) {
+            preferredAwg = value
             mutableState.value = s.copy(mode = value, verification = null, error = null)
+        }
     }
     private val generator = WarpGenerator(readAsset)
     val presets get() = generator.presets
@@ -70,6 +73,7 @@ internal class WarpViewModel(
         return if (transport == Transport.BYEDPI && (masque || registerDpi == null)) Transport.AUTO else transport
     }
     private val mutableState = MutableStateFlow(State(
+        mode = preferredAwg,
         rememberAccount = accountStore?.exists() == true,
         transport = registration(initialPreferences.wireGuardRegistration, false)))
     val state = mutableState.asStateFlow()
@@ -133,7 +137,7 @@ internal class WarpViewModel(
         if (disposed || s.busy || s.resetRequested || value == s.protocol) return
         val masque = value == Protocol.MASQUE
         if (s.protocol == Protocol.MASQUE) masqueTransport = s.transport else wgTransport = s.transport
-        mutableState.value = s.copy(protocol = value, mode = null, verification = null, output = null, error = null,
+        mutableState.value = s.copy(protocol = value, mode = preferredAwg.takeIf { !masque && s.settings.format == WarpGenerator.Format.AWG }, verification = null, output = null, error = null,
             transport = if (masque) masqueTransport else wgTransport,
             accountAddress = if (masque) masqueAccount?.let { it.ipv4.ifEmpty { it.ipv6 } } else account?.ipv4,
             rememberAccount = if (masque) rememberMasque else rememberWg)
@@ -162,7 +166,7 @@ internal class WarpViewModel(
                 if (v == applied.i[index] && original.i[index].isBlank()) "" else v
             })
         }
-        mutableState.value = mutableState.value.copy(settings = next, mode = state.value.mode.takeIf { next.format == WarpGenerator.Format.AWG }, error = null, output = null)
+        mutableState.value = mutableState.value.copy(settings = next, mode = preferredAwg.takeIf { next.format == WarpGenerator.Format.AWG }, error = null, output = null)
     }
 
     fun transport(value: Transport) {
@@ -202,7 +206,7 @@ internal class WarpViewModel(
     fun editConfiguration() {
         if (!disposed && !mutableState.value.busy && !mutableState.value.resetRequested) {
             val s = mutableState.value
-            mutableState.value = s.copy(output = null, error = null, mode = null, verification = null,
+            mutableState.value = s.copy(output = null, error = null, verification = null,
                 settings = if (s.protocol == Protocol.WIREGUARD && s.output != null && s.mode == null)
                     appliedWg ?: s.settings else s.settings)
         }
@@ -398,7 +402,7 @@ internal class WarpViewModel(
             generator.validate(snapshot.settings)
         } catch (e: IllegalArgumentException) {
             log(id, LogEvent.INVALID_SETTINGS, classify(e))
-            val reason = if (snapshot.mode == null) e.message else awgText(
+            val reason = if (snapshot.mode == null) e.message else awgConflict(snapshot.settings) ?: e.message ?: awgText(
                 "Use full dual-stack AWG, random endpoint and automatic signatures. Disable AWG 3 ranges and 3.1 flags.",
                 "Нужны полные маршруты IPv4 и IPv6, случайный адрес и автоматические сигнатуры. Отключите диапазоны AWG 3 и флаги 3.1.")
             mutableState.value = snapshot.copy(error = reason, output = null)

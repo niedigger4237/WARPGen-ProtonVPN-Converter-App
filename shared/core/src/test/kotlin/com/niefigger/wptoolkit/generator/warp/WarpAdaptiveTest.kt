@@ -45,12 +45,18 @@ class WarpAdaptiveTest {
         var registrations = 0
         val model = WarpViewModel(::asset, this, registerNetwork = { registrations++; account },
             network = { network }, probe = { if (++calls == 3) network++; 25 })
+        assertEquals(ProtonAwgSelection.Mode.ADAPTIVE, model.state.value.mode)
+        model.mode(null)
+        model.protocol(WarpViewModel.Protocol.MASQUE)
+        model.protocol(WarpViewModel.Protocol.WIREGUARD)
         assertNull(model.state.value.mode)
         val manual = model.state.value.settings
         model.mode(ProtonAwgSelection.Mode.FIRST_VERIFIED)
         suspend fun run() = withTimeout(10000) { model.generate(); model.state.first { !it.busy } }
         val first = run()
         assertNotNull(first.output)
+        model.editConfiguration()
+        assertEquals(ProtonAwgSelection.Mode.FIRST_VERIFIED, model.state.value.mode)
         assertEquals(first.output!!.text, run().output!!.text)
         assertNull(run().output)
         assertEquals(3, calls)
