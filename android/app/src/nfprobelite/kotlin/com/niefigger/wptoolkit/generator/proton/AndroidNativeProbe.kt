@@ -1,5 +1,7 @@
 package com.niefigger.wptoolkit.generator.proton
 
+import com.niefigger.wptoolkit.generator.warp.MasqueTrace
+import kotlinx.coroutines.currentCoroutineContext
 import com.niefigger.wptoolkit.nativecore.nfprobeliteapi.Nfprobeliteapi
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +39,9 @@ internal object AndroidNativeProbe {
                 catch (e: Exception) { throw ProtonDiagnostics.NativeFailure(ProtonDiagnostics.nativeCode(e.message)) }
                 ensureActive()
                 require(ms in 1L..30000L)
+                currentCoroutineContext()[MasqueTrace]?.let { trace ->
+                    try { trace.accept(session.diagnostics()) } catch (_: NoSuchMethodError) { /* V1 */ }
+                }
                 ms.toInt()
             } finally {
                 withContext(NonCancellable) {
