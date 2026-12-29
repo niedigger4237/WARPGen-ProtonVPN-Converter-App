@@ -1,6 +1,10 @@
 package com.niefigger.wptoolkit.generator.proton
 
 import com.niefigger.wptoolkit.generator.warp.MasqueAccount
+import com.niefigger.wptoolkit.generator.warp.MasqueMode
+import com.niefigger.wptoolkit.generator.warp.MasqueOptions
+import com.niefigger.wptoolkit.generator.warp.MasquePool
+import com.niefigger.wptoolkit.generator.warp.MasqueSelection
 import com.niefigger.wptoolkit.generator.warp.MasqueExporter
 import com.niefigger.wptoolkit.generator.warp.MasqueKeys
 import com.niefigger.wptoolkit.generator.warp.WarpRegistration
@@ -43,6 +47,15 @@ class ProbeLiteFixturesTest {
             val outer = MasqueExporter.render(account, MasqueExporter.Settings(MasqueExporter.Format.NF_CORE,
                 mode, http2Address = "192.0.2.3", http2Port = "8443"))
             emit("masque-" + mode.name.lowercase(java.util.Locale.ROOT), ProtonMasqueChain.compose(proton, outer.text))
+        }
+        val pool = MasquePool(asset("generator/masque_endpoints.json"))
+        val choices = pool.candidates(account, MasqueExporter.Settings(),
+            MasqueOptions(mode = MasqueMode.EXHAUSTIVE)).take(15)
+        check(choices.size == 15)
+        val selector = MasqueSelection()
+        choices.forEachIndexed { i, candidate ->
+            val out = MasqueExporter.render(account, candidate.choice.settings())
+            File(dir, "candidate-$i.json").writeText(selector.probeConfig(out.text))
         }
         val session = ProtonAwgPreparation.Session(::asset) {
             WarpRegistration.Account(key(1), key(2), "172.16.0.2/32", "2001:db8::2/128")

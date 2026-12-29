@@ -3,6 +3,7 @@ package nfprobelite
 
 import (
  "os"
+ "strconv"
  "path/filepath"
  "testing"
  "github.com/sagernet/sing-box/log"
@@ -14,6 +15,20 @@ func TestKotlinProbeFixtures(t *testing.T) {
  dir:=os.Getenv("WPTOOLKIT_LITE_FIXTURES")
  if dir=="" {t.Skip("Kotlin fixture directory not supplied")}
  logger:=log.NewNOPFactory().Logger()
+ t.Run("adaptive standalone MASQUE",func(t *testing.T){
+  for i:=0;i<15;i++{
+   raw,err:=os.ReadFile(filepath.Join(dir,"candidate-"+strconv.Itoa(i)+".json"))
+   if err!=nil{t.Fatal("candidate missing")}
+   p,err:=parseProbe(raw)
+   clear(raw)
+   if err!=nil||p.outerMASQUE==nil||p.inner!=nil||p.outerWG!=nil||p.dns.Addr.String()!="1.1.1.1"{
+    t.Fatalf("invalid graph for candidate %d",i)
+   }
+   if _,err:=p.outerMASQUE.options(t.Context(),logger,numericUnderlay{});err!=nil{
+    t.Fatalf("rejected MASQUE candidate %d",i)
+   }
+  }
+ })
  for _,kind:=range []string{"awg","awg-QUIC","awg-CHROME","awg-FIREFOX","awg-DNS","awg-STUN","awg-SIP","masque-h2","masque-h3","masque-auto"}{
   for _,stage:=range []string{"outer","chain"}{
    t.Run(kind+"/"+stage,func(t *testing.T){
