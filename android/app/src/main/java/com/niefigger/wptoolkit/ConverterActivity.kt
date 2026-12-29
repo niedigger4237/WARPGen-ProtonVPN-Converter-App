@@ -1,5 +1,6 @@
 package com.niefigger.wptoolkit
 
+import com.niefigger.wptoolkit.generator.warp.awgText
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -401,21 +402,21 @@ private fun WarpEditActionBar(model: WarpViewModel, state: WarpViewModel.State) 
                     enabled = !state.busy,
                     modifier = Modifier.size(48.dp)
                 ) {
-                    Icon(Icons.Filled.Refresh, contentDescription = "Reset account",
+                    Icon(Icons.Filled.Refresh, contentDescription = awgText("Reset account", "Сбросить аккаунт"),
                         tint = if (state.busy) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                         else MaterialTheme.colorScheme.error)
                 }
                 if (state.busy) {
                     OutlinedButton(onClick = model::cancel,
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                        Text("Cancel")
+                        Text(awgText("Cancel", "Отмена"))
                     }
                 } else {
                     Button(onClick = {
                         focusManager.clearFocus()
                         model.generate()
                     }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                        Text("Apply configuration")
+                        Text(awgText("Apply configuration", "Применить"))
                     }
                 }
             }

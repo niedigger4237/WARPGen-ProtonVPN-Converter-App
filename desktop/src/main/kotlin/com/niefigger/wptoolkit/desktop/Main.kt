@@ -1,5 +1,6 @@
 package com.niefigger.wptoolkit.desktop
 
+import com.niefigger.wptoolkit.generator.warp.awgText
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -135,7 +136,7 @@ private fun launchApplication() = application {
                                     if (page == ToolkitPage.WARP && warpState.canShowEditActions) {
                                         Spacer(Modifier.weight(1f))
                                         HorizontalDivider()
-                                        Text("Configuration", style = MaterialTheme.typography.labelLarge,
+                                        Text(awgText("Configuration", "Конфигурация"), style = MaterialTheme.typography.labelLarge,
                                             modifier = Modifier.padding(horizontal = 8.dp))
                                         warpState.error?.let {
                                             Text(it, color = MaterialTheme.colorScheme.error,
@@ -146,17 +147,17 @@ private fun launchApplication() = application {
                                         if (warpState.busy) {
                                             LinearProgressIndicator(Modifier.fillMaxWidth())
                                             OutlinedButton(onClick = model::cancel, modifier = Modifier.fillMaxWidth()) {
-                                                Text("Cancel")
+                                                Text(awgText("Cancel", "Отмена"))
                                             }
                                         } else {
                                             Button(onClick = model::generate, modifier = Modifier.fillMaxWidth()) {
-                                                Text("Apply configuration")
+                                                Text(awgText("Apply configuration", "Применить"))
                                             }
                                         }
                                         OutlinedButton(onClick = model::requestResetAccount, enabled = !warpState.busy,
                                             modifier = Modifier.fillMaxWidth(),
                                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                                            Text("Reset account")
+                                            Text(awgText("Reset account", "Сбросить аккаунт"))
                                         }
                                     } else if (page == ToolkitPage.PROTON && proton.isEditing) {
                                         Spacer(Modifier.weight(1f))
