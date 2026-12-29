@@ -35,7 +35,9 @@ jobs:
               match = re.search(r'([A-Za-z0-9_]+\.kt:[0-9]+:[0-9]+.{0,180})',line)
               if match and (' e: ' in line or 'error:' in line):
                   errors.append(match[1])
-              elif re.search(r' FAILED|tests completed,|Execution failed for task|(?:Exception|Error) at |^\S+ +(?:Caused by|> |[A-Za-z0-9_.]+Exception)|What went wrong|FAILED in|^\S+ e: ',line):
+              elif re.search(r' FAILED|tests completed,|Execution failed for task|(?:Exception|Error) at |^\S+ +(?:Caused by|> (?!Task)|[A-Za-z0-9_.]+Exception)|What went wrong|FAILED in|^\S+ e: ',line):
+                  errors.append(line[28:198])
+              elif 'FAILED' in line:
                   errors.append(line[28:198])
           for text in list(dict.fromkeys(errors))[:24]:
               if not re.search(r'token|password|authorization|secret|://|[A-Za-z0-9+/=]{54}',text,re.I):
