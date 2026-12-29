@@ -23,3 +23,22 @@ internal fun awgConflict(s: WarpGenerator.Settings): String? = when {
         awgText("Disable RandomTrailers and DisableCookies or use Manual.", "Отключите RandomTrailers и DisableCookies или выберите ручной режим.")
     else -> null
 }
+
+internal fun masqueStage(stage: MasqueStage) = when (stage) {
+    MasqueStage.PROBE -> awgText("Tunnel · DNS · HTTPS", "Туннель · DNS · HTTPS")
+    MasqueStage.CONFIG -> awgText("Invalid configuration", "Неверная конфигурация")
+    MasqueStage.TLS -> awgText("TLS failure", "Ошибка TLS")
+    MasqueStage.CONNECT_IP -> awgText("CONNECT-IP failed", "Ошибка CONNECT-IP")
+    MasqueStage.DNS -> awgText("DNS failed", "Ошибка DNS")
+    MasqueStage.HTTPS -> awgText("HTTPS failed", "Ошибка HTTPS")
+    MasqueStage.TIMEOUT -> awgText("Time limit", "Тайм-аут")
+    MasqueStage.NETWORK_CHANGED -> awgText("Network changed", "Сеть сменилась")
+    MasqueStage.CONNECTION -> awgText("Connection failed", "Ошибка соединения")
+    MasqueStage.EXHAUSTED -> awgText("No verified candidate", "Нет проверенного варианта")
+    MasqueStage.CANCELLED -> awgText("Cancelled", "Отменено")
+    MasqueStage.CACHE -> awgText("Rechecking cached settings", "Повторная проверка из кэша")
+    MasqueStage.VERIFIED, MasqueStage.SELECTED -> awgText("Verified", "Проверено")
+    MasqueStage.CREATED -> awgText("Not tested", "Без проверки")
+    MasqueStage.START, MasqueStage.CANDIDATE -> awgText("Preparing", "Подготовка")
+    MasqueStage.RELEASE -> awgText("Closing", "Закрытие")
+}

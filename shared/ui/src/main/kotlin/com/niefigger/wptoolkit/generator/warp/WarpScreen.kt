@@ -80,23 +80,7 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
                 MasqueExporter.Http.H2 -> "HTTP/2 (TCP)"
                 MasqueExporter.Http.AUTO -> "Auto (HTTP/3 → HTTP/2)"
             } }
-            GeneratorField("TLS server name (SNI)", ms.sni, enabled) {
-                model.masqueSettings(ms.copy(sni = it))
-            }
-            Text("Used for the MASQUE TLS handshake. The registered peer public key is retained.",
-                style = MaterialTheme.typography.bodySmall)
-            if (ms.format == MasqueExporter.Format.NF_CORE) {
-                if (ms.http != MasqueExporter.Http.H3) {
-                    GeneratorField("HTTP/2 endpoint", ms.http2Address, enabled) {
-                        model.masqueSettings(ms.copy(http2Address = it))
-                    }
-                    GeneratorField("HTTP/2 port", ms.http2Port, enabled) {
-                        model.masqueSettings(ms.copy(http2Port = it))
-                    }
-                }
-                Text("Requires an experimental NF Core with MASQUE static import (M5 or newer). Live Cloudflare connectivity is not verified.",
-                    style = MaterialTheme.typography.bodySmall)
-            }
+            MasqueEditor(model, state)
             Text("Exported configurations contain a private key; keep it secret.",
                 style = MaterialTheme.typography.bodySmall)
         } else {
@@ -261,12 +245,13 @@ internal fun WarpScreen(model: WarpViewModel, onCopy: (String) -> Unit,
         state.output?.let { output ->
             Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.tertiaryContainer) {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.CheckCircle, null); Spacer(Modifier.width(12.dp)); Column(Modifier.weight(1f)) { Text("Configuration generated", style = MaterialTheme.typography.titleMedium); Text("Ready to use") }
+                    Icon(Icons.Filled.CheckCircle, null); Spacer(Modifier.width(12.dp)); Column(Modifier.weight(1f)) { Text("Configuration generated", style = MaterialTheme.typography.titleMedium); Text(if (state.verification != null || state.result?.ms != null) awgText("Verified", "Проверено") else awgText("Not tested", "Без проверки")) }
                 }
             }
             OutlinedButton(onClick = onOpenLogs, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Filled.List, null); Spacer(Modifier.width(8.dp)); Text("View logs")
             }
+            if (state.protocol == WarpViewModel.Protocol.MASQUE) MasqueSummary(state)
             GeneratorCard("Configuration") {
                 Text(output.fileName)
                 state.verification?.let { Text(awgText("Verified", "Проверено") + " · " + it) }

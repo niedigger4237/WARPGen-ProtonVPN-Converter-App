@@ -1,5 +1,7 @@
 package com.niefigger.wptoolkit.generator.common
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -35,7 +37,7 @@ internal fun ToolkitLogs(warp: List<String>, proton: List<String>, warpBusy: Boo
     }
     Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Unified diagnostics", style = MaterialTheme.typography.titleMedium)
-        Text("Session only · up to 200 events per tool · WARP generation is not a connectivity test.",
+        Text("Session only · up to 200 events per tool · Only verified results confirm connectivity.",
             style = MaterialTheme.typography.bodySmall)
         if (busy) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -47,12 +49,13 @@ internal fun ToolkitLogs(warp: List<String>, proton: List<String>, warpBusy: Boo
             LogSummary("Success", entries.count { it.level == GeneratorLog.Level.SUCCESS }, Modifier.weight(1f))
             LogSummary("Issues", entries.count { it.level == GeneratorLog.Level.ERROR || it.level == GeneratorLog.Level.WARNING }, Modifier.weight(1f))
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             GeneratorLog.Filter.entries.forEach { item ->
                 FilterChip(selected = filter == item, onClick = { filterName = item.name },
                     label = { Text(when (item) {
                         GeneratorLog.Filter.ALL -> "All"
                         GeneratorLog.Filter.WARP -> "WARP"
+                        GeneratorLog.Filter.MASQUE -> "MASQUE"
                         GeneratorLog.Filter.PROTON -> "Proton"
                         GeneratorLog.Filter.ERRORS -> "Issues"
                     }) })

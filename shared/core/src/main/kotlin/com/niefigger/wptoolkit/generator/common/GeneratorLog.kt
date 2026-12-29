@@ -5,12 +5,14 @@ package com.niefigger.wptoolkit.generator.common
 internal object GeneratorLog {
     enum class Source { WARP, PROTON }
     enum class Level { INFO, SUCCESS, WARNING, ERROR }
-    enum class Filter { ALL, WARP, PROTON, ERRORS }
+    enum class Filter { ALL, WARP, MASQUE, PROTON, ERRORS }
     data class Entry(val epochMs: Long, val source: Source, val event: String, val detail: String) {
         val level: Level get() = when (event) {
             "FAILED", "FAILURE", "WARP_FAILED", "PROTON_FAILED", "WARP_REGISTER_FAILED", "INVALID_SETTINGS" -> Level.ERROR
+            "MASQUE_TLS", "MASQUE_CONNECTION", "MASQUE_HTTPS", "MASQUE_DNS", "MASQUE_CONFIG",
+            "MASQUE_CONNECT_IP", "MASQUE_EXHAUSTED", "MASQUE_TIMEOUT", "MASQUE_NETWORK_CHANGED",
             "CANCELLED", "PREFLIGHT_UNAVAILABLE", "PARTIAL_SUCCESS" -> Level.WARNING
-            "SUCCESS", "REGISTERED", "WARP_REGISTERED", "WARP_OK", "PROTON_OK", "SELECTED", "CACHE_HIT" -> Level.SUCCESS
+            "MASQUE_SELECTED", "SUCCESS", "REGISTERED", "WARP_REGISTERED", "WARP_OK", "PROTON_OK", "SELECTED", "CACHE_HIT" -> Level.SUCCESS
             else -> Level.INFO
         }
         val title: String get() = event.lowercase(java.util.Locale.ROOT).replace('_', ' ').replaceFirstChar { it.titlecase(java.util.Locale.ROOT) }
@@ -34,6 +36,7 @@ internal object GeneratorLog {
             (when (filter) {
                 Filter.ALL -> true
                 Filter.WARP -> entry.source == Source.WARP
+                Filter.MASQUE -> entry.source == Source.WARP && (entry.event.startsWith("MASQUE_") || "protocol=MASQUE" in entry.detail)
                 Filter.PROTON -> entry.source == Source.PROTON
                 Filter.ERRORS -> entry.level == Level.ERROR || entry.level == Level.WARNING
             }) && (query.isBlank() || entry.line().contains(query.trim(), ignoreCase = true) ||
