@@ -56,7 +56,7 @@ internal class WindowsMasqueAccountStore(private val path: Path = defaultPath())
     }
 
     companion object {
-        private fun defaultPath(): Path {
+        internal fun defaultPath(): Path {
             val local = System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }
             val base = if (local != null) Path.of(local) else
                 Path.of(System.getProperty("user.home"), "AppData", "Local")
