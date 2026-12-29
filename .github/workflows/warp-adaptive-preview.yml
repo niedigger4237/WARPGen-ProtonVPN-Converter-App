@@ -44,11 +44,17 @@ jobs:
           from zipfile import ZipFile
           import json
           import os
-          import subprocess
+          import requests
 
-          api = "repos/" + os.environ["GITHUB_REPOSITORY"] + "/actions/"
+          api = "https://api.github.com/repos/" + os.environ["GITHUB_REPOSITORY"] + "/actions/"
           def fetch(route):
-              return subprocess.check_output(["gh", "api", api + route])
+              # The artifact API redirects to short-lived storage. Requests
+              # removes the authorization header on a cross-host redirect.
+              response = requests.get(api + route, timeout=120,
+                  headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"]})
+              if not response.ok:
+                  raise ValueError(f"Artifact API returned HTTP {response.status_code}")
+              return response.content
 
           artifacts = json.loads(fetch("runs/" + os.environ["GITHUB_RUN_ID"] + "/artifacts"))["artifacts"]
           portable, = [a for a in artifacts if a["name"].endswith("-preview-windows-x64.zip")]
