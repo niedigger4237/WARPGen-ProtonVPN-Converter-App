@@ -1,0 +1,78 @@
+name: WARP Adaptive Preview
+on:
+  push:
+    branches: [experiment/warp-generator-improvements]
+    paths:
+      - '.github/workflows/warp-adaptive-preview.yml'
+      - 'shared/**'
+      - 'tools/nf-probe/**'
+      - 'android/**'
+      - 'desktop/**'
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    uses: ./.github/workflows/packages.yml
+    with:
+      platform: all
+      validate_masque: true
+    secrets:
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+      ALIAS_PASS: ${{ secrets.ALIAS_PASS }}
+
+  integrity:
+    needs: preview
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: WPToolkit-android
+          path: preview
+      - name: Verify Preview payloads and print file checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          from hashlib import sha256
+          from pathlib import Path
+          from zipfile import ZipFile
+          import json
+          import os
+          import subprocess
+
+          api = "repos/" + os.environ["GITHUB_REPOSITORY"] + "/actions/"
+          def fetch(route):
+              return subprocess.check_output(["gh", "api", api + route])
+
+          artifacts = json.loads(fetch("runs/" + os.environ["GITHUB_RUN_ID"] + "/artifacts"))["artifacts"]
+          portable, = [a for a in artifacts if a["name"].endswith("-preview-windows-x64.zip")]
+          # upload-artifact with archive:false stores the portable ZIP itself.
+          data = fetch("artifacts/" + str(portable["id"]) + "/zip")
+          if "sha256:" + sha256(data).hexdigest() != portable["digest"]:
+              raise ValueError("Windows artifact digest mismatch")
+          windows = Path("preview") / Path(portable["name"]).name
+          windows.write_bytes(data)
+          del data
+
+          files = sorted(Path("preview").rglob("*.apk"))
+          if not files:
+              raise ValueError("No APK found")
+          files.append(windows)
+          for file in files:
+              with ZipFile(file) as archive:
+                  if archive.testzip() is not None:
+                      raise ValueError("CRC error")
+                  if file.suffix == ".apk" and "assets/generator/masque_endpoints.json" not in archive.namelist():
+                      raise ValueError("Missing MASQUE pool")
+              digest = sha256()
+              with file.open("rb") as stream:
+                  for block in iter(lambda: stream.read(1024 * 1024), b""):
+                      digest.update(block)
+              print(f"::notice title=Preview SHA256::{file.name} {file.stat().st_size} {digest.hexdigest()}")
+          PY
