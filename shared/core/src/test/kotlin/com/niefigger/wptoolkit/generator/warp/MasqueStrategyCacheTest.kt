@@ -8,6 +8,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import javax.crypto.BadPaddingException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -39,7 +41,10 @@ class MasqueStrategyCacheTest {
         }
     }
     private var now = 1_800_000_000_000L
-    private fun cache() = MasqueStrategyCache(file, protection, { now })
+    // Both host suites run on a JDK. Require the same atomic replacement as the desktop adapter.
+    private fun cache() = MasqueStrategyCache(file, protection, { now }) { temp, target ->
+        Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    }
     private fun net(id: String = "private-wifi", handle: String = "handle-A", kind: String = "wifi",
                     route: String = "private-gateway", v6: Boolean = true) =
         MasqueNetwork.capture(handle, kind, id, true, v6, listOf(route))!!
