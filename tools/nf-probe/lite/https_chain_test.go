@@ -55,7 +55,8 @@ func assertNestedHTTPS(t *testing.T,ctx context.Context,chain *Chain,remote *wg.
   data,err:=r.Pack();if err!=nil{reply<-err;return}
   _,err=dnsSocket.WriteTo(data,from);reply<-err
  }()
- client:=httpsClient(chain,chain.Resolver())
+ metrics:=newProbeMetrics(chain)
+ client:=observedClient(chain,chain.Resolver(),metrics)
  defer client.CloseIdleConnections()
  transport:=client.Transport.(*http.Transport)
  transport.TLSClientConfig=&tls.Config{RootCAs:pool}
@@ -78,6 +79,17 @@ func assertNestedHTTPS(t *testing.T,ctx context.Context,chain *Chain,remote *wg.
  _=res.Body.Close()
  if res.StatusCode!=204{t.Fatal("nested HTTPS status mismatch")}
  if err:=<-reply;err!=nil{t.Fatal(err)}
+ if metrics!=nil {
+  wire,err:=metrics.verified(res.StatusCode)
+  // The same fixture is shared with AWG, which has no MASQUE metrics.
+  expected:="2,"+strconv.Itoa(int(metrics.tunnel.SessionDiagnostics().HTTPMajor))+","
+  if err!=nil || len(wire)<4 || wire[:4]!=expected{t.Fatal("missing session attribution")}
+  if _,err=metrics.verified(200);err==nil {t.Fatal("CONNECT status accepted as HTTPS 204")}
+  metrics.mu.Lock()
+  metrics.observation.SessionID++
+  metrics.mu.Unlock()
+  if _,err=metrics.verified(204);err==nil{t.Fatal("replacement session admitted to cache")}
+ }
  // A numeric destination must not bypass normal HTTPS hostname verification.
  wrong:=httpsClient(chain,chain.Resolver())
  defer wrong.CloseIdleConnections()

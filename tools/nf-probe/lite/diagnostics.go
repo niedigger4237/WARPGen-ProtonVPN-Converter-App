@@ -2,9 +2,9 @@
 package nfprobelite
 
 import (
+	"errors"
 	"strconv"
 	"sync"
-	"time"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/transport/masque"
@@ -13,7 +13,7 @@ import (
 type probeMetrics struct {
 	tunnel      *masque.Tunnel
 	mu          sync.Mutex
-	start       time.Time
+	start       probeStamp
 	observation masque.ProbeObservation
 }
 
@@ -27,22 +27,32 @@ func newProbeMetrics(exit ownedDialer) *probeMetrics {
 	return nil
 }
 
-func (m *probeMetrics) afterDNS(lookup time.Time) {
+func (m *probeMetrics) afterDNS(lookup probeStamp) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	now := time.Now()
+	now := probeNow()
 	m.observation = masque.ProbeObservation{SessionID: m.tunnel.SessionDiagnostics().SessionID, DNS: now.Sub(lookup), DNSPassed: true}
 	m.start = now
+}
+
+// A positive latency is itself a cache admission signal in V1. A successful
+// HTTP exchange must not mask a replacement tunnel or an incomplete probe.
+func (m *probeMetrics) verified(status int) (string, error) {
+	wire := m.finish(status)
+	if wire == "" {
+		return "", errors.New("NETWORK")
+	}
+	return wire, nil
 }
 
 func (m *probeMetrics) finish(status int) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.start.IsZero() {
+	if !m.observation.DNSPassed || m.observation.SessionID != 1 {
 		return ""
 	}
 	obs := m.observation
-	obs.HTTPS = time.Since(m.start)
+	obs.HTTPS = probeNow().Sub(m.start)
 	obs.HTTPSCompleted = true
 	obs.HTTPStatus = status
 	report := m.tunnel.ProbeDiagnostics(obs)

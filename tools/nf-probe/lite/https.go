@@ -39,7 +39,7 @@ func observedClient(exit N.Dialer, r *Resolver, metrics *probeMetrics) *http.Cli
 				}
 				var last error
 				for _, family := range []uint16{dns.TypeA, dns.TypeAAAA} {
-					lookup := time.Now()
+					lookup := probeNow()
 					ips, err := r.LookupIP(ctx, host, family)
 					if err != nil {
 						last = err
@@ -112,10 +112,18 @@ func ProbeWithMetrics(parent context.Context, raw []byte, report *string) (int64
 		return 0, errors.New("HTTP_STATUS")
 	}
 	elapsed := max(1, time.Since(start).Milliseconds())
-	if report != nil && metrics != nil {
-		// A 204 must have no body. Only a completed response can verify the session.
-		if n, readErr := io.Copy(io.Discard, io.LimitReader(response.Body, 1)); readErr == nil && n == 0 {
-			*report = metrics.finish(response.StatusCode)
+	if metrics != nil {
+		// A successful numeric V1 result also admits a cache hit. Complete
+		// both the HTTP body and the session check even without a V2 reader.
+		if n, readErr := io.Copy(io.Discard, io.LimitReader(response.Body, 1)); readErr != nil || n != 0 {
+			return 0, errors.New("HTTP_STATUS")
+		}
+		wire, err := metrics.verified(response.StatusCode)
+		if err != nil {
+			return 0, err
+		}
+		if report != nil {
+			*report = wire
 		}
 	}
 	return elapsed, nil
