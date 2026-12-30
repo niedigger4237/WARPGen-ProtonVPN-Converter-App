@@ -79,6 +79,16 @@ jobs:
                       raise ValueError("CRC error")
                   if file.suffix == ".apk" and "assets/generator/masque_endpoints.json" not in archive.namelist():
                       raise ValueError("Missing MASQUE pool")
+                  if file.suffix == ".apk":
+                      dex = b"".join(archive.read(n) for n in archive.namelist() if n.endswith(".dex"))
+                      markers = (os.environ["GITHUB_SHA"].encode(), b"default_tls_provider=",
+                                 b"received_bytes=", b"WIREGUARD_REGISTRATION", b"MASQUE_REGISTRATION",
+                                 b"5.1.0")
+                      if any(m not in dex for m in markers) or b"Incomplete Cloudflare API preflight response" in dex:
+                          raise ValueError("Unexpected registration diagnostics or build revision")
+                      if any("loopback.pk8" in n or "loopback.crt" in n for n in archive.namelist()):
+                          raise ValueError("Instrumentation credentials in Preview")
+                      print("::notice title=DEX::Registration markers and revision verified " + os.environ["GITHUB_SHA"])
               digest = sha256()
               with file.open("rb") as stream:
                   for block in iter(lambda: stream.read(1024 * 1024), b""):

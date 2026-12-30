@@ -1,0 +1,59 @@
+name: Android registration compatibility
+on:
+  push:
+    branches: [experiment/final-integration]
+    paths:
+      - '.github/workflows/android-registration.yml'
+      - 'tools/registration/**'
+      - 'android/**'
+      - 'shared/**'
+permissions:
+  contents: read
+jobs:
+  https:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [toolkit, ok4, coroutines, hub]
+    env:
+      REGISTRATION_STACK: ${{ matrix.stack }}
+      VERSION_NAME: '1.2-test'
+      VERSION_CODE: '1'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+          log-accepted-android-sdk-licenses: false
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: true
+      - name: Install disposable Android API 35 emulator
+        run: |
+          sudo chown "$USER" /dev/kvm
+          sdkmanager 'platform-tools' 'platforms;android-35' 'build-tools;35.0.0' 'ndk;25.0.8775105' 'cmake;3.22.1'
+          sdkmanager 'emulator' 'system-images;android-35;google_apis;x86_64'
+      - name: Create test-only localhost identity
+        run: |
+          assets=android/app/src/androidTest/assets
+          mkdir -p "$assets"
+          openssl req -x509 -newkey rsa:2048 -keyout "$RUNNER_TEMP/loop.key" -nodes -out "$assets/loopback.crt" -days 2 -subj /CN=localhost -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1'
+          openssl pkcs8 -in "$RUNNER_TEMP/loop.key" -topk8 -nocrypt -outform DER -out "$assets/loopback.pk8"
+      - name: Assemble debug and instrumentation APKs
+        run: |
+          output="$RUNNER_TEMP/gradle.txt"
+          if ! bash android/gradlew -p android -I "$PWD/tools/registration/runtime.gradle" -I "$PWD/tools/registration/compare.gradle" --console=plain --no-daemon :app:registrationRuntime :app:assembleDebug :app:assembleDebugAndroidTest > "$output" 2>&1; then
+            grep -E '^(e: |>[ >]|.*[Ee]rror:|FAILURE|\* What went wrong)|Could not ' "$output" | grep -v '^> Task' | cut -c1-400 | sed -n '1,14p' | while IFS= read -r msg; do echo "::error title=Compile::$msg"; done
+            exit 1
+          fi
+          grep '::notice title=Runtime' "$output"
+      - name: Exercise WARP HTTPS on Android
+        run: bash tools/registration/device.sh

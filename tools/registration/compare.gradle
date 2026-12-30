@@ -1,0 +1,27 @@
+// Explicit init script for disposable Android debug builds only.
+// The shipped projects and dependency declarations are never edited.
+def profile = System.getenv("REGISTRATION_STACK")
+assert profile in ['toolkit', 'ok4', 'hub', 'coroutines']
+assert gradle.startParameter.taskNames.every {
+    it in [':app:assembleDebug', ':app:assembleDebugAndroidTest', ':app:registrationRuntime']
+}
+allprojects { p ->
+    if (p.path != ':app') return
+    p.plugins.withId('com.android.application') {
+        def use4 = profile in ['ok4','hub']
+        if (use4) {
+            p.android.sourceSets.debug.java.srcDir(p.rootProject.file('../tools/registration/compat4'))
+        }
+        p.configurations.configureEach { config ->
+            if (!config.name.toLowerCase().startsWith('debug')) return
+            config.resolutionStrategy.eachDependency { details ->
+                def dep = details.requested
+                if (use4 && dep.group == 'com.squareup.okhttp3' && dep.name == 'okhttp')
+                    details.useVersion('4.12.0')
+                if (profile == 'ok4' && dep.group == 'com.squareup.okio') details.useVersion('3.15.0')
+                if (profile in ['hub','coroutines'] && dep.group == 'org.jetbrains.kotlinx' &&
+                    dep.name.startsWith('kotlinx-coroutines-')) details.useVersion('1.10.2')
+            }
+        }
+    }
+}
