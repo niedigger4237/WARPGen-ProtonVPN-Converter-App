@@ -1,5 +1,6 @@
 package com.niefigger.wptoolkit.generator.warp
 
+import com.niefigger.wptoolkit.generator.warp.WarpRegistrationTrace.Phase
 import org.bouncycastle.util.encoders.Base64
 import org.json.JSONObject
 import java.security.SecureRandom
@@ -14,12 +15,14 @@ internal object WarpRegistration {
     class Account(val privateKey: String, val peerPublicKey: String,
                   val ipv4: String, val ipv6: String)
 
-    fun register(request: (String, String, JSONObject?, String?) -> JSONObject): Account =
-        registerInternal(false, request)
+    fun register(trace: WarpRegistrationTrace? = null,
+                 request: (String, String, JSONObject?, String?) -> JSONObject): Account =
+        registerInternal(false, trace, request)
 
     /** The modern Android registration response contains the configuration itself. */
-    fun registerModern(request: (String, String, JSONObject?, String?) -> JSONObject): Account =
-        registerInternal(true, request)
+    fun registerModern(trace: WarpRegistrationTrace? = null,
+                       request: (String, String, JSONObject?, String?) -> JSONObject): Account =
+        registerInternal(true, trace, request)
 
     private fun timestamp(): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
         timeZone = TimeZone.getTimeZone("UTC")
@@ -35,8 +38,9 @@ internal object WarpRegistration {
         return if (response.has("result")) WarpAccountValidation.result(response) else response
     }
 
-    private fun registerInternal(modern: Boolean,
+    private fun registerInternal(modern: Boolean, trace: WarpRegistrationTrace?,
                                  request: (String, String, JSONObject?, String?) -> JSONObject): Account {
+        trace?.phase = Phase.KEY_GENERATION
         val key = X25519PrivateKeyParameters(SecureRandom())
         val secret = key.encoded
         try {
@@ -45,16 +49,25 @@ internal object WarpRegistration {
                 .put("install_id", "").put("tos", timestamp()).put("key", pub)
                 .put("fcm_token", "").put("type", "ios").put("locale", "en_US")
             val response = request("POST", "reg", payload, null)
+            trace?.phase = Phase.RESULT
             val registration = if (modern) modernResult(response) else WarpAccountValidation.result(response)
+            trace?.phase = Phase.CREDENTIALS
             val id = WarpAccountValidation.id(WarpAccountValidation.stringField(registration, "id"))
             val token = WarpAccountValidation.token(WarpAccountValidation.stringField(registration, "token"))
-            val result = if (modern) registration else
-                WarpAccountValidation.result(request("PATCH", "reg/$id", JSONObject().put("warp_enabled", true), token))
+            val result = if (modern) registration else {
+                val patched = request("PATCH", "reg/$id", JSONObject().put("warp_enabled", true), token)
+                trace?.phase = Phase.RESULT
+                WarpAccountValidation.result(patched)
+            }
+            trace?.phase = Phase.CONFIG
             val config = WarpAccountValidation.objectField(result, "config")
+            trace?.phase = Phase.PEER
             val peerObject = requireNotNull(config.optJSONArray("peers")?.optJSONObject(0)) {
                 "Missing or invalid WARP peer"
             }
+            trace?.phase = Phase.PUBLIC_KEY
             val peer = WarpAccountValidation.peerKey(WarpAccountValidation.stringField(peerObject, "public_key"), key)
+            trace?.phase = Phase.ADDRESSES
             val addresses = WarpAccountValidation.objectField(WarpAccountValidation.objectField(config, "interface"), "addresses")
             val ipv4 = WarpAccountValidation.ipv4(WarpAccountValidation.stringField(addresses, "v4"))
             val ipv6 = WarpAccountValidation.ipv6(WarpAccountValidation.stringField(addresses, "v6"))

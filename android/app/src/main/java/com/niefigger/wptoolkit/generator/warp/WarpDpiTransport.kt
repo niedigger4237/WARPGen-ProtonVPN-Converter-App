@@ -28,9 +28,14 @@ internal class WarpDpiTransport(private val context: Context) {
             suspendCancellableCoroutine { continuation ->
                 val calls = RegistrationCalls()
                 continuation.invokeOnCancellation { calls.cancel() }
+                val trace = continuation.context[WarpRegistrationTrace] ?: WarpRegistrationTrace()
+                trace.prepare(WarpRegistrationTrace.Route.BYEDPI)
                 try {
-                    continuation.resume(register(calls, progress))
+                    val result = register(calls, trace, progress)
+                    trace.finish()
+                    continuation.resume(result)
                 } catch (e: Exception) {
+                    trace.finish(e)
                     continuation.resumeWithException(e)
                 }
             }
@@ -39,6 +44,7 @@ internal class WarpDpiTransport(private val context: Context) {
 
     private fun register(
         calls: RegistrationCalls,
+        trace: WarpRegistrationTrace,
         progress: (Int, Int, DpiStrategySelector.Strategy) -> Unit
     ): WarpRegistration.Account {
         WarpRateLimit.shared.check()
@@ -50,7 +56,7 @@ internal class WarpDpiTransport(private val context: Context) {
             { strategy ->
                 val engine = NativeByeDpi.open(strategy)
                 try {
-                    ApiSession(engine, calls, settings.timeout)
+                    ApiSession(engine, calls, trace, settings.timeout)
                 } catch (failure: Throwable) {
                     engine.close()
                     throw failure
@@ -60,12 +66,7 @@ internal class WarpDpiTransport(private val context: Context) {
             ApiSession::probe
         ) { match, api ->
             val result = try {
-                WarpRegistration.register { method, endpoint, body, token ->
-                    WarpRequestPolicy.execute(method, calls::checkCancelled, WarpRateLimit.shared::check) {
-                        val call = api.client.newCall(WarpApi.buildRequest(method, endpoint, body, token))
-                        calls.execute(call, WarpApi::readResponse)
-                    }
-                }
+                api.registration.legacy(api.client)
             } catch (e: java.io.IOException) {
                 calls.checkCancelled()
                 AndroidDpiSettings.forgetFailed(context, match, revision)
@@ -81,8 +82,10 @@ internal class WarpDpiTransport(private val context: Context) {
     private class ApiSession(
         private val engine: NativeByeDpi,
         private val calls: RegistrationCalls,
+        trace: WarpRegistrationTrace,
         private val probeTimeout: Int
     ) : AutoCloseable {
+        val registration = WarpApi.RegistrationSession(calls, trace, WarpRateLimit.shared)
         val client: OkHttpClient = WarpApi.clientBuilder()
             .proxy(Proxy.NO_PROXY)
             // The native engine owns one private stream; never race TCP routes.
@@ -108,19 +111,7 @@ internal class WarpDpiTransport(private val context: Context) {
                 .callTimeout(seconds, TimeUnit.SECONDS)
                 .build()
             return DpiProbe.repeat(calls::checkCancelled) {
-                WarpRateLimit.shared.check()
-                // Use a fresh private stream for each read-only probe.
-                val request = WarpApi.buildRequest("GET", "reg", null, null).newBuilder()
-                    .header("Connection", "close")
-                    .build()
-                calls.execute(probeClient.newCall(request)) { response ->
-                    WarpApi.checkRateLimit(response)
-                    if (!DpiProbe.acceptableStatus(response.code)) false
-                    else {
-                        DpiResponse.drain(response) {}
-                        true
-                    }
-                }
+                registration.probeLegacy(probeClient)
             }
         }
 

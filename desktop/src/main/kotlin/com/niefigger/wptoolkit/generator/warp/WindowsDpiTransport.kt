@@ -10,7 +10,6 @@ import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import java.io.IOException
-import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -27,9 +26,14 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
             suspendCancellableCoroutine { continuation ->
                 val calls = RegistrationCalls()
                 continuation.invokeOnCancellation { calls.cancel() }
+                val trace = continuation.context[WarpRegistrationTrace] ?: WarpRegistrationTrace()
+                trace.prepare(WarpRegistrationTrace.Route.BYEDPI)
                 try {
-                    continuation.resume(register(calls, progress))
+                    val result = register(calls, trace, progress)
+                    trace.finish()
+                    continuation.resume(result)
                 } catch (e: Exception) {
+                    trace.finish(e)
                     continuation.resumeWithException(e)
                 }
             }
@@ -38,6 +42,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
 
     private fun register(
         calls: RegistrationCalls,
+        trace: WarpRegistrationTrace,
         progress: (Int, Int, DpiStrategySelector.Strategy) -> Unit
     ): WarpRegistration.Account {
         val revision = store.revision()
@@ -83,7 +88,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                                 throw e
                             }
                             try {
-                                ApiSession(engine, calls, settings.timeout, log, tls, httpMode)
+                                ApiSession(engine, calls, trace, settings.timeout, log, tls, httpMode)
                             } catch (failure: Throwable) {
                                 engine.close()
                                 throw failure
@@ -97,7 +102,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
                         ApiSession::probe
                     ) { match, api ->
                         val result = try {
-                            WarpRegistration.register(api::request)
+                            api.registration.legacy(api.client)
                         } catch (e: IOException) {
                             if (!api.postStarted) throw SafeBeforePostFailure(e)
                             val original = candidates.first { it.id == match.strategy.id }
@@ -134,6 +139,7 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
     private class ApiSession(
         private val engine: WindowsDpiSession,
         private val calls: RegistrationCalls,
+        trace: WarpRegistrationTrace,
         private val probeTimeout: Int,
         private val log: WindowsDpiDiagnostics,
         private val tls: WindowsDpiTls.Selected,
@@ -142,64 +148,48 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
         @Volatile var postStarted = false
             private set
 
+        private val observer = object : okhttp3.EventListener() {
+            override fun secureConnectStart(call: Call) { log.write("TLS start: provider=${tls.label}") }
+            override fun secureConnectEnd(call: Call, handshake: okhttp3.Handshake?) {
+                log.write("TLS established: version=${handshake?.tlsVersion?.javaName}; cipher=${handshake?.cipherSuite?.javaName}; peer_certificates=${handshake?.peerCertificates?.size}; ${engine.status()}")
+            }
+            override fun connectionAcquired(call: Call, connection: okhttp3.Connection) {
+                val socket = connection.socket()
+                val alpn = if (socket is javax.net.ssl.SSLSocket) runCatching { socket.applicationProtocol }.getOrNull() else null
+                log.write("Negotiated HTTP protocol=${connection.protocol()}; alpn=${when (alpn) { null -> "unknown"; "" -> "none"; "h2" -> "h2"; "http/1.1" -> "http/1.1"; else -> "other" }}; socket=${socket.javaClass.simpleName}")
+            }
+            override fun callFailed(call: Call, ioe: IOException) {
+                log.write("Call failed: ${call.request().method}; ${WindowsDpiTls.describeFailure(ioe)}")
+            }
+            override fun requestHeadersStart(call: Call) {
+                if (call.request().method == "POST") postStarted = true
+                log.write("HTTP ${call.request().method} headers start")
+            }
+            override fun requestHeadersEnd(call: Call, request: okhttp3.Request) {
+                log.write("HTTP request headers sent; ${engine.status()}")
+            }
+            override fun responseBodyStart(call: Call) { log.write("HTTP response body start; ${engine.status()}") }
+            override fun responseBodyEnd(call: Call, byteCount: Long) { log.write("HTTP response body end: bytes=$byteCount; ${engine.status()}") }
+            override fun responseHeadersStart(call: Call) { log.write("Waiting for HTTP response headers") }
+            override fun responseHeadersEnd(call: Call, response: okhttp3.Response) {
+                log.write("HTTP ${response.code}; wire_encoding=${DpiResponse.diagnosticEncoding(response.header("Content-Encoding"), "identity")}; wire_length=${DpiResponse.diagnosticLength(response.header("Content-Length"))}; ${engine.status()}")
+            }
+        }
+        val registration = WarpApi.RegistrationSession(
+            calls, trace, WarpRateLimit.shared,
+            if (httpMode == WindowsDpiTls.HttpMode.HTTP_1_1) WarpRegistrationHttp.HTTP_1_1
+            else WarpRegistrationHttp.NEGOTIATE,
+            observer
+        )
+
         val client: OkHttpClient = WarpApi.clientBuilder()
             .proxy(engine.proxy)
             .apply { tls.configure(this) }
             .protocols(httpMode.protocols)
-            .eventListener(object : okhttp3.EventListener() {
-                override fun secureConnectStart(call: Call) { log.write("TLS start: provider=${tls.label}") }
-                override fun secureConnectEnd(call: Call, handshake: okhttp3.Handshake?) {
-                    log.write("TLS established: version=${handshake?.tlsVersion?.javaName}; cipher=${handshake?.cipherSuite?.javaName}; peer_certificates=${handshake?.peerCertificates?.size}; ${engine.status()}")
-                }
-                override fun connectionAcquired(call: Call, connection: okhttp3.Connection) {
-                    val socket = connection.socket()
-                    val alpn = if (socket is javax.net.ssl.SSLSocket) runCatching { socket.applicationProtocol }.getOrNull() else null
-                    log.write("Negotiated HTTP protocol=${connection.protocol()}; alpn=${when (alpn) { null -> "unknown"; "" -> "none"; "h2" -> "h2"; "http/1.1" -> "http/1.1"; else -> "other" }}; socket=${socket.javaClass.simpleName}")
-                }
-                override fun callFailed(call: Call, ioe: IOException) {
-                    log.write("Call failed: ${call.request().method}; ${WindowsDpiTls.describeFailure(ioe)}")
-                }
-                override fun requestHeadersStart(call: Call) {
-                    if (call.request().method == "POST") postStarted = true
-                    log.write("HTTP ${call.request().method} headers start")
-                }
-                override fun requestHeadersEnd(call: Call, request: okhttp3.Request) {
-                    log.write("HTTP request headers sent; ${engine.status()}")
-                }
-                override fun responseBodyStart(call: Call) { log.write("HTTP response body start; ${engine.status()}") }
-                override fun responseBodyEnd(call: Call, byteCount: Long) { log.write("HTTP response body end: bytes=$byteCount; ${engine.status()}") }
-                override fun responseHeadersStart(call: Call) { log.write("Waiting for HTTP response headers") }
-                override fun responseHeadersEnd(call: Call, response: okhttp3.Response) {
-                    log.write("HTTP ${response.code}; wire_encoding=${DpiResponse.diagnosticEncoding(response.header("Content-Encoding"), "identity")}; wire_length=${DpiResponse.diagnosticLength(response.header("Content-Length"))}; ${engine.status()}")
-                }
-            })
             // Original embedded ciadpi SOCKS5 route.
             .fastFallback(false)
             .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
             .build()
-
-        private fun requestWithClose(method: String, endpoint: String, body: JSONObject?, token: String?) =
-            WarpApi.buildRequest(method, endpoint, body, token).newBuilder()
-                .apply { if (httpMode == WindowsDpiTls.HttpMode.HTTP_1_1) header("Connection", "close") }
-                .build()
-
-        fun request(method: String, endpoint: String, body: JSONObject?, token: String?): JSONObject {
-            return WarpRequestPolicy.execute(method, calls::checkCancelled, WarpRateLimit.shared::check,
-                onRetry = { e ->
-                    log.write("Retrying PATCH on the same account after ${e.javaClass.simpleName}; native=${engine.status()}")
-                }
-            ) {
-                try {
-                    val call = client.newCall(requestWithClose(method, endpoint, body, token))
-                    calls.execute(call) { response ->
-                        WarpApi.readResponse(response) { log.write("$it; native=${engine.status()}") }
-                    }
-                } catch (e: IOException) {
-                    log.write("$method read/transport failed: ${e.javaClass.simpleName}; native=${engine.status()}")
-                    throw e
-                }
-            }
-        }
 
         fun probe(): Boolean {
             val seconds = probeTimeout.toLong()
@@ -212,21 +202,8 @@ internal class WindowsDpiTransport(private val store: WindowsDpiSettings) {
             val start = System.nanoTime()
             try {
                 val ok = DpiProbe.repeat(calls::checkCancelled) { attempt ->
-                    // Do not create accounts during strategy selection. Each
-                    // independent GET must have an acceptable status and a full body.
-                    WarpRateLimit.shared.check()
-                    val call = probeClient.newCall(requestWithClose("GET", "reg", null, null))
-                    calls.execute(call) { response ->
-                        WarpApi.checkRateLimit(response, log::write)
-                        val accepted = DpiProbe.acceptableStatus(response.code)
-                        if (!accepted) {
-                            log.write("Probe $attempt/2 rejected: HTTP ${response.code}")
-                            false
-                        } else {
-                            val bytes = DpiResponse.drain(response) { log.write("$it; native=${engine.status()}") }
-                            log.write("Probe $attempt/2 complete: HTTP ${response.code}; body_bytes=$bytes")
-                            true
-                        }
+                    registration.probeLegacy(probeClient).also {
+                        log.write("Probe $attempt/2 accepted=$it")
                     }
                 }
                 log.write("Probe result=$ok elapsed=${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)}ms; not a registration guarantee; native=${engine.status()}")

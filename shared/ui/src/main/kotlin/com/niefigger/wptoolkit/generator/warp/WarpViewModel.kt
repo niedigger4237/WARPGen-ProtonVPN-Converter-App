@@ -23,10 +23,10 @@ internal class WarpViewModel(
     readAsset: (String) -> String,
     private val scope: CoroutineScope,
     private val registerDpi: (suspend ((Int, Int, DpiStrategySelector.Strategy) -> Unit) -> WarpRegistration.Account)? = null,
-    private val registerNetwork: suspend (WarpApi.Connection) -> WarpRegistration.Account = WarpApi::register,
+    private val registerNetwork: suspend (WarpApi.Connection) -> WarpRegistration.Account = { WarpApi.register(it) },
     private val accountStore: WarpAccountStore? = null,
     private val masqueStore: MasqueAccountStore? = null,
-    private val registerMasqueNetwork: suspend (WarpApi.Connection) -> MasqueAccount = WarpApi::registerMasque,
+    private val registerMasqueNetwork: suspend (WarpApi.Connection) -> MasqueAccount = { WarpApi.registerMasque(it) },
     initialPreferences: ToolkitPreferences = ToolkitPreferences(),
     private val probe: (suspend (String) -> Int)? = null,
     private val network: () -> Any? = { null },
@@ -200,6 +200,7 @@ internal class WarpViewModel(
     private enum class LogEvent {
         BEGIN, INVALID_SETTINGS, CACHE_LOAD, CACHE_HIT, CACHE_MISS, SESSION_REUSE,
         REGISTER, DIRECT_PREFLIGHT, PREFLIGHT_UNAVAILABLE, BYEDPI_ATTEMPT,
+        MASQUE_REGISTRATION, WIREGUARD_REGISTRATION,
         REGISTERED, CACHE_SAVE, RENDER, SUCCESS, FAILED, CANCELLED, ACCOUNT_RESET
     }
     private enum class LogCode { DNS, TLS, TIMEOUT, NETWORK, PREFLIGHT, INVALID_INPUT, NETWORK_CHANGED, EXHAUSTED, OTHER }
@@ -217,6 +218,7 @@ internal class WarpViewModel(
 
     // No raw error text, strategy strings, addresses, account IDs or credentials.
     private fun log(id: Long, event: LogEvent, code: LogCode? = null, attempt: Int? = null,
+                    registration: WarpRegistrationTrace.Event? = null,
                     verified: ProtonAwgSelection.StandaloneSelected<ProtonAwgSelection.Candidate, *>? = null) {
         if (disposed || id != revision) return
         val s = state.value
@@ -224,7 +226,8 @@ internal class WarpViewModel(
             append(System.currentTimeMillis()).append(" ").append(event.name)
             append(" protocol=").append(s.protocol.name).append(" transport=").append(s.transport.name)
             if (s.protocol == Protocol.MASQUE) append(" http=").append(s.masqueSettings.http.name)
-            code?.let { append(" code=").append(it.name) }
+            if (registration != null) append(" ").append(registration.fields())
+            else code?.let { append(" code=").append(it.name) }
             verified?.let {
                 append(" profile=").append(it.candidate.strategyLabel)
                 append(" ms=").append(it.latencyMs).append(" reused=").append(it.reused)
@@ -392,6 +395,34 @@ internal class WarpViewModel(
         active?.cancel()
     }
 
+    private suspend fun <T> traceRegistration(
+        id: Long, transport: Transport, event: LogEvent,
+        onFailure: (WarpRegistrationTrace.Event?) -> Unit, action: suspend () -> T
+    ): T {
+        val trace = WarpRegistrationTrace()
+        trace.prepare(when (transport) {
+            Transport.LOCAL_PROXY -> WarpRegistrationTrace.Route.LOCAL_PROXY
+            Transport.BYEDPI -> WarpRegistrationTrace.Route.BYEDPI
+            else -> WarpRegistrationTrace.Route.DIRECT
+        })
+        var failure: WarpRegistrationTrace.Event? = null
+        try {
+            val http = WarpRegistrationHttp.HTTP_1_1
+            return withContext(trace + http) { action() }
+        } catch (e: Exception) {
+            trace.finish(e)
+            failure = trace.events.lastOrNull { it.code != null }
+            onFailure(failure)
+            throw e
+        } finally {
+            // Publish immutable categories after IO unwinds. The last failure
+            // is emitted by FAILED/CANCELLED, never with raw exception text.
+            for (record in trace.events) {
+                if (record !== failure) log(id, event, registration = record)
+            }
+        }
+    }
+
     private suspend fun register(transport: Transport, id: Long): WarpRegistration.Account {
         fun progress(message: String) {
             mutableState.update { state ->
@@ -453,6 +484,7 @@ internal class WarpViewModel(
         val existing = masqueAccount
         mutableState.value = snapshot.copy(busy = true, error = null)
         val started = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var registrationFailure: WarpRegistrationTrace.Event? = null
             try {
                 val saved = if (existing == null && snapshot.rememberAccount) {
                     log(id, LogEvent.CACHE_LOAD)
@@ -465,8 +497,10 @@ internal class WarpViewModel(
                 val current = existing ?: saved ?: run {
                     require(snapshot.transport != Transport.BYEDPI) { "Native ByeDPI is not available for MASQUE yet" }
                     mutableState.value = mutableState.value.copy(strategyProgress = awgText("Registering MASQUE", "Регистрация MASQUE"))
-                    registerMasqueNetwork(if (snapshot.transport == Transport.LOCAL_PROXY)
-                        WarpApi.Connection.LocalProxy else WarpApi.Connection.Direct)
+                    val connection = if (snapshot.transport == Transport.LOCAL_PROXY)
+                        WarpApi.Connection.LocalProxy else WarpApi.Connection.Direct
+                    traceRegistration(id, snapshot.transport, LogEvent.MASQUE_REGISTRATION,
+                        { registrationFailure = it }) { registerMasqueNetwork(connection) }
                 }
                 currentCoroutineContext().ensureActive()
                 if (id != revision) return@launch
@@ -494,11 +528,12 @@ internal class WarpViewModel(
                     mutableState.value = mutableState.value.copy(output = output, result = result)
                 }
             } catch (e: CancellationException) {
-                log(id, LogEvent.CANCELLED)
+                log(id, LogEvent.CANCELLED, registration = registrationFailure)
                 throw e
             } catch (e: Exception) {
-                log(id, LogEvent.FAILED, classify(e))
-                val reason = when (e) {
+                val failure = registrationFailure
+                log(id, LogEvent.FAILED, classify(e), registration = failure)
+                val reason = if (failure != null) registrationError(failure, masque = true) else when (e) {
                     is MasqueFailure -> awgText("Verification failed", "Проверка не пройдена") + " · " + masqueStage(e.stage)
                     is IllegalArgumentException -> awgText("Endpoint incompatible with transport or pool",
                         "Адрес несовместим с транспортом или пулом")
@@ -557,6 +592,7 @@ internal class WarpViewModel(
         val previousSeed = seed
         mutableState.value = snapshot.copy(busy = true, error = null, output = null)
         val started = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var registrationFailure: WarpRegistrationTrace.Event? = null
             try {
                 val saved = if (existing == null && snapshot.rememberAccount) {
                     log(id, LogEvent.CACHE_LOAD)
@@ -566,7 +602,10 @@ internal class WarpViewModel(
                 } else null
                 if (existing != null) log(id, LogEvent.SESSION_REUSE)
                 if (existing == null && saved == null) log(id, LogEvent.REGISTER)
-                val current = existing ?: saved ?: register(snapshot.transport, id)
+                val current = existing ?: saved ?: traceRegistration(id, snapshot.transport,
+                    LogEvent.WIREGUARD_REGISTRATION, { registrationFailure = it }) {
+                    register(snapshot.transport, id)
+                }
                 currentCoroutineContext().ensureActive()
                 if (id != revision) return@launch
                 if (existing == null && saved == null) log(id, LogEvent.REGISTERED)
@@ -618,12 +657,17 @@ internal class WarpViewModel(
                     mutableState.value = mutableState.value.copy(output = output.output)
                 }
             } catch (e: CancellationException) {
-                log(id, LogEvent.CANCELLED)
+                log(id, LogEvent.CANCELLED, registration = registrationFailure)
                 throw e
             } catch (e: Exception) {
-                log(id, LogEvent.FAILED, classify(e))
+                val failure = registrationFailure
+                log(id, LogEvent.FAILED, classify(e), registration = failure)
                 if (id == revision) mutableState.value = mutableState.value.copy(
-                    error = if (snapshot.mode != null) awgText("WARP verification failed", "Проверка WARP не удалась") else e.message ?: "WARP generation failed", output = null)
+                    error = when {
+                        failure != null -> registrationError(failure, masque = false)
+                        snapshot.mode != null -> awgText("WARP verification failed", "Проверка WARP не удалась")
+                        else -> awgText("WARP generation failed", "Ошибка генерации WARP") + " · " + classify(e).name
+                    }, output = null)
             } finally {
                 if (id == revision) {
                     job = null
