@@ -1,0 +1,74 @@
+name: WG15.7 Registration baseline
+on:
+  push:
+    branches: [experiment/final-integration]
+    paths:
+      - .github/workflows/registration-baseline.yml
+      - tools/registration/runtime.gradle
+permissions:
+  contents: read
+  actions: read
+jobs:
+  identity:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52736764849
+          name: WPToolkit-android
+          path: archive
+      - name: Inspect original WG15.6 APK and official 1.2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/949366586" > reference.apk
+          echo '18fccc9a466aa5ce82b83f852c14dd9a71d925e398499ea0d09a62485c75207b  reference.apk' | sha256sum -c -
+          echo 'd14fa7bdd5f71af8f75617f3a8724cafaa63660462297b22f2e56c6896f20281  archive/WPToolkit-1.2-preview-android.apk' | sha256sum -c -
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import re
+          for apk in [Path("reference.apk"), *Path("archive").glob("*.apk")]:
+              with ZipFile(apk) as z:
+                  dex = b"".join(z.read(f) for f in z.namelist() if re.fullmatch(r"classes\d*\.dex", f))
+              assert dex
+              markers = ["Incomplete Cloudflare API preflight response", "WIREGUARD_REGISTRATION",
+                         "MASQUE_REGISTRATION", "received_bytes=", "WARP verification failed", "DIRECT_PREFLIGHT"]
+              result = {k: k.encode() in dex for k in markers}
+              print(f"::notice title=DEX::{apk.name} {result}")
+          PY
+
+  runtime:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [hub, toolkit]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        if: matrix.project == 'hub'
+        with:
+          repository: niedigger4237/VladBox
+          ref: 4fff093634f483d491f7b223d32fd9de4efa5b39
+          path: reference-hub
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with: {distribution: temurin, java-version: 17}
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: true
+      - name: Resolve network libraries
+        run: |
+          set -euo pipefail
+          init=$PWD/tools/registration/runtime.gradle
+          if [[ "${{ matrix.project }}" == hub ]]; then
+            (cd reference-hub && bash gradlew -I "$init" :app:registrationRuntime)
+          else
+            bash android/gradlew -I "$init" -p android :app:registrationRuntime
+            bash android/gradlew -I "$init" -p desktop registrationRuntime
+          fi

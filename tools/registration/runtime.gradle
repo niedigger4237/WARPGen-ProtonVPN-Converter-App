@@ -1,0 +1,25 @@
+// Read the selected variants instead of equating requested and resolved versions.
+allprojects { p ->
+    p.afterEvaluate {
+        if (p.path == ':app' || p == p.rootProject && p.plugins.hasPlugin('org.jetbrains.kotlin.jvm')) {
+            p.tasks.register('registrationRuntime') {
+                doLast {
+                    def variants = p.configurations.findAll {
+                        it.canBeResolved && it.name ==~ /(?i)(runtimeClasspath|.*releaseRuntimeClasspath|debugRuntimeClasspath)/
+                    }
+                    assert !variants.empty
+                    variants.each { config ->
+                        def deps = config.incoming.resolutionResult.allComponents.collect { it.moduleVersion }
+                        def network = deps.findAll {
+                            it != null && (it.group == 'com.squareup.okhttp3' || it.group == 'com.squareup.okio' ||
+                            it.group == 'org.conscrypt' || it.name in ['kotlinx-coroutines-android','kotlinx-coroutines-core-jvm'])
+                        }.collect { it.toString() }.unique().sort()
+                        println "::notice title=Runtime::${p.rootProject.name} ${config.name} ${network.join(' ')}"
+                        assert network.any { it.startsWith('com.squareup.okhttp3:okhttp:') }
+                        assert network.any { it.startsWith('com.squareup.okio:okio') }
+                    }
+                }
+            }
+        }
+    }
+}
