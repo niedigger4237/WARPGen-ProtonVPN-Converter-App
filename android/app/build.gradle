@@ -6,6 +6,11 @@ plugins {
 
 def taggedName = providers.environmentVariable('VERSION_NAME')
 def taggedCode = providers.environmentVariable('VERSION_CODE')
+def gitRevision = providers.environmentVariable('GITHUB_SHA').orElse(providers.exec {
+    workingDir rootProject.projectDir.parentFile
+    commandLine 'git', 'rev-parse', 'HEAD'
+    ignoreExitValue = true
+}.standardOutput.asText.map { it.trim() }).get()
 def localVersion = providers.exec {
     workingDir rootProject.projectDir.parentFile
     commandLine(System.getProperty('os.name').startsWith('Windows') ? 'python' : 'python3', 'tools/version.py', '--json')
@@ -25,6 +30,8 @@ android {
     defaultConfig {
         applicationId diagnosticProbe ? 'com.niefigger.wptoolkit.diagnostic' : 'com.niefigger.wptoolkit'
         manifestPlaceholders = [appLabel: diagnosticProbe ? 'WP Toolkit Diagnostic' : 'WP Toolkit']
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+        buildConfigField 'String', 'GIT_SHA', '"' + (gitRevision ==~ /[a-f0-9]{40}/ ? gitRevision : 'unknown') + '"'
         minSdk 23
         targetSdk 35
         versionName taggedName.orElse(localVersion.map { it.name }).get()
@@ -59,7 +66,7 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
-    buildFeatures { compose true }
+    buildFeatures { compose true; buildConfig true }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -88,6 +95,8 @@ dependencies {
     implementation 'androidx.documentfile:documentfile:1.0.1'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1'
     implementation 'org.bouncycastle:bcprov-jdk18on:1.87'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'junit:junit:4.13.2'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20260814'
     implementation 'com.squareup.okhttp3:okhttp:5.1.0'

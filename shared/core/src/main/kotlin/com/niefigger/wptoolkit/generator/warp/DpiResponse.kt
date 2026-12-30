@@ -38,7 +38,7 @@ internal object DpiResponse {
 
     private fun consumeResponse(response: Response, log: (String) -> Unit,
                                 output: ByteArrayOutputStream?): Int {
-        val body = response.body
+        val body = response.body ?: throw IOException("Missing API response body")
         val declared = body.contentLength()
         val transfer = diagnosticEncoding(response.header("Transfer-Encoding"), "none")
         val encoding = response.header("Content-Encoding") ?: "identity"

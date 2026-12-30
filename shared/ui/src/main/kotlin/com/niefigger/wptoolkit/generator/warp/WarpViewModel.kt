@@ -201,7 +201,7 @@ internal class WarpViewModel(
         BEGIN, INVALID_SETTINGS, CACHE_LOAD, CACHE_HIT, CACHE_MISS, SESSION_REUSE,
         REGISTER, DIRECT_PREFLIGHT, PREFLIGHT_UNAVAILABLE, BYEDPI_ATTEMPT,
         MASQUE_REGISTRATION, WIREGUARD_REGISTRATION,
-        REGISTERED, CACHE_SAVE, RENDER, SUCCESS, FAILED, CANCELLED, ACCOUNT_RESET
+        REGISTERED, CACHE_SAVE, RENDER, AWG_ATTEMPT, SUCCESS, FAILED, CANCELLED, ACCOUNT_RESET
     }
     private enum class LogCode { DNS, TLS, TIMEOUT, NETWORK, PREFLIGHT, INVALID_INPUT, NETWORK_CHANGED, EXHAUSTED, OTHER }
     private fun classify(error: Exception): LogCode = when (error) {
@@ -414,7 +414,13 @@ internal class WarpViewModel(
             return withContext(trace + http) { action() }
         } catch (e: Exception) {
             trace.finish(e)
-            failure = trace.events.lastOrNull { it.code != null }
+            // Exceptions between completed HTTP steps must not inherit a
+            // previous host's failure or look like AWG verification errors.
+            failure = trace.events.lastOrNull()?.takeIf { it.code != null } ?: WarpRegistrationTrace().run {
+                prepare(trace.events.lastOrNull()?.route ?: WarpRegistrationTrace.Route.DIRECT)
+                finish(e)
+                events.single()
+            }
             onFailure(failure)
             throw e
         } finally {
@@ -595,6 +601,7 @@ internal class WarpViewModel(
         val previousSeed = seed
         mutableState.value = snapshot.copy(busy = true, error = null, output = null)
         val started = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var verificationStarted = false
             var registrationFailure: WarpRegistrationTrace.Event? = null
             try {
                 val saved = if (existing == null && snapshot.rememberAccount) {
@@ -627,6 +634,8 @@ internal class WarpViewModel(
                     val selected = WarpAdaptivePreparation.select(generator, current, currentSeed,
                         snapshot.settings, mode, if (reuse) hints.get(key) else null,
                         onAttempt = { index, total ->
+                            verificationStarted = true
+                            log(id, LogEvent.AWG_ATTEMPT, attempt = index)
                             if (id == revision) {
                                 mutableState.update { it.copy(strategyProgress = "AWG $index/$total") }
                             }
@@ -668,7 +677,7 @@ internal class WarpViewModel(
                 if (id == revision) mutableState.value = mutableState.value.copy(
                     error = when {
                         failure != null -> registrationError(failure, masque = false)
-                        snapshot.mode != null -> awgText("WARP verification failed", "Проверка WARP не удалась")
+                        verificationStarted -> awgText("WARP verification failed", "Проверка WARP не удалась")
                         else -> awgText("WARP generation failed", "Ошибка генерации WARP") + " · " + classify(e).name
                     }, output = null)
             } finally {

@@ -35,6 +35,7 @@ import com.niefigger.wptoolkit.generator.common.ToolkitPreferences
 import com.niefigger.wptoolkit.generator.common.ToolkitPage
 import com.niefigger.wptoolkit.generator.common.SettingsSection
 import com.niefigger.wptoolkit.generator.common.ToolkitNavigation
+import com.niefigger.wptoolkit.generator.common.GeneratorLog
 import com.niefigger.wptoolkit.generator.common.ToolkitLogs
 import com.niefigger.wptoolkit.generator.common.ToolkitTopBar
 import com.niefigger.wptoolkit.generator.common.ToolkitSettings
@@ -192,7 +193,8 @@ private fun launchApplication() = application {
                                                     scope = scope, onOpenLogs = { navigate(ToolkitPage.LOGS) })
                                                 ToolkitPage.LOGS -> ToolkitLogs(warpLogs, proton.diagnosticLines, warpState.busy, proton.busy,
                                                     onCopy = files::copy, onSave = { files.save(listOf("wptoolkit-diagnostics.txt" to it)) },
-                                                    onClear = { model.clearLogs(); proton.clearDiagnostics() }, follow = preferences.followLogs)
+                                                    onClear = { model.clearLogs(); proton.clearDiagnostics() }, follow = preferences.followLogs,
+                                                build = remember { GeneratorLog.Build(version, runCatching { asset("wptoolkit-git.txt").trim() }.getOrDefault("unknown")) })
                                                 ToolkitPage.SETTINGS -> ToolkitSettings(preferences, ::changePreferences, model, proton,
                                                     section, { section = it }) { dpiOpen = true }
                                                 ToolkitPage.ABOUT -> ToolkitAbout(version)

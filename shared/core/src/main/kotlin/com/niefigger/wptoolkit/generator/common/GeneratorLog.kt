@@ -43,7 +43,24 @@ internal object GeneratorLog {
                 entry.title.contains(query.trim(), ignoreCase = true))
         }
 
-    fun export(entries: List<Entry>): String =
-        "WP Toolkit unified diagnostics v1 (epoch milliseconds)\n" +
+    // No device, package paths, network identifiers, provider descriptions or free-form values.
+    class Build(version: String, revision: String, code: Int? = null, api: Int? = null) {
+        val header = buildString {
+            append("version=").append(version.takeIf { it.matches(Regex("[0-9A-Za-z.+_-]{1,40}")) } ?: "unknown")
+            code?.let { append(" versionCode=").append(it) }
+            append(" git=").append(revision.takeIf { it.matches(Regex("[a-f0-9]{40}")) } ?: "unknown")
+            api?.let { append(" android_api=").append(it) }
+            append(" okhttp=").append(okhttp3.OkHttp.VERSION)
+            val provider = runCatching { javax.net.ssl.SSLContext.getInstance("TLS").provider.name }.getOrNull()
+            append(" default_tls_provider=").append(when (provider) {
+                "AndroidOpenSSL", "Conscrypt", "SunJSSE", "GmsCore_OpenSSL", "BCJSSE" -> provider
+                else -> "other"
+            })
+        }
+    }
+
+    fun export(entries: List<Entry>, build: Build? = null, filtered: Boolean = false): String =
+        "WP Toolkit unified diagnostics v2 (epoch milliseconds)\n" +
+            (build?.let { it.header + " filtered=" + filtered + "\n" } ?: "") +
             entries.joinToString("\n") { it.line() }
 }

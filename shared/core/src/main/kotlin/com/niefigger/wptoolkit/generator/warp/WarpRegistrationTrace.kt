@@ -39,7 +39,8 @@ internal class WarpRegistrationTrace : AbstractCoroutineContextElement(Key) {
     data class Event(
         val step: Step, val phase: Phase, val route: Route, val host: String?,
         val status: Int?, val code: Code?, val elapsedMs: Long, val retryAt: Long?,
-        val apiHttp: Protocol?, val body: Body?
+        val apiHttp: Protocol?, val body: Body?,
+        val phases: Map<Phase, Long> = emptyMap(), val tls: String? = null
     ) {
         fun fields() = buildString {
             append("stage=").append(step).append(" phase=").append(phase)
@@ -49,6 +50,11 @@ internal class WarpRegistrationTrace : AbstractCoroutineContextElement(Key) {
             code?.let { append(" code=").append(it) }
             retryAt?.let { append(" retry_at_ms=").append(it) }
             append(" elapsed_ms=").append(elapsedMs)
+            phases.forEach { (name, nanos) ->
+                append(" ").append(name.name.lowercase(java.util.Locale.ROOT))
+                    .append("_us=").append(nanos / 1_000)
+            }
+            tls?.let { append(" tls=").append(it) }
             apiHttp?.let { append(" api_http=").append(it) }
             body?.let {
                 append(" expected_bytes=").append(it.expected?.toString() ?: "unknown")
@@ -71,8 +77,33 @@ internal class WarpRegistrationTrace : AbstractCoroutineContextElement(Key) {
     var receivedBytes = 0L
     var decodedBytes: Int? = null
     private var started = System.nanoTime()
-    var phase = Phase.START
     private var open = true
+    private var entered = started
+    private val spent = LongArray(Phase.entries.size) { -1L }
+    var tlsVersion: okhttp3.TlsVersion? = null
+    var phase = Phase.START
+        set(value) {
+            if (value == field) return
+            if (open) accountUntil(System.nanoTime())
+            field = value
+        }
+
+    private fun accountUntil(now: Long) {
+        val index = phase.ordinal
+        spent[index] = spent[index].coerceAtLeast(0) + (now - entered).coerceAtLeast(0)
+        entered = now
+    }
+
+    private fun start(first: Phase) {
+        open = false
+        resetResponse()
+        tlsVersion = null
+        spent.fill(-1)
+        phase = first
+        started = System.nanoTime()
+        entered = started
+        open = true
+    }
 
     fun prepare(connection: WarpApi.Connection) {
         prepare(when (connection) {
@@ -86,10 +117,7 @@ internal class WarpRegistrationTrace : AbstractCoroutineContextElement(Key) {
         step = Step.INIT
         route = via
         host = null
-        resetResponse()
-        started = System.nanoTime()
-        open = true
-        phase = Phase.COOLDOWN
+        start(Phase.COOLDOWN)
     }
 
     fun begin(method: Step, api: String, split: Boolean) {
@@ -97,10 +125,7 @@ internal class WarpRegistrationTrace : AbstractCoroutineContextElement(Key) {
         step = method
         host = api
         if (split) route = Route.DIRECT_RELAY
-        resetResponse()
-        phase = Phase.START
-        started = System.nanoTime()
-        open = true
+        start(Phase.START)
     }
 
     private fun resetResponse() {
@@ -126,12 +151,16 @@ internal class WarpRegistrationTrace : AbstractCoroutineContextElement(Key) {
 
     fun finish(error: Exception? = null) {
         if (!open) return
+        val now = System.nanoTime()
+        accountUntil(now)
         open = false
         if (records.size >= 8) records.removeAt(0)
         records += Event(step, phase, route, host, status, error?.let(::category),
-            (System.nanoTime() - started).coerceAtLeast(0) / 1_000_000,
+            (now - started).coerceAtLeast(0) / 1_000_000,
             (error as? WarpRateLimited)?.retryAtMillis, apiHttp,
-            body?.copy(received = receivedBytes, decoded = decodedBytes))
+            body?.copy(received = receivedBytes, decoded = decodedBytes),
+            Phase.entries.filter { spent[it.ordinal] >= 0 }.associateWith { spent[it.ordinal] },
+            tlsVersion?.javaName)
     }
 
     private fun category(error: Exception): Code {

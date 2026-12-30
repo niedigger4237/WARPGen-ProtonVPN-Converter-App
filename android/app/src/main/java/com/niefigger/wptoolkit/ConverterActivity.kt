@@ -42,6 +42,7 @@ import com.niefigger.wptoolkit.generator.common.ToolkitPage
 import com.niefigger.wptoolkit.generator.common.SettingsSection
 import com.niefigger.wptoolkit.generator.common.ToolkitBackPolicy
 import com.niefigger.wptoolkit.generator.common.ToolkitNavigation
+import com.niefigger.wptoolkit.generator.common.GeneratorLog
 import com.niefigger.wptoolkit.generator.common.ToolkitLogs
 import com.niefigger.wptoolkit.generator.common.ToolkitTopBar
 import com.niefigger.wptoolkit.generator.common.ToolkitSettings
@@ -356,7 +357,8 @@ class ConverterActivity : ComponentActivity() {
                                             }
                                             ToolkitPage.LOGS -> ToolkitLogs(warpLogs, proton.diagnosticLines, warpState.busy, proton.busy,
                                                 onCopy = ::copy, onSave = { saveOutputs(listOf("wptoolkit-diagnostics.txt" to it)) },
-                                                onClear = { warp.clearLogs(); proton.clearDiagnostics() }, follow = preferences.followLogs)
+                                                onClear = { warp.clearLogs(); proton.clearDiagnostics() }, follow = preferences.followLogs,
+                                                build = remember { GeneratorLog.Build(BuildConfig.VERSION_NAME, BuildConfig.GIT_SHA, BuildConfig.VERSION_CODE, android.os.Build.VERSION.SDK_INT) })
                                             ToolkitPage.SETTINGS -> ToolkitSettings(preferences, ::changePreferences, warp, proton,
                                                 section, { sectionName = it.name }) { dpiOpen = true }
                                             ToolkitPage.ABOUT -> ToolkitAbout(version)

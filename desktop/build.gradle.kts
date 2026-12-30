@@ -18,18 +18,27 @@ sourceSets.main { resources.srcDir("../shared/core/src/main/resources") }
 val displayVersion = providers.environmentVariable("DESKTOP_VERSION")
     .orElse(providers.environmentVariable("DESKTOP_PACKAGE_VERSION")).orElse("1.2.0")
 val versionResource = layout.buildDirectory.file("generated/toolkit-version/wptoolkit-version.txt")
+val gitResource = layout.buildDirectory.file("generated/toolkit-version/wptoolkit-git.txt")
+val gitRevision = providers.environmentVariable("GITHUB_SHA").orElse(providers.exec {
+    workingDir(rootProject.projectDir.parentFile)
+    commandLine("git", "rev-parse", "HEAD")
+    isIgnoreExitValue = true
+}.standardOutput.asText.map { it.trim() })
 val generateVersionResource = tasks.register("generateVersionResource") {
     inputs.property("displayVersion", displayVersion)
+    inputs.property("gitRevision", gitRevision)
+    outputs.file(gitResource)
     outputs.file(versionResource)
     doLast {
         val file = versionResource.get().asFile
         file.parentFile.mkdirs()
         file.writeText(displayVersion.get())
+        gitResource.get().asFile.writeText(gitRevision.get().takeIf { it.matches(Regex("[0-9a-f]{40}")) } ?: "unknown")
     }
 }
 tasks.named<org.gradle.language.jvm.tasks.ProcessResources>("processResources") {
     dependsOn(generateVersionResource)
-    from(versionResource)
+    from(versionResource, gitResource)
 }
 
 dependencies {

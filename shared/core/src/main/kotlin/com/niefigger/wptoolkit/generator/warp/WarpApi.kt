@@ -234,6 +234,7 @@ object WarpApi {
             trace.phase = Phase.TLS
         }
         override fun secureConnectEnd(call: Call, handshake: Handshake?) {
+            trace.tlsVersion = handshake?.tlsVersion
             observer.secureConnectEnd(call, handshake)
             negotiating?.set(false)
             trace.phase = Phase.SEND
@@ -365,8 +366,8 @@ object WarpApi {
     // Count only content, before OkHttp strips gzip headers and decompresses.
     // Count on each read: responseBodyEnd is not called after a read timeout.
     private fun countBody(response: Response, trace: WarpRegistrationTrace): Response {
-        val body = response.body
         if (!response.isSuccessful) return response
+        val body = response.body ?: throw IOException("Missing API response body")
         val source = object : ForwardingSource(body.source()) {
             override fun read(sink: Buffer, byteCount: Long): Long {
                 val count = super.read(sink, byteCount)

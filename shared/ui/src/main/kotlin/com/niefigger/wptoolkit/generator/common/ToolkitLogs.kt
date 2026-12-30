@@ -23,7 +23,7 @@ import java.util.Locale
 @Composable
 internal fun ToolkitLogs(warp: List<String>, proton: List<String>, warpBusy: Boolean, protonBusy: Boolean,
                          onCopy: (String) -> Unit, onSave: (String) -> Unit, onClear: () -> Unit,
-                         follow: Boolean) {
+                         follow: Boolean, build: GeneratorLog.Build) {
     var filterName by rememberSaveable { mutableStateOf(GeneratorLog.Filter.ALL.name) }
     var query by rememberSaveable { mutableStateOf("") }
     var confirmClear by remember { mutableStateOf(false) }
@@ -74,12 +74,17 @@ internal fun ToolkitLogs(warp: List<String>, proton: List<String>, warpBusy: Boo
             items(visible) { entry -> LogRow(entry) }
         }
         HorizontalDivider()
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            TextButton(enabled = visible.isNotEmpty(), onClick = { onCopy(GeneratorLog.export(visible)) }) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.SpaceEvenly) {
+            TextButton(enabled = visible.isNotEmpty(), onClick = { onCopy(GeneratorLog.export(visible, build, visible.size != entries.size)) }) {
                 Icon(Icons.Filled.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Copy")
             }
-            TextButton(enabled = visible.isNotEmpty(), onClick = { onSave(GeneratorLog.export(visible)) }) {
+            TextButton(enabled = visible.isNotEmpty(), onClick = { onSave(GeneratorLog.export(visible, build, visible.size != entries.size)) }) {
                 Icon(Icons.Filled.FileDownload, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Save")
+            }
+            if (visible.size != entries.size) {
+                TextButton(onClick = { onSave(GeneratorLog.export(entries, build)) }) {
+                    Text(if (Locale.getDefault().language == "ru") "Все события" else "Save all")
+                }
             }
             TextButton(enabled = entries.isNotEmpty() && !busy, onClick = { confirmClear = true }) {
                 Icon(Icons.Filled.Delete, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Clear")
