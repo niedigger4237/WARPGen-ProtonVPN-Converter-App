@@ -45,8 +45,13 @@ internal object WarpAdaptivePreparation {
         validate(settings)
         generator.validate(settings)
         val candidates = ProtonAwgSelection.pooledCandidates(generator.presets.nativeAwgDomains(), preferred)
-        return ProtonAwgSelection.selectStandalone(candidates, mode, preferred, onAttempt, report,
+        // Selection is serial. Keep the phase local to this run and never log the input.
+        var stage = ProtonDiagnostics.CandidateStage.RENDER
+        return ProtonAwgSelection.selectStandalone(candidates, mode, preferred, onAttempt, report = { event ->
+            report(if (event.event == ProtonDiagnostics.Event.REJECTED) event.copy(stage = stage) else event)
+        },
             prepare = { candidate ->
+                stage = ProtonDiagnostics.CandidateStage.RENDER
                 withContext(Dispatchers.Default) {
                     generator.renderForEdit(account, seed, settings.copy(
                         endpointMode = WarpPresets.EndpointMode.CUSTOM,
@@ -59,11 +64,13 @@ internal object WarpAdaptivePreparation {
             verify = { rendered ->
                 // Configuration construction failures are terminal, not network
                 // failures. An invalid candidate must not be silently skipped.
+                stage = ProtonDiagnostics.CandidateStage.ENDPOINT
                 val config = withContext(Dispatchers.Default) {
                     ProtonAwgPreparation.standalone(rendered.output)
                 }
                 currentCoroutineContext().ensureActive()
                 try {
+                    stage = ProtonDiagnostics.CandidateStage.PROBE
                     probe(config)
                 } catch (e: CancellationException) {
                     throw e

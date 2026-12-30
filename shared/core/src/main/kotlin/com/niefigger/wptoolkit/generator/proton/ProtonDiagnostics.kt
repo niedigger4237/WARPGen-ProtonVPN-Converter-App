@@ -23,15 +23,18 @@ internal object ProtonDiagnostics {
         is java.io.IOException -> Code.NETWORK
         else -> Code.UNKNOWN
     }
+    enum class CandidateStage { RENDER, ENDPOINT, PROBE }
+
     data class Entry(val event: Event, val code: Code? = null, val ms: Int? = null, val candidate: Int? = null,
                      val attempt: Int? = null, val total: Int? = null, val cached: Boolean? = null,
-                     val elapsedMs: Long? = null) {
+                     val elapsedMs: Long? = null, val stage: CandidateStage? = null) {
         fun line(): String = buildString {
             append(event.name)
             if (attempt != null && total != null && attempt in 1..total && total <= ProtonStandalone.ATTEMPT_LIMIT)
                 append(" attempt=").append(attempt).append("/").append(total)
             cached?.let { append(" cached=").append(it) }
             elapsedMs?.let { append(" elapsed_ms=").append(it.coerceAtLeast(0)) }
+            stage?.let { append(" stage=").append(it.name) }
             code?.let { append(" code=").append(it.name) }
             ms?.takeIf { it in 1..30000 }?.let { append(" ms=").append(it) }
             candidate?.let { i -> ProtonAwgSelection.diagnosticCandidates.getOrNull(i)?.let {

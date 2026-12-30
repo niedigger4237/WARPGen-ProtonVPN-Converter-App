@@ -7,6 +7,8 @@ import com.niefigger.wptoolkit.generator.warp.MasquePool
 import com.niefigger.wptoolkit.generator.warp.MasqueSelection
 import com.niefigger.wptoolkit.generator.warp.MasqueExporter
 import com.niefigger.wptoolkit.generator.warp.MasqueKeys
+import com.niefigger.wptoolkit.generator.warp.WarpAdaptivePreparation
+import com.niefigger.wptoolkit.generator.warp.WarpGenerator
 import com.niefigger.wptoolkit.generator.warp.WarpRegistration
 import kotlinx.coroutines.runBlocking
 import org.bouncycastle.util.encoders.Base64
@@ -57,6 +59,22 @@ class ProbeLiteFixturesTest {
             val out = MasqueExporter.render(account, candidate.choice.settings())
             File(dir, "candidate-$i.json").writeText(selector.probeConfig(out.text))
         }
+        val fixed = pool.candidates(account, MasqueExporter.Settings(http = MasqueExporter.Http.H2),
+            MasqueOptions(mode = MasqueMode.ADAPTIVE, onlySelectedHttp = true)).take(6)
+        check(fixed.size == 6)
+        fixed.forEachIndexed { i, candidate ->
+            val out = MasqueExporter.render(account, candidate.choice.settings())
+            File(dir, "fixed-h2-$i.json").writeText(selector.probeConfig(out.text))
+        }
+        val generator = WarpGenerator(::asset)
+        var emitted = 0
+        WarpAdaptivePreparation.select(generator,
+            WarpRegistration.Account(key(1), key(2), "172.16.0.2/32", "2001:db8::2/128"),
+            generator.presets.newSeed(), WarpGenerator.Settings(), ProtonAwgSelection.Mode.LOWEST_LATENCY) {
+            File(dir, "adaptive-awg-" + emitted++ + ".json").writeText(it)
+            10
+        }
+        check(emitted == 16)
         val session = ProtonAwgPreparation.Session(::asset) {
             WarpRegistration.Account(key(1), key(2), "172.16.0.2/32", "2001:db8::2/128")
         }

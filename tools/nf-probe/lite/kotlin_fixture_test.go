@@ -14,6 +14,7 @@ import (
 func TestKotlinProbeFixtures(t *testing.T) {
  dir:=os.Getenv("WPTOOLKIT_LITE_FIXTURES")
  if dir=="" {t.Skip("Kotlin fixture directory not supplied")}
+ t.Run("generated WARP",func(t *testing.T){ checkAdaptiveExports(t,dir) })
  logger:=log.NewNOPFactory().Logger()
  t.Run("adaptive standalone MASQUE",func(t *testing.T){
   for i:=0;i<15;i++{

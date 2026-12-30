@@ -27,6 +27,13 @@ class WarpAdaptiveTest {
             if (configs.size == 3) 1 else 20
         }
         assertEquals(16, configs.size)
+        val instructions = configs.map {
+            JSONObject(it).getJSONArray("endpoints").getJSONObject(0).getJSONObject("amnezia")
+        }
+        assertTrue(instructions.none { it.optString("i1").contains("I2 =") })
+        val sip = instructions.filter { it.optString("i1").startsWith("<b 0x494e56495445") }
+        assertEquals(3, sip.size)
+        assertTrue(sip.all { it.optString("i2").startsWith("<b 0x5349502f") })
         assertEquals(32, events.size)
         events.chunked(2).forEachIndexed { i, pair ->
             assertEquals(ProtonDiagnostics.Event.ATTEMPT, pair.first().event)
@@ -37,6 +44,19 @@ class WarpAdaptiveTest {
         }
         assertEquals(configs[2], ProtonAwgPreparation.standalone(selected.prepared.output))
         assertEquals(1, selected.latencyMs)
+    }
+
+    @Test fun candidateFailureReportsOnlyPhaseAndCategory() = runBlocking {
+        val events = mutableListOf<String>()
+        var probes = 0
+        WarpAdaptivePreparation.select(generator, account, generator.presets.newSeed(),
+            WarpGenerator.Settings(), ProtonAwgSelection.Mode.FIRST_VERIFIED, report = { events += it.line() }) {
+            if (++probes == 1) throw java.io.IOException("private-token")
+            21
+        }
+        val rejection = events.single { it.startsWith("REJECTED") }
+        assertTrue(rejection.contains("stage=PROBE") && rejection.contains("code=NETWORK"))
+        assertFalse(events.any { it.contains("private-token") || it.contains(key(1)) })
     }
 
     @Test fun cacheRequiresReverificationAndNetworkChangeAbortsPublication() = runBlocking {
