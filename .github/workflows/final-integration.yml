@@ -1,4 +1,4 @@
-name: S72 Integration Preview
+name: WP Toolkit Integration Preview
 on:
   push:
     branches: [experiment/final-integration]
@@ -18,6 +18,10 @@ jobs:
     with:
       platform: all
       validate_masque: true
+    secrets:
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+      ALIAS_PASS: ${{ secrets.ALIAS_PASS }}
 
   integrity:
     needs: preview
@@ -78,3 +82,23 @@ jobs:
                       digest.update(block)
               print(f"::notice title=Preview SHA256::{file.name} {file.stat().st_size} {digest.hexdigest()}")
           PY
+
+      - name: Compare Preview signer with WP Toolkit 1.2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/949366586" > reference.apk
+          echo '18fccc9a466aa5ce82b83f852c14dd9a71d925e398499ea0d09a62485c75207b  reference.apk' | sha256sum -c -
+          signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          apk=(preview/*.apk)
+          test "${#apk[@]}" -eq 1
+          fingerprints() {
+            "$signer" verify --print-certs "$1" | sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p'
+          }
+          official=$(fingerprints reference.apk)
+          current=$(fingerprints "${apk[0]}")
+          [[ "$official" =~ ^[[:xdigit:]]{64}$ && "$current" = "$official" ]]
+          "${signer%/*}/aapt" dump badging "${apk[0]}" > preview-badging.txt
+          package=$(grep "^package: name='com.niefigger.wptoolkit' " preview-badging.txt)
+          echo "::notice title=Android identity::certificate SHA256 $current $package"

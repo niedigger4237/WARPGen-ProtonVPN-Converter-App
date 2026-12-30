@@ -212,6 +212,21 @@ jobs:
           WPTOOLKIT_MASQUE_FIXTURES: ${{ inputs.validate_masque && format('{0}/masque-fixtures', runner.temp) || '' }}
           WPTOOLKIT_LITE_FIXTURES: ${{ runner.temp }}/lite-fixtures
         run: python3 tools/gradle_ci.py android
+      - name: Summarize offline JVM tests
+        if: always() && github.ref == 'refs/heads/experiment/final-integration'
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          suites = [ET.parse(p).getroot() for p in Path("android/app/build/test-results/testReleaseUnitTest").glob("TEST-*.xml")]
+          counts = {key: sum(int(s.get(key, 0)) for s in suites) for key in ("tests", "failures", "errors", "skipped")}
+          print(f"::notice title=JVM android::{counts}")
+          for suite in suites:
+              for case in suite.iter("testcase"):
+                  if case.find("failure") is not None or case.find("error") is not None:
+                      print(f"::warning title=Failed test::{suite.get('name')} {case.get('name')}")
+          PY
       - name: Validate Kotlin-generated probe envelopes in Lite
         env:
           CGO_ENABLED: '0'
@@ -293,18 +308,8 @@ jobs:
           umask 077
           keystore=$(mktemp "${RUNNER_TEMP}/signing.XXXXXX")
           trap 'rm -f "$keystore"' EXIT
-          if [[ "$GITHUB_REF" == refs/heads/experiment/final-integration ]]; then
-            export KEYSTORE_PASS="$(openssl rand -hex 24)"
-            export ALIAS_PASS="$KEYSTORE_PASS"
-            echo "::add-mask::$KEYSTORE_PASS"
-            rm -f "$keystore"
-            keytool -genkeypair -alias VladConvGen -keyalg RSA -keysize 3072 -validity 180 \
-              -dname 'CN=WP Toolkit Disposable S72 Preview' -keystore "$keystore" \
-              -storepass:env KEYSTORE_PASS -keypass:env ALIAS_PASS -noprompt
-          else
-            : "${KEYSTORE_BASE64:?Missing KEYSTORE_BASE64}" "${KEYSTORE_PASS:?Missing KEYSTORE_PASS}" "${ALIAS_PASS:?Missing ALIAS_PASS}"
-            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
-          fi
+          : "${KEYSTORE_BASE64:?Missing KEYSTORE_BASE64}" "${KEYSTORE_PASS:?Missing KEYSTORE_PASS}" "${ALIAS_PASS:?Missing ALIAS_PASS}"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
           signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
           apk="WPToolkit-$APK_VERSION-android.apk"
           "$signer" sign --ks "$keystore" --ks-key-alias VladConvGen \
@@ -338,18 +343,8 @@ jobs:
           umask 077
           keystore=$(mktemp "${RUNNER_TEMP}/signing.XXXXXX")
           trap 'rm -f "$keystore"' EXIT
-          if [[ "$GITHUB_REF" == refs/heads/experiment/final-integration ]]; then
-            export KEYSTORE_PASS="$(openssl rand -hex 24)"
-            export ALIAS_PASS="$KEYSTORE_PASS"
-            echo "::add-mask::$KEYSTORE_PASS"
-            rm -f "$keystore"
-            keytool -genkeypair -alias VladConvGen -keyalg RSA -keysize 3072 -validity 180 \
-              -dname 'CN=WP Toolkit Disposable S72 Preview' -keystore "$keystore" \
-              -storepass:env KEYSTORE_PASS -keypass:env ALIAS_PASS -noprompt
-          else
-            : "${KEYSTORE_BASE64:?Missing KEYSTORE_BASE64}" "${KEYSTORE_PASS:?Missing KEYSTORE_PASS}" "${ALIAS_PASS:?Missing ALIAS_PASS}"
-            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
-          fi
+          : "${KEYSTORE_BASE64:?Missing KEYSTORE_BASE64}" "${KEYSTORE_PASS:?Missing KEYSTORE_PASS}" "${ALIAS_PASS:?Missing ALIAS_PASS}"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
           signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
           aapt=$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)
           apk="WPToolkit-$APK_VERSION-android-diagnostic.apk"
@@ -490,6 +485,21 @@ jobs:
           DESKTOP_PACKAGE_VERSION: ${{ needs.version.outputs.windows_semver }}
           DESKTOP_VERSION: ${{ inputs.release && needs.version.outputs.windows_name || format('{0}-preview', needs.version.outputs.windows_name) }}
         run: python tools/gradle_ci.py desktop
+      - name: Summarize offline JVM tests
+        if: always() && github.ref == 'refs/heads/experiment/final-integration'
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          suites = [ET.parse(p).getroot() for p in Path("desktop/build/test-results/test").glob("TEST-*.xml")]
+          counts = {key: sum(int(s.get(key, 0)) for s in suites) for key in ("tests", "failures", "errors", "skipped")}
+          print(f"::notice title=JVM windows::{counts}")
+          for suite in suites:
+              for case in suite.iter("testcase"):
+                  if case.find("failure") is not None or case.find("error") is not None:
+                      print(f"::warning title=Failed test::{suite.get('name')} {case.get('name')}")
+          PY
       - name: Verify portable Windows package
         shell: pwsh
         run: |
