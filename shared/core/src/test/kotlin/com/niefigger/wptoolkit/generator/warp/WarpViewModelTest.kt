@@ -479,6 +479,62 @@ class WarpViewModelTest {
         assertEquals(2, registrations)
     }
 
+    @Test fun explicitTransportSurvivesEndpointRetryAndSharesEnrollment() = runBlocking {
+        val api = MasqueApiFixture()
+        val seen = mutableListOf<MasqueExporter.Http>()
+        val h2 = MasqueExporter.Http.H2
+        val h3 = MasqueExporter.Http.H3
+        val auto = MasqueExporter.Http.AUTO
+        val model = WarpViewModel(::asset, this, registerMasqueNetwork = api::register, strategyNetwork = { null },
+            probe = { raw ->
+                val node = org.json.JSONObject(raw).getJSONArray("outbounds").getJSONObject(0)
+                assertEquals(api.peer, node.getJSONObject("credentials").getString("public_key"))
+                seen += when {
+                    node.getBoolean("use_http2") -> h2
+                    node.optBoolean("auto_http2") -> auto
+                    else -> h3
+                }
+                if (seen.size == 1) throw MasqueFailure(MasqueStage.CONNECTION)
+                val major = if (seen.last() == h2) 2 else 3
+                kotlinx.coroutines.currentCoroutineContext()[MasqueTrace]!!.accept("2,$major" + ",0".repeat(13))
+                31
+            })
+        model.protocol(WarpViewModel.Protocol.MASQUE)
+        for (http in listOf(h2, h3, auto, h2)) {
+            model.masqueSettings(MasqueExporter.Settings(http = http), selectHttp = true)
+            model.generate()
+            val state = idle(model)
+            assertNull(state.error)
+            assertEquals(http, state.result?.candidate?.choice?.http)
+            assertEquals(if (http == h2) "MASQUE H2" else "MASQUE H3", state.result?.observed)
+            model.editConfiguration()
+        }
+        assertEquals(listOf(h2, h2, h3, auto, h2), seen)
+        assertEquals(listOf("GET", "POST", "PATCH"), api.methods)
+        model.dispose()
+    }
+
+    @Test fun wireGuardReportsStatusAndNeverFallsBackOnPostOrHttpErrors() = runBlocking {
+        for (stage in listOf("GET", "POST")) {
+            val api = MasqueApiFixture()
+            api.reply = { if (it.method == stage) api.response(it, 403) else api.success(it) }
+            val model = WarpViewModel(::asset, this, registerDpi = { throw AssertionError("unexpected fallback") },
+                registerNetwork = { WarpApi.register(it, baseClient = api.client, limits = api.limit) })
+            model.generate()
+            val message = requireNotNull(idle(model).error)
+            val logs = model.logsText()
+            val failure = logs.lineSequence().single { it.contains(" FAILED ") }
+            for (expected in listOf("protocol=WIREGUARD", "transport=AUTO", "via=DIRECT", "stage=$stage",
+                "api=" + WarpApiHosts.ordered.first(), "status=403", "phase=HTTP", "code=HTTP", "elapsed_ms=")) {
+                assertTrue(failure.contains(expected))
+            }
+            assertTrue(message.contains(stage) && message.contains("HTTP 403"))
+            assertFalse((message + logs).contains("secret"))
+            assertEquals(if (stage == "POST") listOf("GET", "POST") else listOf("GET"), api.methods)
+            model.dispose()
+        }
+    }
+
     @Test fun diagnosticLogRetainsFailureAndSuccessWithoutSecrets() = runBlocking {
         var calls = 0
         val model = WarpViewModel(::asset, this, registerNetwork = {
