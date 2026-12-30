@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Offline companion to WG15.6. Run only in the disposable Probe Lite test build.
+package nfprobelite
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+	"time"
+
+	"github.com/sagernet/sing-box/log"
+)
+
+func TestWG156GeneratedProfiles(t *testing.T) {
+	dir := os.Getenv("WPTOOLKIT_LITE_FIXTURES")
+	if dir == "" {
+		t.Fatal("Kotlin fixtures required")
+	}
+	sample := func(stage string) {
+		entries, err := os.ReadDir("/proc/self/fd")
+		if err != nil {
+			t.Fatal("Linux procfs required")
+		}
+		var mem runtime.MemStats
+		runtime.ReadMemStats(&mem)
+		t.Logf("%s fds=%d routines=%d heap=%d inuse=%d", stage, len(entries), runtime.NumGoroutine(), mem.HeapAlloc, mem.HeapInuse)
+	}
+	testStandaloneLoopback(t, nil, false)
+	time.Sleep(200 * time.Millisecond)
+	sample("warm")
+	for i := 0; i < 16; i++ {
+		name := fmt.Sprintf("adaptive-awg-%d", i)
+		t.Run(name, func(t *testing.T) {
+			raw, err := os.ReadFile(filepath.Join(dir, name+".json"))
+			if err != nil {
+				t.Fatal("missing Kotlin export")
+			}
+			defer clear(raw)
+			p, err := parseProbe(raw)
+			if err != nil || p.inner == nil {
+				t.Fatal("rejected input")
+			}
+			a := p.inner.options(log.NewNOPFactory().Logger(), numericUnderlay{}).Amnezia
+			if a == nil {
+				t.Fatal("missing AWG parameters")
+			}
+			// Keep the actual Amnezia block. The fixture owns both local
+			// sockets, both keypairs, the two peers and the return path.
+			testStandaloneLoopback(t, a, false)
+		})
+	}
+	sample("closed")
+	time.Sleep(time.Second)
+	sample("idle")
+}
