@@ -35,6 +35,8 @@ for line in lines:
 print(f"::notice title=Transport::{sorted(versions)}")
 print(f"::notice title=Transport::{sorted(errors)}")
 for stage, items in sorted(success.items()):
+    protocols = sorted(set((f.get('api_http'), f.get('tls')) for f in items))
+    print(f"::notice title=Transport::{stage} {protocols}")
     stats = {k: statistics.median(int(it[k]) for it in items if k in it)
              for k in ('elapsed_ms', 'tls_us', 'connect_us', 'headers_us', 'read_us', 'received_bytes')
              if any(k in it for it in items)}
