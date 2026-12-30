@@ -42,6 +42,17 @@ internal class WarpRegistrationTrace : AbstractCoroutineContextElement(Key) {
         val apiHttp: Protocol?, val body: Body?,
         val phases: Map<Phase, Long> = emptyMap(), val tls: String? = null
     ) {
+        // Keep the original compact event bounded. Attach phase measurements
+        // as a separate row so even gzip and retry details remain intact.
+        fun timings() = buildString {
+            append("stage=").append(step)
+            phases.forEach { (name, nanos) ->
+                append(" ").append(name.name.lowercase(java.util.Locale.ROOT))
+                    .append("_us=").append(nanos / 1_000)
+            }
+            tls?.let { append(" tls=").append(it) }
+        }
+
         fun fields() = buildString {
             append("stage=").append(step).append(" phase=").append(phase)
             append(" via=").append(route)
@@ -50,11 +61,6 @@ internal class WarpRegistrationTrace : AbstractCoroutineContextElement(Key) {
             code?.let { append(" code=").append(it) }
             retryAt?.let { append(" retry_at_ms=").append(it) }
             append(" elapsed_ms=").append(elapsedMs)
-            phases.forEach { (name, nanos) ->
-                append(" ").append(name.name.lowercase(java.util.Locale.ROOT))
-                    .append("_us=").append(nanos / 1_000)
-            }
-            tls?.let { append(" tls=").append(it) }
             apiHttp?.let { append(" api_http=").append(it) }
             body?.let {
                 append(" expected_bytes=").append(it.expected?.toString() ?: "unknown")

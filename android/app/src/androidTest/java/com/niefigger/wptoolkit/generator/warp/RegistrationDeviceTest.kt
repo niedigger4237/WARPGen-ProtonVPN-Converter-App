@@ -172,7 +172,7 @@ class RegistrationDeviceTest {
 
     private fun checked(trace: WarpRegistrationTrace, api: Api) {
         for (event in trace.events) {
-            val line = event.fields()
+            val line = event.fields() + " " + event.timings()
             assertFalse(line.contains("secret") || line.contains(api.peer))
             Log.i("WG157", "case=${api.case} masque=${api.masque} $line")
         }
@@ -228,6 +228,37 @@ class RegistrationDeviceTest {
             checked(trace, api)
             assertTrue(attempt.isCancelled)
             assertEquals(listOf("GET", "POST"), api.methods.toList())
+        }
+    }
+
+    @Test fun switchingMasqueTunnelHttpDoesNotChangeApiOrRepeatEnrollment() = runBlocking {
+        Api(true).use { api ->
+            val model = WarpViewModel(::asset, this,
+                registerMasqueNetwork = { WarpApi.registerMasque(it, api.client, api.limits) },
+                strategyNetwork = { null },
+                probe = { raw ->
+                    // The registration client is real. Only the tunnel probe is simulated.
+                    val node = org.json.JSONObject(raw).getJSONArray("outbounds").getJSONObject(0)
+                    assertEquals(api.peer, node.getJSONObject("credentials").getString("public_key"))
+                    val http = if (node.getBoolean("use_http2")) 2 else 3
+                    currentCoroutineContext()[MasqueTrace]!!.accept("2,$http" + ",0".repeat(13))
+                    31
+                })
+            try {
+                model.protocol(WarpViewModel.Protocol.MASQUE)
+                for (http in MasqueExporter.Http.entries) {
+                    model.masqueSettings(MasqueExporter.Settings(http = http), selectHttp = true)
+                    model.generate()
+                    val state = withTimeout(15000) { model.state.first { !it.busy } }
+                    assertNull(state.error)
+                    assertEquals(http, state.result?.candidate?.choice?.http)
+                    model.editConfiguration()
+                }
+                assertEquals(listOf("GET", "POST", "PATCH"), api.methods.toList())
+                val logs = GeneratorLog.export(GeneratorLog.merge(model.logs.value, emptyList()), build)
+                assertTrue("stage=PATCH" in logs && "api_http=http/1.1" in logs)
+                assertFalse("secret" in logs || api.peer in logs)
+            } finally { model.dispose() }
         }
     }
 

@@ -234,7 +234,11 @@ internal class WarpViewModel(
             }
             attempt?.takeIf { it in 1..10000 }?.let { append(" attempt=").append(it) }
         }
-        mutableLogs.update { (it + line).takeLast(200) }
+        val rows = if (registration == null) listOf(line) else listOf(
+            "${line.substringBefore(' ')} ${s.protocol.name}_TIMING protocol=${s.protocol.name} ${registration.timings()}",
+            line
+        )
+        mutableLogs.update { (it + rows).takeLast(200) }
     }
     fun clearLogs() { if (!disposed && !state.value.busy) mutableLogs.value = emptyList() }
     fun logsText(): String = "WARP Generator diagnostics v1 (epoch milliseconds; generation only)\n" + logs.value.joinToString("\n")

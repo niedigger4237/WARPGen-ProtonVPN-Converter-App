@@ -31,6 +31,33 @@ class WarpViewModelTest {
         override fun clear() { cached = null; broken = false }
     }
 
+    @Test fun failuresBeforeFirstCandidateDoNotBlameAdaptiveVerification() = runBlocking {
+        for (readFailure in listOf(false, true)) {
+            val model = WarpViewModel(::asset, this,
+                registerNetwork = {
+                    // A failure outside of a call, after GET has already finished.
+                    val trace = kotlinx.coroutines.currentCoroutineContext()[WarpRegistrationTrace]!!
+                    trace.begin(WarpRegistrationTrace.Step.GET, WarpApiHosts.ordered.first(), false)
+                    trace.finish()
+                    throw java.net.SocketTimeoutException("hidden-device-token")
+                },
+                accountStore = MemoryStore().apply { broken = readFailure },
+                probe = { throw AssertionError("No candidate can be started") })
+            try {
+                assertNotNull(model.state.value.mode)
+                model.generate()
+                val message = requireNotNull(idle(model).error)
+                val text = model.logsText()
+                assertFalse("AWG_ATTEMPT" in text || "hidden-device-token" in text + message)
+                assertFalse("verification failed" in message || "Проверка WARP" in message)
+                if (!readFailure) {
+                    assertTrue("code=TIMEOUT" in text && "stage=INIT" in text)
+                    assertTrue("WIREGUARD_TIMING" in text && "start_us=" in text)
+                } else assertFalse(" REGISTER " in text)
+            } finally { model.dispose() }
+        }
+    }
+
     @Test fun persistentReuseIsOptInAndRestoresAcrossSessions() = runBlocking {
         val store = MemoryStore()
         var calls = 0
