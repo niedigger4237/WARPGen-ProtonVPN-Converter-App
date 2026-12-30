@@ -30,6 +30,9 @@ jobs:
       actions: read
       contents: read
     steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v7
         with:
           name: WPToolkit-android
@@ -93,12 +96,6 @@ jobs:
           signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
           apk=(preview/*.apk)
           test "${#apk[@]}" -eq 1
-          fingerprints() {
-            "$signer" verify --print-certs "$1" | sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p'
-          }
-          official=$(fingerprints reference.apk)
-          current=$(fingerprints "${apk[0]}")
-          [[ "$official" =~ ^[[:xdigit:]]{64}$ && "$current" = "$official" ]]
-          "${signer%/*}/aapt" dump badging "${apk[0]}" > preview-badging.txt
-          package=$(grep "^package: name='com.niefigger.wptoolkit' " preview-badging.txt)
-          echo "::notice title=Android identity::certificate SHA256 $current $package"
+          echo "::notice title=Android identity::Verified reference checksum, using $signer"
+          python3 -B -m unittest discover -s tools -p test_check_preview_signer.py
+          python3 -B tools/check_preview_signer.py "$(dirname "$signer")" reference.apk "${apk[0]}"
